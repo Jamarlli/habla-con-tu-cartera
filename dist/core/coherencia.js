@@ -21,7 +21,8 @@ export function coherencia(documento, paginas, productos) {
     for (const p of productos) {
         const f = firma(p.nombre);
         // con nombres cortos, las palabras enteras (para no confundir «oro» con «tesoro»)
-        const esta = textoIsin.includes(p.isin.toUpperCase()) || (f.length >= 6 && ` ${texto} `.includes(` ${f} `));
+        const esIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(p.isin);
+        const esta = (esIsin && textoIsin.includes(p.isin)) || (f.length >= 6 && ` ${texto} `.includes(` ${f} `));
         (esta ? nombrados : noNombrados).push(p.nombre);
     }
     let veredicto;

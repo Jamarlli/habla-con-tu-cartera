@@ -41,7 +41,7 @@ export function pagina(origen: string, herramientas: Herramienta[], c: Cartera):
   <li><b>Claude Code</b>: <code>claude mcp add --transport http cartera ${esc(mcp)}</code></li>
   <li><b>Con tus propios datos, en local</b>: <code>npx -y github:Jamarlli/habla-con-tu-cartera --datos &lt;carpeta&gt;</code> (una carpeta con el Excel de movimientos y los PDF).</li>
 </ul>
-<p>Este servidor público usa el material del reto: ${c.movs.length} movimientos de ${esc(c.cuenta?.["Titular"] ?? "la cartera")} entre el ${c.primera} y el ${c.corte}, y ${c.bib.info.length} informes PDF. Es de solo lectura.</p>
+<p>Este servidor público usa el material del reto: ${c.movs.length} movimientos de ${esc(c.campo("titular", "cliente") ?? "la cartera")} entre el ${c.primera} y el ${c.corte}, y ${c.bib.info.length} informes PDF. Es de solo lectura.</p>
 
 <h2>Preguntas para probar</h2>
 <ul>${PREGUNTAS.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>

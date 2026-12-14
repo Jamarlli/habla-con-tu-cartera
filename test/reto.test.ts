@@ -186,7 +186,7 @@ describe("reto: desgloses y simulación", () => {
   it("la ganancia se desglosa en latente y realizada", async () => {
     const c = await carteraReto();
     const d = llamar(c, "get_performance").datos.ganancia_desglose;
-    expect(d.plusvalia_latente_eur).toBeCloseTo(3867.52, 1);
+    expect(d.plusvalia_latente_eur).toBe(3867.53); // 27983,05 − 24115,52, las cifras que se ven
     expect(d.ganancia_realizada_en_ventas_eur).toBe(842.52);
     expect(Math.abs(d.resto_eur)).toBeLessThan(0.05);
     const o = llamar(c, "get_overview").datos.totales_desde_el_inicio;

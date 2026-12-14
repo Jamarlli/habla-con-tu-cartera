@@ -59,8 +59,9 @@ function diaAnterior(f: string): string {
  * Rentabilidad entre `desde` (exclusive: se toma el patrimonio al cierre del día anterior) y `hasta` (inclusive).
  * Sin `desde`, empieza antes del primer movimiento (patrimonio inicial 0).
  */
-export function rentabilidad(movs: Movimiento[], desde: string | null, hasta: string): Rentabilidad {
+export function rentabilidad(todos: Movimiento[], desde: string | null, hasta: string): Rentabilidad {
   const avisos: string[] = [];
+  const movs = todos.filter((m) => m.divisa === "EUR");
   const primera = movs[0]?.fecha;
   if (!primera) throw new Error("No hay movimientos.");
   const inicio = desde && desde > primera ? desde : primera;
@@ -70,11 +71,16 @@ export function rentabilidad(movs: Movimiento[], desde: string | null, hasta: st
   }
   const corteInicial = diaAnterior(inicio);
   // Antes del primer movimiento el patrimonio es 0, salvo que la hoja traiga un saldo inicial de efectivo.
-  const pIni = patrimonio(repasar(movs, corteInicial).estado).total;
-  const fin = repasar(movs, hasta).estado;
+  const pIni = patrimonio(repasar(todos, corteInicial).estado).total;
+  const fin = repasar(todos, hasta).estado;
   const pFin = patrimonio(fin).total;
   // Con patrimonio al empezar, el periodo arranca al cierre del día anterior (así un año natural son 365 días).
-  const t0 = pIni !== 0 ? corteInicial : inicio;
+  // Sin patrimonio al empezar, desde el primer movimiento del periodo: los meses con la cuenta vacía no cuentan.
+  const primeroEnPeriodo = movs.find((m) => m.fecha >= inicio && m.fecha <= hasta)?.fecha ?? inicio;
+  const t0 = pIni !== 0 ? corteInicial : primeroEnPeriodo;
+  if (pIni === 0 && primeroEnPeriodo > inicio) {
+    avisos.push(`La cartera estaba vacía hasta el ${primeroEnPeriodo}: la TIR se mide desde ese día.`);
+  }
 
   const enPeriodo = movs.filter((m) => m.divisa === "EUR" && m.fecha >= inicio && m.fecha <= hasta);
   const especie = fin.aportacionesEspecie.filter((a) => a.fecha >= inicio);

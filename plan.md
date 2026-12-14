@@ -366,6 +366,9 @@ Todas devuelven `{datos, fuentes, a_fecha, avisos}`. Las fuentes son el fichero 
 - **Traspaso que cruza de año:** se asigna al año de la salida.
 - **Movimientos en otra divisa con el importe ya en euros** (revisión de código, ronda 1): se siguen excluyendo. Sin una columna de tipo de cambio no se sabe si el importe está en euros o en la divisa; incluirlos podría sumar dólares como euros. Se avisa con las filas.
 - **Ejecutor de evals** (tolerancias, signo, página de otro documento): no es parte del producto que se entrega; se deja para después de la entrega.
+- **Rentabilidad (TIR) de un solo producto en un periodo** (ronda 2): no se añade. `get_positions` ya da la ganancia total de cada producto (latente + ventas + dividendos) y su % latente; una TIR por producto exige repartir el efectivo entre productos, que no tiene una respuesta única.
+- **Fechas como objeto `Date` en hora local** (ronda 2): el lector pide a SheetJS los valores en bruto, que llegan como número de serie, no como `Date`; ese camino no se usa.
+- **Un PDF ilegible solo se avisa por la salida de errores** (ronda 2): se deja fuera y el servidor arranca; no se repite en `get_overview`.
 
 - **«Calculadas a mano»:** el oráculo es un script del mismo autor y no es independiente. Por eso se añaden las tres cifras calculadas aparte por un revisor y las evals con preguntas de reserva.
 - **ChatGPT:** no se prueba (no hay cuenta con el modo desarrollador comprobada). El README no promete más de lo probado.

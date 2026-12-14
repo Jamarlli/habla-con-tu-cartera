@@ -7,7 +7,7 @@ export function tipoPorNombre(nombre) {
         return "ETF";
     if (/\b(index fund|fondo indexado)\b/i.test(nombre))
         return "fondo indexado";
-    if (/\b(fund|fondo|fi|sicav|fonds)\b/i.test(nombre))
+    if (/\b(funds?|fondos?|fi|sicav|fonds)\b/i.test(nombre))
         return "fondo";
     return null;
 }
@@ -39,7 +39,8 @@ export function puntuar(texto, isin, nombre, f) {
     const t = norm(texto);
     if (!t)
         return 0;
-    if (t.replace(/ /g, "") === isin.toLowerCase())
+    // ISIN, o el nombre entero (sin columna ISIN el «isin» es el nombre: «Fondo A»)
+    if (t.replace(/ /g, "") === norm(isin).replace(/ /g, "") || t === norm(nombre))
         return 1;
     const consulta = palabras(texto);
     if (!consulta.length)

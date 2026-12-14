@@ -1,7 +1,7 @@
 /** Por debajo de esto, unas participaciones cuentan como cero (restos de coma flotante). */
 export const EPS = 1e-6;
 /** Días naturales máximos entre la salida y la entrada de un traspaso. */
-export const DIAS_TRASPASO = 10;
+export const DIAS_TRASPASO = 31;
 function diasEntre(a, b) {
     return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 }
@@ -13,9 +13,9 @@ export function emparejarTraspasos(movs) {
         if (m.tipo !== "Traspaso salida")
             return;
         // también las del mismo día que vengan antes en la hoja
-        const candidatas = movs.filter((e) => e.tipo === "Traspaso entrada" && !pareja.has(e.fila) && e.fecha >= m.fecha && diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO);
-        // Prefiere la entrada con el mismo importe (±2 %); si no, la primera.
-        const elegida = candidatas.find((e) => Math.abs(e.importe - m.importe) <= 0.02 * m.importe) ?? candidatas[0];
+        const candidatas = movs.filter((e) => e.tipo === "Traspaso entrada" && e.isin !== m.isin && !pareja.has(e.fila) && e.fecha >= m.fecha && diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO);
+        // La de importe más parecido (el valor se mueve unos días); a igualdad, la primera.
+        const elegida = candidatas.reduce((mejor, e) => (!mejor || Math.abs(e.importe - m.importe) < Math.abs(mejor.importe - m.importe) ? e : mejor), undefined);
         if (elegida) {
             pareja.set(m.fila, elegida.fila);
             pareja.set(elegida.fila, m.fila);
@@ -118,24 +118,35 @@ export function repasar(movsTodos, hasta = null) {
         return l;
     };
     // La hoja va en orden (de arriba abajo o de abajo arriba) si sus filas siguen el orden de las fechas.
-    const ordenHoja = movs.every((m, i) => i === 0 || m.fila > movs[i - 1].fila) || movs.every((m, i) => i === 0 || m.fila < movs[i - 1].fila);
+    // (se mira antes de recolocar los traspasos del mismo día)
+    const ordenHoja = enEur.every((m, i) => i === 0 || m.fila > enEur[i - 1].fila) || enEur.every((m, i) => i === 0 || m.fila < enEur[i - 1].fila);
     // Si la primera fila trae saldo y no cuadra con su movimiento, la hoja es un extracto con saldo inicial.
-    if (ordenHoja && movs[0] && movs[0].saldoHoja !== null) {
-        const inicial = movs[0].saldoHoja - efectoEnEfectivo(movs[0]);
+    if (ordenHoja && enEur[0] && enEur[0].saldoHoja !== null) {
+        const inicial = enEur[0].saldoHoja - efectoEnEfectivo(enEur[0]);
         if (Math.abs(inicial) > 0.01) {
             e.efectivo = inicial;
             avisos.push(`La hoja empieza con un saldo de efectivo previo de ${inicial.toFixed(2)} €; se toma como saldo inicial (cuenta como patrimonio al empezar, no como aportación ni como ganancia).`);
         }
     }
+    const sinCuentaDeEfectivo = !movs.some((m) => m.tipo === "Ingreso" || m.tipo === "Retirada") && !movs.some((m) => m.saldoHoja !== null);
+    if (sinCuentaDeEfectivo && movs.some((m) => m.tipo === "Compra")) {
+        avisos.push("La hoja no trae ingresos ni retiradas: se entiende que el dinero de cada compra viene de fuera de la cuenta (cuenta como aportación).");
+    }
+    let avisadoNegativo = false;
     for (const m of movs) {
         if (hasta && m.fecha > hasta)
             break;
         e.filasAplicadas++;
-        if (m.isin) {
+        // Un dividendo o un gasto no da precio ni cambia el nombre del producto.
+        if (m.isin && (m.tipo === "Dividendo" || m.tipo === "Gasto")) {
+            if (m.producto && !e.productos.has(m.isin))
+                e.productos.set(m.isin, m.producto);
+        }
+        else if (m.isin) {
             if (m.producto)
                 e.productos.set(m.isin, m.producto);
             // Sin columna de precio vale el implícito: importe / participaciones.
-            const precio = m.precio !== null && m.precio > 0 ? m.precio : m.participaciones && m.tipo !== "Dividendo" ? m.importe / m.participaciones : null;
+            const precio = m.precio !== null && m.precio > 0 ? m.precio : m.participaciones ? m.importe / m.participaciones : null;
             if (precio !== null && precio > 0)
                 e.precios.set(m.isin, { precio, fecha: m.fecha, fila: m.fila });
         }
@@ -193,6 +204,12 @@ export function repasar(movsTodos, hasta = null) {
                     ganancia: (m.importe - m.comision) * ((m.participaciones - falta) / m.participaciones) - coste,
                     lotes: consumos,
                 });
+                // Las que no estaban en la hoja (compradas antes de lo que cubre) entran como aportación, no como ganancia.
+                if (falta) {
+                    const importe = (m.importe - m.comision) * (falta / m.participaciones);
+                    e.aportaciones += importe;
+                    e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe });
+                }
                 break;
             }
             case "Traspaso salida": {
@@ -262,6 +279,18 @@ export function repasar(movsTodos, hasta = null) {
                 }
                 ordenarLotes(destino);
                 break;
+            }
+        }
+        if (e.efectivo < -0.01) {
+            if (sinCuentaDeEfectivo) {
+                // Hoja solo de operaciones: el dinero de cada compra viene de fuera.
+                e.aportaciones += -e.efectivo;
+                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: -e.efectivo });
+                e.efectivo = 0;
+            }
+            else if (!avisadoNegativo) {
+                avisadoNegativo = true;
+                avisos.push(`Fila ${m.fila}: el efectivo queda en negativo (${e.efectivo.toFixed(2)} €) el ${m.fecha}; puede faltar algún ingreso en la hoja.`);
             }
         }
         if (ordenHoja && m.saldoHoja !== null && Math.abs(m.saldoHoja - e.efectivo) > 0.01) {

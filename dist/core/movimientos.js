@@ -10,7 +10,7 @@ export function normalizar(s) {
 /** Columna lógica → nombres de cabecera aceptados (ya normalizados). */
 const SINONIMOS = {
     fecha: ["fecha", "fecha operacion", "fecha valor", "date"],
-    tipo: ["tipo", "tipo operacion", "operacion", "tipo de operacion", "type"],
+    tipo: ["tipo", "tipo operacion", "operacion", "tipo de operacion", "tipo de movimiento", "movimiento", "type"],
     isin: ["isin", "codigo isin"],
     producto: ["producto", "nombre", "instrumento", "fondo", "descripcion", "concepto", "product"],
     participaciones: ["participaciones", "titulos", "unidades", "acciones", "cantidad", "shares", "units"],
@@ -28,7 +28,12 @@ const SINONIMOS = {
  */
 const PRIORIDAD = ["saldo", "comision", "retencion", "isin", "fecha", "tipo", "participaciones", "precio", "divisa", "producto", "importe"];
 /** Cabeceras que contienen un sinónimo pero no son esa columna. */
-const NO_ES = { importe: /\b(movimiento|saldo)\b/, tipo: /\bcambio\b/ };
+const NO_ES = {
+    importe: /\b(movimiento|saldo)\b/,
+    tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|interes|efectivo|importe)\b/,
+    saldo: /\b(participaciones|titulos|acciones|unidades)\b/,
+    participaciones: /\bsaldo\b/,
+};
 /** Columna lógica a la que corresponde una cabecera, o null. */
 function columnaDe(cabecera, exacta) {
     const n = normalizar(cabecera);
@@ -42,10 +47,10 @@ function columnaDe(cabecera, exacta) {
     }
     return null;
 }
-/** ¿Es esta fila la cabecera de una hoja de movimientos? Basta con fecha y tipo; el importe puede faltar y calcularse. */
+/** ¿Es esta fila la cabecera de una hoja de movimientos? Fecha, tipo y alguna cifra (importe, participaciones o precio). */
 export function esCabecera(celdas) {
     const cols = new Set(celdas.map((c) => columnaDe(String(c ?? ""), true) ?? columnaDe(String(c ?? ""), false)));
-    return cols.has("fecha") && cols.has("tipo");
+    return cols.has("fecha") && cols.has("tipo") && (cols.has("importe") || cols.has("participaciones") || cols.has("precio"));
 }
 const TIPO_POR_TEXTO = {
     ingreso: "Ingreso",
@@ -74,25 +79,33 @@ const TIPO_POR_TEXTO = {
     "comision de custodia": "Gasto",
     custodia: "Gasto",
 };
+/** Si no coincide exacto, por palabras: «Suscripción fondos», «Ingreso por transferencia», «Buy», «Reembolso por traspaso». */
+const TIPO_POR_PALABRAS = [
+    [/\btraspaso\b.*\b(salida|reembolso|emitido|origen)\b|\b(reembolso|venta)\b.*\btraspaso\b|\btransfer out\b/, "Traspaso salida"],
+    [/\btraspaso\b.*\b(entrada|suscripcion|recibido|destino)\b|\b(suscripcion|compra)\b.*\btraspaso\b|\btransfer in\b/, "Traspaso entrada"],
+    [/\b(dividendos?|cupon(es)?|intereses|interes|dividend|dividends|coupon|interest)\b/, "Dividendo"],
+    [/\b(custodia|comision|comisiones|gastos?|fee|fees|charge)\b/, "Gasto"],
+    [/\b(ingreso|aportacion|deposito|transferencia recibida|deposit|contribution)\b/, "Ingreso"],
+    [/\b(retirada|reintegro|transferencia emitida|withdrawal|withdraw)\b/, "Retirada"],
+    [/\b(venta|reembolso|sell|sale)\b/, "Venta"],
+    [/\b(compra|suscripcion|buy|purchase)\b/, "Compra"],
+];
 export function tipoDesdeTexto(s) {
-    return TIPO_POR_TEXTO[normalizar(s)] ?? null;
+    const n = normalizar(s);
+    return TIPO_POR_TEXTO[n] ?? TIPO_POR_PALABRAS.find(([re]) => re.test(n))?.[1] ?? null;
 }
 export function redondear2(x) {
     // ROUND de Excel: mitad hacia fuera del cero. El 1e-9 corrige 2419.865 → 2419.8649999…
     const s = Math.sign(x);
     return (s * Math.round(Math.abs(x) * 100 + 1e-9)) / 100;
 }
-/**
- * Número de una celda. Acepta 1.234,56 (español), 1,234.56 (inglés), 1234,56, signo menos «−» y (500) como negativo.
- * Con un solo punto y tres decimales («1.234») no se sabe: se lee como miles, que es lo español, y se avisa.
- */
-export function aNumero(v, aviso) {
+export function aNumero(v, aviso, formato = null) {
     if (v === null || v === undefined || v === "")
         return null;
     if (typeof v === "number")
         return Number.isFinite(v) ? v : null;
     const original = String(v).trim();
-    let s = original.replace(/[€$\s ]/g, "").replace(/[−–]/g, "-");
+    let s = original.replace(/\b(EUR|USD|GBP|CHF|euros?)\b/gi, "").replace(/[€$£\s ]/g, "").replace(/[−–]/g, "-");
     let signo = 1;
     if (/^\(.*\)$/.test(s)) {
         signo = -1;
@@ -106,15 +119,27 @@ export function aNumero(v, aviso) {
         // el último separador es el decimal
         s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
     }
+    else if (comas > 1) {
+        s = s.replace(/,/g, "");
+    }
     else if (comas) {
-        s = comas > 1 ? s.replace(/,/g, "") : s.replace(",", ".");
+        // «1,500»: en una hoja en inglés es mil quinientos; si no, coma decimal
+        if (formato === "en" && /^-?\d{1,3},\d{3}$/.test(s))
+            s = s.replace(",", "");
+        else {
+            if (formato === null && /^-?[1-9]\d{0,2},\d{3}$/.test(s))
+                aviso?.(`«${original}» se lee como ${s.replace(",", ".")} (coma decimal); si eran miles, corrígelo en el Excel.`);
+            s = s.replace(",", ".");
+        }
     }
     else if (puntos > 1) {
         s = s.replace(/\./g, "");
     }
-    else if (/^-?\d{1,3}\.\d{3}$/.test(s)) {
+    else if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(s) && formato !== "en") {
+        // «1.234»: en una hoja en español son miles («0.500» siempre es decimal)
         s = s.replace(".", "");
-        aviso?.(`«${original}» se lee como ${s} (punto de miles); si era un decimal, corrígelo en el Excel.`);
+        if (formato === null)
+            aviso?.(`«${original}» se lee como ${s} (punto de miles); si era un decimal, corrígelo en el Excel.`);
     }
     const n = Number(s);
     return Number.isFinite(n) ? signo * n : null;
@@ -129,7 +154,11 @@ function iso(a, m, d) {
     return `${a}-${pad(m)}-${pad(d)}`;
 }
 /** Fecha de Excel (número de serie), Date, ISO, aaaa/mm/dd o dd/mm/aaaa (también dd/mm/aa y con hora detrás) → aaaa-mm-dd. */
-export function aFecha(v) {
+const MESES = {
+    ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12,
+};
+/** `mdy`: la hoja escribe las fechas a la americana (mes/día/año). */
+export function aFecha(v, mdy = false) {
     if (v === null || v === undefined || v === "")
         return null;
     if (typeof v === "number") {
@@ -147,8 +176,14 @@ export function aFecha(v) {
     if (m)
         return iso(+m[1], +m[2], +m[3]);
     m = s.match(new RegExp(String.raw `^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})` + hora));
-    if (m)
-        return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+    if (m) {
+        const a = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+        return mdy ? iso(a, +m[1], +m[2]) : iso(a, +m[2], +m[1]);
+    }
+    // 15-mar-2025, 15 mar 2025
+    m = normalizar(s).match(/^(\d{1,2}) ([a-z]{3})[a-z]* (\d{4}|\d{2})\b/);
+    if (m && MESES[m[2]])
+        return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], MESES[m[2]], +m[1]);
     return null;
 }
 /** Clave interna con la fila real de la hoja (la pone el lector del Excel; las filas en blanco no cuentan). */
@@ -182,21 +217,47 @@ export function leerMovimientos(filas, filaCabecera = 1) {
     }
     if (!columnas.isin)
         avisos.push("La hoja no tiene columna ISIN: cada producto se identifica por su nombre.");
+    // El formato se decide una vez por hoja, mirando todas sus celdas de texto.
+    const textos = (cols) => filas.flatMap((f) => cols.map((c) => (columnas[c] ? f[columnas[c]] : null))).filter((x) => typeof x === "string");
+    const numeros = textos(["importe", "participaciones", "precio", "comision", "retencion", "saldo"]);
+    const en = numeros.filter((t) => /\d,\d{3}\.\d|^\D*-?\d+\.\d{1,2}\D*$/.test(t)).length;
+    const es = numeros.filter((t) => /\d\.\d{3},\d|^\D*-?\d+,\d{1,2}\D*$/.test(t)).length;
+    const formato = en > es ? "en" : es > en ? "es" : null;
+    if (formato === "en")
+        avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
+    const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m) => !!m);
+    const mdy = fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
+    if (mdy)
+        avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
+    // Nombre del producto → ISIN, para las filas que traen el nombre pero no el ISIN.
+    const isinDe = new Map();
+    for (const f of filas) {
+        const i = String((columnas.isin && f[columnas.isin]) ?? "").trim().toUpperCase();
+        const n = String((columnas.producto && f[columnas.producto]) ?? "").trim();
+        if (i && n && !isinDe.has(n))
+            isinDe.set(n, i);
+    }
     const movimientos = [];
     filas.forEach((f, i) => {
         const fila = typeof f[FILA] === "number" ? f[FILA] : filaCabecera + 1 + i;
         const val = (c) => (columnas[c] ? f[columnas[c]] : undefined);
-        const num = (c) => aNumero(val(c), (t) => avisos.push(`Fila ${fila}: ${t}`));
+        const num = (c) => aNumero(val(c), (t) => avisos.push(`Fila ${fila}: ${t}`), formato);
         const tipoTxt = String(val("tipo") ?? "").trim();
         const fechaTxt = val("fecha");
         if (!tipoTxt && (fechaTxt === undefined || fechaTxt === null || fechaTxt === ""))
             return; // fila vacía
-        const tipo = tipoDesdeTexto(tipoTxt);
+        let tipo = tipoDesdeTexto(tipoTxt);
+        if (!tipo && normalizar(tipoTxt) === "traspaso") {
+            // «Traspaso» a secas: el signo de las participaciones (o del importe) dice si sale o entra
+            const signo = Math.sign(num("participaciones") ?? 0) || Math.sign(num("importe") ?? 0);
+            if (signo)
+                tipo = signo < 0 ? "Traspaso salida" : "Traspaso entrada";
+        }
         if (!tipo) {
             avisos.push(`Fila ${fila}: tipo de movimiento desconocido «${tipoTxt}»; se ignora, así que su dinero no entra en las cuentas y el efectivo puede no cuadrar. Tipos válidos: ${TIPOS.join(", ")}.`);
             return;
         }
-        const fecha = aFecha(fechaTxt);
+        const fecha = aFecha(fechaTxt, mdy);
         if (!fecha) {
             avisos.push(`Fila ${fila}: fecha no válida «${String(fechaTxt)}»; se ignora.`);
             return;
@@ -205,8 +266,13 @@ export function leerMovimientos(filas, filaCabecera = 1) {
         const participaciones = partTxt === null ? null : Math.abs(partTxt); // hay bancos que ponen las ventas en negativo
         const precio = num("precio");
         let importe = num("importe");
+        let comision = Math.abs(num("comision") ?? 0);
         if (importe === null && participaciones !== null && precio !== null) {
             importe = redondear2(participaciones * Math.abs(precio));
+        }
+        if (importe === null && tipo === "Gasto" && comision) {
+            importe = comision; // un gasto con la cifra en la columna de comisión
+            comision = 0;
         }
         if (importe === null) {
             avisos.push(`Fila ${fila}: sin importe y sin participaciones × precio para calcularlo; se ignora.`);
@@ -215,7 +281,10 @@ export function leerMovimientos(filas, filaCabecera = 1) {
         const producto = String(val("producto") ?? "").trim();
         const isinTxt = String(val("isin") ?? "").trim().toUpperCase();
         const necesitaIsin = ["Compra", "Venta", "Traspaso salida", "Traspaso entrada"].includes(tipo);
-        const isin = isinTxt || (!columnas.isin && producto && (necesitaIsin || tipo === "Dividendo") ? producto : null);
+        const isin = isinTxt || (producto && (necesitaIsin || tipo === "Dividendo") ? (isinDe.get(producto) ?? (necesitaIsin ? producto : null)) : null);
+        if (necesitaIsin && !isinTxt && isin && columnas.isin) {
+            avisos.push(`Fila ${fila}: ${tipo} sin ISIN; se identifica el producto por su nombre («${producto}»).`);
+        }
         if (necesitaIsin && !isin) {
             avisos.push(`Fila ${fila}: ${tipo} sin ISIN; se ignora.`);
             return;
@@ -232,21 +301,34 @@ export function leerMovimientos(filas, filaCabecera = 1) {
             producto,
             participaciones,
             precio: precio === null ? null : Math.abs(precio),
-            divisa: String(val("divisa") ?? "EUR").trim().toUpperCase() || "EUR",
+            divisa: divisa(val("divisa")),
             importe: Math.abs(importe),
-            comision: Math.abs(num("comision") ?? 0),
+            comision,
             retencion: Math.abs(num("retencion") ?? 0),
             saldoHoja: num("saldo"),
         });
     });
-    // Hoja de lo más reciente a lo más antiguo: dentro de un mismo día, la fila de abajo es la anterior.
+    // Hoja de lo más reciente a lo más antiguo (por mayoría de filas, por si alguna va suelta):
+    // dentro de un mismo día, la fila de abajo es la anterior.
     const porFila = [...movimientos].sort((a, b) => a.fila - b.fila);
-    const descendente = porFila.length > 1 &&
-        porFila[0].fecha > porFila[porFila.length - 1].fecha &&
-        porFila.every((m, i) => i === 0 || m.fecha <= porFila[i - 1].fecha);
+    let bajan = 0;
+    let suben = 0;
+    porFila.forEach((m, i) => {
+        if (i && m.fecha < porFila[i - 1].fecha)
+            bajan++;
+        if (i && m.fecha > porFila[i - 1].fecha)
+            suben++;
+    });
+    const descendente = bajan > suben;
     const s = descendente ? -1 : 1;
     movimientos.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : s * (a.fila - b.fila)));
     return { movimientos, avisos, columnas };
+}
+function divisa(v) {
+    const t = String(v ?? "").trim();
+    if (!t || /^(€|eur|euros?)$/i.test(t))
+        return "EUR";
+    return t.toUpperCase();
 }
 /** Hoja «Cuenta» como filas [clave, valor] → objeto. */
 export function leerCuenta(filas) {

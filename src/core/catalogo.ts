@@ -21,7 +21,7 @@ export function tipoPorNombre(nombre: string): string | null {
   if (/\bETC\b/i.test(nombre)) return "ETC";
   if (/\b(ETF|UCITS ETF)\b/i.test(nombre)) return "ETF";
   if (/\b(index fund|fondo indexado)\b/i.test(nombre)) return "fondo indexado";
-  if (/\b(fund|fondo|fi|sicav|fonds)\b/i.test(nombre)) return "fondo";
+  if (/\b(funds?|fondos?|fi|sicav|fonds)\b/i.test(nombre)) return "fondo";
   return null;
 }
 
@@ -56,7 +56,8 @@ function palabras(s: string): string[] {
 export function puntuar(texto: string, isin: string, nombre: string, f: Ficha | null): number {
   const t = norm(texto);
   if (!t) return 0;
-  if (t.replace(/ /g, "") === isin.toLowerCase()) return 1;
+  // ISIN, o el nombre entero (sin columna ISIN el «isin» es el nombre: «Fondo A»)
+  if (t.replace(/ /g, "") === norm(isin).replace(/ /g, "") || t === norm(nombre)) return 1;
   const consulta = palabras(texto);
   if (!consulta.length) return 0;
   const alias = (f?.alias ?? []).map(norm);

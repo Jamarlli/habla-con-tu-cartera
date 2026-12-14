@@ -297,3 +297,197 @@ describe("preguntas nuevas sobre el reto", () => {
     expect(r.datos.busquedas).toContain("bonos high yield");
   });
 });
+
+describe("segunda revisión: más Excel raros", () => {
+  it("un dividendo con precio no cambia el precio ni el nombre de la posición", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 5000),
+        ["2026-01-02", "Compra", A, "Fondo A", 100, 50, "EUR", 5000, 0, 0],
+        ["2026-03-01", "Dividendo", A, "Dividendo Fondo A", "", 0.5, "EUR", 50, 0, 0],
+        ["2026-04-01", "Gasto", A, "Custodia Fondo A", "", "", "EUR", 10, 0, 0],
+      ]),
+    );
+    const p = llamar(c, "get_positions").datos.posiciones[0];
+    expect(p.valor_eur).toBe(5000);
+    expect(p.producto).toBe("Fondo A");
+    expect(p.dividendos_cobrados_eur).toBe(50);
+    expect(p.ganancia_total_en_este_producto_eur).toBe(50);
+  });
+
+  it("decide el formato de los números por toda la hoja", () => {
+    const cab = ["Date", "Type", "ISIN", "Product", "Units", "Price", "Amount"];
+    const c = cartera(
+      excel(
+        [
+          ["2026-01-01", "Deposit", "", "", "", "", "10,000.00"],
+          ["2026-01-02", "Buy", A, "Fund A", "12.345", "40.50", "499.97"],
+          ["2026-01-03", "Buy", B, "Fund B", "0.500", "100.00", "1,500"],
+        ],
+        cab,
+      ),
+    );
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Compra", "Compra"]);
+    expect(c.movs[1].participaciones).toBe(12.345);
+    expect(c.movs[2].participaciones).toBe(0.5);
+    expect(c.movs[2].importe).toBe(1500);
+    expect(aNumero("1.234,56 EUR")).toBe(1234.56);
+    expect(aNumero("0.500")).toBe(0.5);
+  });
+
+  it("fechas a la americana y con el mes en letra", () => {
+    const c = cartera(
+      excel([
+        ["01/02/2025", "Ingreso", "", "", "", "", "EUR", 1000, 0, 0],
+        ["03/15/2025", "Retirada", "", "", "", "", "EUR", 100, 0, 0],
+      ]),
+    );
+    expect(c.movs.map((m) => m.fecha)).toEqual(["2025-01-02", "2025-03-15"]);
+    expect(aFecha("15-mar-2025")).toBe("2025-03-15");
+  });
+
+  it("tipos escritos como los escribe cada banco", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso por transferencia", "", "", "", "", "EUR", 2000, 0, 0],
+        ["2026-01-02", "Suscripción fondos", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-02-01", "Reembolso por traspaso", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-02-03", "Suscripción por traspaso", B, "Fondo B", 20, 50, "EUR", 1000, 0, 0],
+        ["2026-03-01", "Traspaso", B, "Fondo B", -20, 50, "EUR", 1000, 0, 0],
+        ["2026-03-02", "Traspaso", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Compra", "Traspaso salida", "Traspaso entrada", "Traspaso salida", "Traspaso entrada"]);
+    expect(llamar(c, "get_positions").datos.totales.patrimonio_eur).toBe(2000);
+  });
+
+  it("«Saldo participaciones» y «Tipo de activo» no se confunden con el saldo y el tipo", () => {
+    const cab = ["Fecha", "Tipo de activo", "Tipo de movimiento", "ISIN", "Producto", "Participaciones", "Importe", "Saldo participaciones"];
+    const c = cartera(excel([["2026-01-01", "Fondo", "Compra", A, "Fondo A", 100, 5000, 100]], cab));
+    expect(c.movs[0].tipo).toBe("Compra");
+    expect(c.movs[0].saldoHoja).toBeNull();
+  });
+
+  it("filas de título encima de la tabla no se toman por la cabecera", async () => {
+    const XLSX = await import("xlsx");
+    const { leerExcel } = await import("../src/carga-node.js");
+    const wb = XLSX.utils.book_new();
+    const hoja = XLSX.utils.aoa_to_sheet([["Extracto", "Fecha de emisión: 30/10/2026", "Tipo de cuenta: Fondos"], [], CAB, ing("2026-01-01", 100)]);
+    XLSX.utils.book_append_sheet(wb, hoja, "Hoja1");
+    const d = leerExcel(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }), "x.xlsx");
+    expect(d.movimientos.filaCabecera).toBe(3);
+  });
+
+  it("un traspaso que tarda dos semanas no cuenta doble", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 5000),
+        ["2026-01-02", "Compra", A, "Fondo A", 50, 100, "EUR", 5000, 0, 0],
+        ["2026-03-03", "Traspaso salida", A, "Fondo A", 50, 110, "EUR", 5500, 0, 0],
+        ["2026-03-17", "Traspaso entrada", B, "Fondo B", 110, 50, "EUR", 5500, 0, 0],
+      ]),
+    );
+    const p = llamar(c, "get_positions").datos;
+    expect(p.totales.patrimonio_eur).toBe(5500);
+    expect(p.posiciones[0].coste_fifo_eur).toBe(5000);
+  });
+
+  it("dos traspasos a la vez se emparejan por el importe más parecido", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 11000),
+        ["2026-01-02", "Compra", A, "Pequeño", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-01-02", "Compra", B, "Grande", 100, 100, "EUR", 10000, 0, 0],
+        ["2026-04-15", "Traspaso salida", A, "Pequeño", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-04-15", "Traspaso salida", B, "Grande", 100, 100, "EUR", 10000, 0, 0],
+        ["2026-04-16", "Traspaso entrada", "XX0000000003", "Destino Grande", 100, 100.5, "EUR", 10050, 0, 0],
+        ["2026-04-17", "Traspaso entrada", "XX0000000004", "Destino Pequeño", 10, 97, "EUR", 970, 0, 0],
+      ]),
+    );
+    const ps = llamar(c, "get_positions").datos.posiciones;
+    expect(ps.find((x: any) => x.producto === "Destino Grande").coste_fifo_eur).toBe(10000);
+  });
+
+  it("el saldo inicial no se pierde al recolocar un traspaso del mismo día", () => {
+    const cab = [...CAB, "Saldo efectivo"];
+    const c = cartera(
+      excel(
+        [
+          ["2026-01-01", "Ingreso", "", "", "", "", "EUR", 1000, 0, 0, 1500],
+          ["2026-01-02", "Compra", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0, 500],
+          ["2026-02-01", "Traspaso entrada", B, "Fondo B", 10, 100, "EUR", 1000, 0, 0, 500],
+          ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0, 500],
+        ],
+        cab,
+      ),
+    );
+    expect(llamar(c, "get_positions").datos.totales.patrimonio_eur).toBe(1500);
+  });
+
+  it("sin columna ISIN, un nombre corto se encuentra y no da falsos positivos de coherencia", () => {
+    const c = cartera(excel([["2026-01-01", "Compra", "Fondo A", 10, 100]], ["Fecha", "Tipo", "Producto", "Participaciones", "Precio"]));
+    expect(llamar(c, "resolve_instrument", { texto: "Fondo A" }).datos.candidatos[0].isin).toBe("Fondo A");
+    expect(coherencia("inf", ["Letras del Tesoro al 3%"], [{ isin: "Oro", nombre: "Oro" }]).veredicto).toBe("de_otro_cliente");
+  });
+
+  it("vender participaciones de antes de la hoja no se inventa ganancia", () => {
+    const c = cartera(excel([ing("2026-01-01", 1000), ["2026-01-02", "Compra", A, "Fondo", 5, 100, "EUR", 500, 0, 0], ["2026-02-01", "Venta", A, "Fondo", 8, 100, "EUR", 800, 0, 0]]));
+    expect(llamar(c, "get_performance").datos.ganancia_eur).toBe(0);
+  });
+
+  it("una hoja solo de compras no deja el efectivo en negativo", () => {
+    const c = cartera(excel([["2026-01-01", "Compra", A, "Fondo", 10, 100, "EUR", 1000, 0, 0], ["2026-02-01", "Compra", A, "Fondo", 1, 120, "EUR", 120, 0, 0]]));
+    const p = llamar(c, "get_positions");
+    expect(p.datos.efectivo_eur).toBe(0);
+    expect(p.datos.posiciones[0].peso_pct).toBe(100);
+    expect(llamar(c, "get_performance").datos.ganancia_eur).toBe(200);
+    expect(p.avisos.join(" ")).toMatch(/viene de fuera/);
+  });
+
+  it("la TIR no cuenta los meses con la cuenta vacía", () => {
+    const c = cartera(
+      excel([
+        ing("2025-11-01", 1000),
+        ["2025-11-10", "Retirada", "", "", "", "", "EUR", 1000, 0, 0],
+        ing("2026-07-01", 1000),
+        ["2026-07-02", "Compra", A, "Fondo", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-10-30", "Compra", A, "Fondo", 0.0001, 110, "EUR", 0.01, 0, 0],
+      ]),
+    );
+    const r = llamar(c, "get_performance", { desde: "2026-01-01", hasta: "2026-10-30" }).datos;
+    expect(r.tir_periodo_pct).toBeCloseTo(10, 0);
+  });
+
+  it("retención de fondos en textos fiscales enrevesados", async () => {
+    const { retencionFondos } = await import("../src/tools.js");
+    expect(retencionFondos("Retención del 0% en ETFs y del 19% en fondos sobre la ganancia.")).toBe(0.19);
+    expect(retencionFondos("Los fondos tienen una comisión de gestión del 0,20 % y una retención del 19 % sobre la ganancia.")).toBe(0.19);
+    expect(retencionFondos("Retención del 19.5% en fondos.")).toBe(0.195);
+    expect(retencionFondos("Los ETF tienen 0% de retención; los fondos tienen un 19% sobre la ganancia.")).toBe(0.19);
+    expect(retencionFondos("Sin información.")).toBeNull();
+    expect(tipoPorNombre("JPMorgan Funds - US Technology A EUR")).toBe("fondo");
+  });
+
+  it("los avisos sobre los datos salen en todas las herramientas", () => {
+    const c = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", "USD", 1000, 0, 0], ing("2026-01-02", 10)]));
+    expect(llamar(c, "get_positions").avisos.join(" ")).toMatch(/otra divisa/);
+  });
+
+  it("«€» y «Euros» son euros; una compra sin ISIN toma el de su nombre", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso", "", "", "", "", "€", 2000, 0, 0],
+        ["2026-01-02", "Compra", A, "Fondo A", 10, 100, "Euros", 1000, 0, 0],
+        ["2026-01-03", "Compra", "", "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const p = llamar(c, "get_positions").datos;
+    expect(p.posiciones[0].participaciones).toBe(20);
+    expect(p.efectivo_eur).toBe(0);
+  });
+
+  it("si un nombre vale para varios productos, lo dice en vez de elegir uno", async () => {
+    const c2 = await carteraReto();
+    expect(() => llamar(c2, "simulate_sale", { isin: "Vanguard" })).toThrow(/varios productos/);
+  });
+});

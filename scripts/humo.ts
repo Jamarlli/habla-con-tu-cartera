@@ -18,7 +18,7 @@ const LLAMADAS: [string, Record<string, unknown>][] = [
   ["resolve_instrument", { texto: "oro" }],
   ["search_documents", { consulta: "renta fija duración" }],
   ["get_bank_view", { isin: "semiconductores" }],
-  ["simulate_sale", { isin: "S&P", participaciones: 30 }],
+  ["simulate_sale", { isin: "S&P", participaciones: 30 }], // con otros datos, el primer producto abierto
 ];
 
 async function conectar(): Promise<Client> {
@@ -39,12 +39,15 @@ const cliente = await conectar();
 const { tools } = await cliente.listTools();
 console.log(`${tools.length} herramientas: ${tools.map((t) => t.name).join(", ")}`);
 if (tools.length !== LLAMADAS.length) fallos++;
-for (const [nombre, args] of LLAMADAS) {
+let primerAbierto: string | undefined;
+for (const [nombre, argsFijos] of LLAMADAS) {
+  const args = nombre === "simulate_sale" && destino && modo !== "http" && primerAbierto ? { isin: primerAbierto } : argsFijos;
   const t = performance.now();
   const r = (await cliente.callTool({ name: nombre, arguments: args })) as { isError?: boolean; content: { text: string }[] };
   const texto = r.content[0]?.text ?? "";
   const ok = !r.isError && texto.startsWith("{");
   if (!ok) fallos++;
+  if (ok && nombre === "get_positions") primerAbierto = JSON.parse(texto).datos.posiciones[0]?.isin;
   console.log(`${ok ? "ok   " : "FALLO"} ${nombre} (${Math.round(performance.now() - t)} ms) ${texto.slice(0, 110).replace(/\s+/g, " ")}`);
 }
 await cliente.close();
