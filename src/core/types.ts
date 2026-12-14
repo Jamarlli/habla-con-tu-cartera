@@ -25,6 +25,7 @@ export interface Movimiento {
   comision: number;
   retencion: number;
   saldoHoja: number | null; // columna «Saldo efectivo», si viene
+  estimadas?: boolean; // participaciones calculadas como importe / precio (con el importe redondeado a céntimos)
 }
 
 export interface Fuente {

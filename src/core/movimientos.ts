@@ -33,18 +33,22 @@ const PRIORIDAD = ["saldo", "comision", "retencion", "isin", "fecha", "tipo", "p
 /** Cabeceras que contienen un sinónimo pero no son esa columna. */
 const NO_ES: Record<string, RegExp> = {
   importe: /\b(movimiento|saldo|divisa|moneda|cambio)\b/,
-  divisa: /\b(importe|tipo|cambio|precio)\b/,
-  tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|interes|efectivo|importe)\b/,
+  // «Importe en divisa» o «Efectivo en divisa» no; «Divisa importe» sí
+  divisa: /^(importe|precio|tipo|efectivo|valor|contravalor|saldo)\b|\b(cambio|bruto|neto)\b/,
+  tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|interes|efectivo|importe|divisa|moneda)\b/,
   saldo: /\b(participaciones|titulos|acciones|unidades)\b/,
   participaciones: /\bsaldo\b/,
 };
 
+/** Si no hay otra columna de importe, vale la que va en divisa («Importe en divisa», «Importe en moneda de la cuenta»). */
+const NO_ES_ULTIMO_RECURSO: Record<string, RegExp> = { ...NO_ES, importe: /\b(movimiento|saldo|cambio)\b/ };
+
 /** Columna lógica a la que corresponde una cabecera, o null. */
-function columnaDe(cabecera: string, exacta: boolean): string | null {
+function columnaDe(cabecera: string, exacta: boolean, noEs = NO_ES): string | null {
   const n = normalizar(cabecera);
   if (!n) return null;
   for (const logica of PRIORIDAD) {
-    if (NO_ES[logica]?.test(n)) continue;
+    if (noEs[logica]?.test(n)) continue;
     if (SINONIMOS[logica].some((s) => (exacta ? n === s : ` ${n} `.includes(` ${s} `)))) return logica;
   }
   return null;
@@ -86,8 +90,9 @@ const TIPO_POR_TEXTO: Record<string, Tipo> = {
 
 /** Si no coincide exacto, por palabras: «Suscripción fondos», «Ingreso por transferencia», «Buy», «Reembolso por traspaso». */
 const TIPO_POR_PALABRAS: [RegExp, Tipo][] = [
-  [/\b(intereses|interes) (deudores?|de descubierto|de demora)\b/, "Gasto"],
-  [/^(retencion|retenciones|impuesto|impuestos|withholding)\b/, "Retención"],
+  [/\b(intereses|interes) (deudores?|de descubierto|de demora|negativos?)\b|\b(debit|overdraft|negative) interest\b/, "Gasto"],
+  [/^(impuestos?|tasa)\b.*\b(transacciones|itf|timbre|actos)\b|\bstamp duty\b|\bftt\b/, "Gasto"],
+  [/^(cargo (por |de )?)?(retencion|retenciones|withholding|irpf)\b|^impuestos?\b.*\b(irpf|renta|dividendos?|rendimientos|ganancias?|retencion)\b/, "Retención"],
   [/\btraspaso\b.*\b(salida|reembolso|emitido|origen)\b|\b(reembolso|venta)\b.*\btraspaso\b|\btransfer out\b/, "Traspaso salida"],
   [/\btraspaso\b.*\b(entrada|suscripcion|recibido|destino)\b|\b(suscripcion|compra)\b.*\btraspaso\b|\btransfer in\b/, "Traspaso entrada"],
   [/\b(dividendos?|cupon(es)?|intereses|interes|dividend|dividends|coupon|interest)\b/, "Dividendo"],
@@ -100,7 +105,7 @@ const TIPO_POR_PALABRAS: [RegExp, Tipo][] = [
 
 /** «Devolución de comisiones», «Abono de gastos»: un gasto en negativo (dinero que vuelve). */
 export function esDevolucion(s: string): boolean {
-  return /\b(devolucion|abono|bonificacion|reembolso|refund) de (comision|comisiones|gastos?|custodia)\b/.test(normalizar(s));
+  return /\b(devolucion|abono|bonificacion|reembolso|retrocesion|refund)( de)?( la| las| los)? (comision|comisiones|gastos?|custodia)\b|\b(fee|fees|commission|custody) (refund|rebate)\b/.test(normalizar(s));
 }
 
 export function tipoDesdeTexto(s: string): Tipo | null {
@@ -160,7 +165,7 @@ export function aNumero(v: unknown, aviso?: (texto: string) => void, formato: Fo
 /** La otra lectura posible de un número ambiguo en texto («1.234» → 1,234; «1,500» → 1500), o null si no lo es. */
 function otraLectura(v: unknown, formato: FormatoNumero): number | null {
   if (typeof v !== "string") return null;
-  const s = v.trim().replace(/[€$£\s ]/g, "");
+  const s = v.trim().replace(/\b(EUR|USD|GBP|CHF|euros?)\b/gi, "").replace(/[€$£\s ]/g, "").replace(/[−–]/g, "-").replace(/^\((.*)\)$/, "-$1");
   if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(s) && formato !== "en") return Number(s);
   if (/^-?[1-9]\d{0,2},\d{3}$/.test(s) && formato === null) return Number(s.replace(",", ""));
   return null;
@@ -226,10 +231,10 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   for (const f of filas) for (const k of Object.keys(f)) if (k !== FILA && !cabeceras.includes(k)) cabeceras.push(k);
 
   const columnas: Record<string, string> = {};
-  for (const exacta of [true, false]) {
+  for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]] as const) {
     for (const c of cabeceras) {
       if (Object.values(columnas).includes(c)) continue;
-      const logica = columnaDe(c, exacta);
+      const logica = columnaDe(c, exacta, noEs);
       if (logica && !columnas[logica]) columnas[logica] = c;
     }
   }
@@ -260,6 +265,12 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     if (i && n && !isinDe.has(n)) isinDe.set(n, i);
   }
 
+  // Hoja con signo: las compras o retiradas en negativo. Entonces un gasto en positivo es dinero que vuelve.
+  const conSigno = filas.some((f) => {
+    const t = tipoDesdeTexto(String((columnas.tipo && f[columnas.tipo]) ?? ""));
+    return (t === "Compra" || t === "Retirada") && (aNumero(columnas.importe ? f[columnas.importe] : null, undefined, formato) ?? 0) < 0;
+  });
+
   const movimientos: Movimiento[] = [];
   filas.forEach((f, i) => {
     const fila = typeof f[FILA] === "number" ? (f[FILA] as number) : filaCabecera + 1 + i;
@@ -279,8 +290,8 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       const signo = Math.sign(num("participaciones") ?? 0) || Math.sign(num("importe") ?? 0);
       if (signo) tipo = signo < 0 ? "Traspaso salida" : "Traspaso entrada";
     }
-    if (!tipo && /^(transferencia|transfer|movimiento de efectivo|efectivo)$/.test(normalizar(tipoTxt))) {
-      // «Transferencia» a secas: positiva entra, negativa sale
+    if (!tipo && /^(transferencia|transfer|bank transfer|movimiento de efectivo|efectivo)\b/.test(normalizar(tipoTxt))) {
+      // «Transferencia» o «Transferencia SEPA»: positiva entra, negativa sale
       const signo = Math.sign(num("importe") ?? 0);
       if (signo) tipo = signo < 0 ? "Retirada" : "Ingreso";
     }
@@ -299,18 +310,24 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     let participaciones = partTxt === null ? null : Math.abs(partTxt); // hay bancos que ponen las ventas en negativo
     let precio = num("precio");
     let importe = num("importe");
+    const importeConSigno = conSigno && importe !== null; // el signo viene de la hoja, no de un cálculo
     let comision = Math.abs(num("comision") ?? 0);
     // Un número ambiguo («48.123») se decide con la propia fila: participaciones × precio ≈ importe.
+    // Solo si alguna combinación cuadra (±2 %); si no, se queda la lectura de la hoja con su aviso.
     const qAlt = otraLectura(val("participaciones"), formato);
     const pAlt = otraLectura(val("precio"), formato);
-    if (importe !== null && participaciones !== null && precio !== null && (qAlt !== null || pAlt !== null)) {
+    const iAlt = otraLectura(val("importe"), formato);
+    if (importe !== null && participaciones !== null && precio !== null && (qAlt !== null || pAlt !== null || iAlt !== null)) {
       const qs = [participaciones, ...(qAlt === null ? [] : [Math.abs(qAlt)])];
       const ps = [Math.abs(precio), ...(pAlt === null ? [] : [Math.abs(pAlt)])];
-      const imp = Math.abs(importe);
-      const [q, pr] = qs.flatMap((q) => ps.map((p) => [q, p])).sort((a, b) => Math.abs(a[0] * a[1] - imp) - Math.abs(b[0] * b[1] - imp))[0];
-      participaciones = q;
-      precio = pr;
-      for (let k = avisosFila.length - 1; k >= 0; k--) if (avisosFila[k].col === "participaciones" || avisosFila[k].col === "precio") avisosFila.splice(k, 1);
+      const is = [Math.abs(importe), ...(iAlt === null ? [] : [Math.abs(iAlt)])];
+      const error = ([q, p, i]: number[]) => (i ? Math.abs(q * p - i) / i : Infinity);
+      const mejor = qs.flatMap((q) => ps.flatMap((p) => is.map((i) => [q, p, i]))).sort((a, b) => error(a) - error(b))[0];
+      if (error(mejor) <= 0.02) {
+        [participaciones, precio] = mejor;
+        importe = Math.sign(importe) * mejor[2];
+        for (let k = avisosFila.length - 1; k >= 0; k--) if (["participaciones", "precio", "importe"].includes(avisosFila[k].col)) avisosFila.splice(k, 1);
+      }
     }
     if (importe === null && participaciones !== null && precio !== null) {
       importe = redondear2(participaciones * Math.abs(precio));
@@ -319,12 +336,23 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       importe = comision; // un gasto con la cifra en la columna de comisión
       comision = 0;
     }
+    let retencion = Math.abs(num("retencion") ?? 0);
+    if (importe === null && tipo === "Retención" && retencion) {
+      importe = retencion; // una retención con la cifra en su columna
+      retencion = 0;
+    }
     if (importe === null) {
       avisos.push(`Fila ${fila}: sin importe y sin participaciones × precio para calcularlo; se ignora.`);
       return;
     }
-    if (participaciones === null && precio && ["Compra", "Venta"].includes(tipo)) {
+    // «Liquidación de intereses» en negativo: se paga, no se cobra.
+    if (tipo === "Dividendo" && importe < 0) tipo = "Gasto";
+    const devolucion = tipo === "Gasto" && (esDevolucion(tipoTxt) || (importeConSigno && importe > 0));
+    let estimadas = false;
+    if (participaciones === null && precio && ["Compra", "Venta", "Traspaso salida", "Traspaso entrada"].includes(tipo)) {
       participaciones = Math.round((Math.abs(importe) / Math.abs(precio)) * 1e6) / 1e6; // importe / precio
+      estimadas = true;
+      avisos.push(`Fila ${fila}: sin participaciones; se calculan como importe / precio (${participaciones}).`);
     }
     avisos.push(...avisosFila.map((a) => a.t));
     const producto = String(val("producto") ?? "").trim();
@@ -351,10 +379,11 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       participaciones,
       precio: precio === null ? null : Math.abs(precio),
       divisa: divisa(val("divisa")),
-      importe: tipo === "Gasto" && esDevolucion(tipoTxt) ? -Math.abs(importe) : Math.abs(importe),
+      importe: devolucion ? -Math.abs(importe) : Math.abs(importe),
       comision,
-      retencion: Math.abs(num("retencion") ?? 0),
+      retencion,
       saldoHoja: num("saldo"),
+      ...(estimadas ? { estimadas } : {}),
     });
   });
 

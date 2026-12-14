@@ -623,3 +623,189 @@ describe("tercera revisión", () => {
     expect(llamar(r, "get_bank_view", { isin: "Vanguard" }).avisos.join(" ")).toMatch(/varios productos/);
   });
 });
+
+describe("cuarta revisión", () => {
+  const C = "XX0000000003";
+  const compraA = ["2026-01-02", "Compra", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0];
+  const salidaA = ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0];
+
+  it("un periodo que empieza con un traspaso en curso que ya no vuelve no da una pérdida", () => {
+    const c = cartera(excel([ing("2026-01-01", 1000), compraA, salidaA, ing("2026-02-10", 500), ing("2026-06-01", 1)]));
+    const r = llamar(c, "get_performance", { desde: "2026-02-10", hasta: "2026-06-01" }).datos;
+    expect(r.ganancia_eur).toBe(0);
+    expect(llamar(c, "get_performance").datos.ganancia_eur).toBe(0);
+    // a mitad del plazo sigue en curso, y el flujo de salida cae cuando se da por ido
+    expect(llamar(c, "get_positions", { fecha: "2026-02-15" }).datos.totales.traspasos_en_curso_eur).toBe(1000);
+    const meses = llamar(c, "get_cash_flows").datos.periodos;
+    expect(meses.find((p: any) => p.periodo === "2026-02").traspasos_a_otra_entidad_eur).toBeUndefined();
+  });
+
+  it("un traspaso repartido en dos fondos hereda el coste entre los dos", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        compraA,
+        ["2026-03-01", "Traspaso salida", A, "Fondo A", 10, 200, "EUR", 2000, 0, 0],
+        ["2026-03-03", "Traspaso entrada", B, "Fondo B", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-03-03", "Traspaso entrada", C, "Fondo C", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const p = llamar(c, "get_positions").datos;
+    expect(p.totales.coste_fifo_eur).toBe(1000);
+    expect(p.totales.patrimonio_eur).toBe(2000);
+    expect(p.totales.traspasos_en_curso_eur).toBe(0);
+    const o = llamar(c, "get_overview").datos.totales_desde_el_inicio;
+    expect(o.aportaciones_eur).toBe(1000);
+    expect(o.retiradas_eur).toBe(0);
+    expect(llamar(c, "simulate_sale", { isin: "todo" }).datos.ganancia_estimada_eur).toBe(1000);
+  });
+
+  it("a igual importe, la entrada posterior gana a una anterior a la salida", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        compraA,
+        ["2026-01-30", "Traspaso entrada", B, "Fondo Externo", 10, 100, "EUR", 1000, 0, 0],
+        salidaA,
+        ["2026-02-02", "Traspaso entrada", C, "Fondo Real", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    expect(llamar(c, "get_realized_gains").datos.traspasos[0].a).toBe("Fondo Real");
+  });
+
+  it("una entrada adelantada no da un falso aviso de saldo ni mueve la fecha de corte", () => {
+    const cab = [...CAB, "Saldo efectivo"];
+    const c = cartera(
+      excel(
+        [
+          [...ing("2026-01-01", 1000), 1000],
+          [...compraA, 0],
+          ["2026-01-30", "Traspaso entrada", B, "Fondo B", 20, 50, "EUR", 1000, 0, 0, 0],
+          [...ing("2026-01-31", 500), 500],
+          [...salidaA, 500],
+        ],
+        cab,
+      ),
+    );
+    expect(llamar(c, "get_positions").avisos.join(" ")).not.toMatch(/no coincide/);
+    const d = cartera(
+      excel([
+        ing("2025-12-01", 2000),
+        ["2025-12-02", "Compra", C, "Fondo C", 6, 100, "EUR", 600, 0, 0],
+        ["2025-12-31", "Traspaso salida", C, "Fondo C", 6, 100, "EUR", 600, 0, 0],
+        compraA,
+        ["2026-01-30", "Traspaso entrada", B, "Fondo B", 20, 50, "EUR", 1000, 0, 0],
+        salidaA,
+      ]),
+    );
+    expect(llamar(d, "get_positions").datos.totales.traspasos_en_curso_eur).toBe(0);
+    expect(llamar(d, "get_overview").datos.totales_desde_el_inicio.de_ellas_traspasos_a_otra_entidad_eur).toBe(600);
+  });
+
+  it("en una hoja con signo, los gastos y los intereses van según su signo", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 2000),
+        ["2026-01-02", "Compra", A, "Fondo A", 10, 100, "EUR", -1000, 0, 0],
+        ["2026-02-01", "Comisión custodia", "", "", "", "", "EUR", -5, 0, 0],
+        ["2026-02-05", "Devolución comisión custodia", "", "", "", "", "EUR", 5, 0, 0],
+        ["2026-02-06", "Retrocesión de comisiones", "", "", "", "", "EUR", 2, 0, 0],
+        ["2026-03-01", "Liquidación de intereses", "", "", "", "", "EUR", -3, 0, 0],
+      ]),
+    );
+    expect(llamar(c, "get_positions").datos.efectivo_eur).toBe(999);
+  });
+
+  it("variantes de devoluciones, intereses negativos, IRPF y transferencias", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Transferencia SEPA", "", "", "", "", "EUR", 1000, 0, 0],
+        ["2026-01-02", "Devolución comisiones", "", "", "", "", "EUR", 5, 0, 0],
+        ["2026-01-03", "Fee refund", "", "", "", "", "EUR", 3, 0, 0],
+        ["2026-01-04", "Intereses negativos", "", "", "", "", "EUR", 4, 0, 0],
+        ["2026-01-05", "IRPF", "", "", "", "", "EUR", 10, 0, 0],
+      ]),
+    );
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Gasto", "Gasto", "Gasto", "Retención"]);
+    expect(llamar(c, "get_positions").datos.efectivo_eur).toBe(994);
+  });
+
+  it("el impuesto sobre transacciones financieras es un gasto, no una retención", () => {
+    const c = cartera(excel([ing("2026-01-01", 1000), ["2026-01-02", "Impuesto sobre transacciones financieras", "", "", "", "", "EUR", 1.98, 0, 0]]));
+    expect(c.movs[1].tipo).toBe("Gasto");
+    expect(llamar(c, "get_performance").datos.ganancia_eur).toBe(-1.98);
+  });
+
+  it("las filas de retención cuentan en el total de get_transactions, también con la cifra en su columna", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        ["2026-02-01", "Retención IRPF", "", "", "", "", "EUR", 19, 0, 0],
+        ["2026-03-01", "Retención IRPF", "", "", "", "", "EUR", "", 0, 1],
+      ]),
+    );
+    expect(llamar(c, "get_transactions").datos.retenciones_totales_eur).toBe(20);
+    expect(llamar(c, "get_overview").datos.totales_desde_el_inicio.retenciones_eur).toBe(20);
+    expect(llamar(c, "get_positions").datos.efectivo_eur).toBe(980);
+  });
+
+  it("columnas de divisa e importe con nombres compuestos", () => {
+    const base = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio"];
+    const usd = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", "USD", 1000]], [...base, "Divisa importe", "Importe"]));
+    expect(usd.movs[0].divisa).toBe("USD");
+    const soloDivisa = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", "EUR", 1000]], [...base, "Divisa", "Importe en divisa"]));
+    expect(soloDivisa.movs[0].importe).toBe(1000);
+    const efectivo = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", 1100, 1000]], [...base, "Efectivo en divisa", "Importe EUR"]));
+    expect(efectivo.movs[0].divisa).toBe("EUR");
+    expect(efectivo.movs[0].importe).toBe(1000);
+    const operacion = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", "USD", 1000]], [...base, "Divisa operación", "Importe"]));
+    expect(operacion.movs[0].divisa).toBe("USD");
+  });
+
+  it("números ambiguos: con paréntesis, en el importe, y sin tocar nada si no cuadran", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Compra", A, "Fondo A", "48.123", "10,00", "EUR", "481,23", 0, 0],
+        ["2026-02-02", "Venta", A, "Fondo A", "(48.123)", "10,00", "EUR", "481,23", 0, 0],
+      ]),
+    );
+    expect(c.movs[1].participaciones).toBeCloseTo(48.123, 6);
+    expect(c.movs[1].tipo).toBe("Venta");
+    const imp = cartera(excel([["2026-01-02", "Compra", A, "Fondo A", "10", "150", "EUR", "1,500", 0, 0]]));
+    expect(imp.movs[0].importe).toBe(1500);
+    const raro = cartera(excel([["2026-01-02", "Compra", A, "Fondo A", "1.000", "100", "EUR", "500", 0, 0]]));
+    expect(raro.movs[0].participaciones).toBe(1000);
+    expect(raro.avisosCarga.join(" ")).toMatch(/punto de miles/);
+  });
+
+  it("sin participaciones: también en traspasos, y una venta total no deja restos", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        ["2026-01-02", "Compra", A, "Fondo A", "", 100, "EUR", 1000, 0, 0],
+        ["2026-02-01", "Traspaso salida", A, "Fondo A", "", 110, "EUR", 1100, 0, 0],
+        ["2026-02-02", "Traspaso entrada", B, "Fondo B", "", 55, "EUR", 1100, 0, 0],
+      ]),
+    );
+    const p = llamar(c, "get_positions").datos;
+    expect(p.posiciones.map((x: any) => x.isin)).toEqual([B]);
+    expect(p.posiciones[0].participaciones).toBe(20);
+    const v = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        ["2026-01-02", "Compra", A, "Fondo A", 81.000518, 12.3456, "EUR", 1000, 0, 0],
+        ["2026-03-01", "Venta", A, "Fondo A", "", 13.4567, "EUR", 1090, 0, 0],
+      ]),
+    );
+    expect(llamar(v, "get_positions").datos.posiciones).toHaveLength(0);
+    expect(llamar(v, "get_overview").datos.totales_desde_el_inicio.de_ellas_no_en_efectivo_eur).toBe(0);
+  });
+
+  it("vender «toda mi cartera» da también el efectivo que ya tiene y el total", async () => {
+    const r = await carteraReto();
+    const s = llamar(r, "simulate_sale", { isin: "toda mi cartera" }).datos;
+    expect(s.efectivo_que_ya_tiene_eur).toBe(927);
+    expect(s.efectivo_total_tras_vender_eur).toBe(Math.round((s.efectivo_que_recibiria_eur + 927) * 100) / 100);
+    expect(llamar(r, "simulate_sale", { isin: "todas las posiciones" }).datos.productos.length).toBeGreaterThan(1);
+  });
+});

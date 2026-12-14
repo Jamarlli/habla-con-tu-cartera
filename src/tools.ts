@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
-import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, type Estado } from "./core/ledger.js";
+import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
@@ -354,8 +354,8 @@ export const HERRAMIENTAS: Herramienta[] = [
           traspasos_en_curso: e.enTransito.map((t) => ({
             de: t.productoOrigen,
             salida: t.fechaSalida,
-            valor_salida_eur: eur(t.valorSalida * t.fraccionConocida),
-            peso_pct: pat.total > 0 ? pct((t.valorSalida * t.fraccionConocida) / pat.total) : null,
+            valor_en_curso_eur: eur(valorEnCurso(t)),
+            peso_pct: pat.total > 0 ? pct(valorEnCurso(t) / pat.total) : null,
           })),
           efectivo_eur: eur(pat.efectivo),
           efectivo_peso_pct: pat.total > 0 ? pct(pat.efectivo / pat.total) : null,
@@ -423,7 +423,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           total_movimientos: filtradas.length,
           totales_por_tipo: totales,
           comisiones_totales_eur: eur(enEur.reduce((s, m) => s + m.comision + (m.tipo === "Gasto" ? m.importe : 0), 0)),
-          retenciones_totales_eur: eur(enEur.reduce((s, m) => s + m.retencion, 0)),
+          retenciones_totales_eur: eur(enEur.reduce((s, m) => s + m.retencion + (m.tipo === "Retención" ? m.importe : 0), 0)),
           movimientos: filtradas.slice(0, limite).map((m) => ({
             fila: m.fila,
             fecha: m.fecha,
@@ -710,7 +710,8 @@ export const HERRAMIENTAS: Herramienta[] = [
     ejecutar: (c, { isin, participaciones, importe_eur, precio }) => {
       const fiscal = c.campo("fiscal", "impuesto") ?? "";
       const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
-      if (/^(todo|toda|toda la cartera|cartera|todos)$/i.test(isin.trim())) {
+      const n = normalizar(isin);
+      if (/^(todo|toda|todos|todas|all|everything)\b/.test(n) || /^(mi |la )?cartera( entera| completa)?$/.test(n)) {
         const avisos: string[] = [];
         if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
           avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");
@@ -728,6 +729,8 @@ export const HERRAMIENTAS: Herramienta[] = [
         const retencion = sinRetencion ? null : eur(ventas.reduce((s, v) => s + v.datos.retencion_estimada_eur!, 0));
         if (sinRetencion) avisos.push("No hay total de retención ni de efectivo: de algún producto no se sabe si retiene.");
         avisos.push("La ganancia total compensa ganancias y pérdidas de todos los productos; la retención se calcula producto a producto.", pie);
+        const pat = patrimonio(c.final);
+        if (pat.enTransito > 0) avisos.push(`Hay ${eur(pat.enTransito)} € en traspasos en curso: no se pueden vender hasta que lleguen al fondo de destino.`);
         const fechas = ventas.map((v) => v.datos.fecha_precio).sort();
         return res(
           {
@@ -738,6 +741,8 @@ export const HERRAMIENTAS: Herramienta[] = [
             ganancia_estimada_eur: eur(bruto - suma("comision_eur") - suma("coste_fifo_eur")),
             retencion_estimada_eur: retencion,
             efectivo_que_recibiria_eur: retencion === null ? null : eur(bruto - suma("comision_eur") - retencion),
+            efectivo_que_ya_tiene_eur: eur(pat.efectivo),
+            efectivo_total_tras_vender_eur: retencion === null ? null : eur(eur(bruto - suma("comision_eur") - retencion) + eur(pat.efectivo)),
             regla_fiscal_de_la_cuenta: fiscal || null,
           },
           [c.fuenteExcel()],
@@ -758,7 +763,7 @@ export const HERRAMIENTAS: Herramienta[] = [
         q = p.participaciones;
       }
       const v = simularVenta(c, p, q, px, fiscal, precio !== undefined);
-      return res(v.datos, [c.fuenteExcel()], p.fechaPrecio ?? c.corte, [...avisos, ...v.avisos, pie]);
+      return res(v.datos, [c.fuenteExcel()], precio !== undefined ? c.corte : p.fechaPrecio, [...avisos, ...v.avisos, pie]);
     },
   },
   {
@@ -784,7 +789,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           producto = { isin: cands[0].isin, nombre: cands[0].nombre };
           const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
           if (empatados.length > 1)
-            avisos.push(`«${isin}» puede ser varios productos (${empatados.map((x) => x.nombre).join("; ")}); se ha tomado ${producto.nombre}. Si el cliente se refería a otro, vuelve a llamar con su ISIN.`);
+            avisos.push(`«${isin}» puede ser varios productos (${empatados.map((x) => `${x.nombre}, ${x.isin}`).join("; ")}); se ha tomado ${producto.nombre}. Si el cliente se refería a otro, vuelve a llamar con su ISIN.`);
           const f = c.ficha(producto.isin);
           consultas = f
             ? [...f.palabras_clave, f.clase, f.region, f.sector].filter((x): x is string => !!x && x !== "Sin región")
