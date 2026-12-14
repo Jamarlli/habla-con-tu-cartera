@@ -369,6 +369,9 @@ Todas devuelven `{datos, fuentes, a_fecha, avisos}`. Las fuentes son el fichero 
 - **Rentabilidad (TIR) de un solo producto en un periodo** (ronda 2): no se añade. `get_positions` ya da la ganancia total de cada producto (latente + ventas + dividendos) y su % latente; una TIR por producto exige repartir el efectivo entre productos, que no tiene una respuesta única.
 - **Fechas como objeto `Date` en hora local** (ronda 2): el lector pide a SheetJS los valores en bruto, que llegan como número de serie, no como `Date`; ese camino no se usa.
 - **Un PDF ilegible solo se avisa por la salida de errores** (ronda 2): se deja fuera y el servidor arranca; no se repite en `get_overview`.
+- **Traspasos emparejados uno a uno** (ronda 3): una salida que llega repartida en dos fondos se empareja con la entrada de importe más parecido (±15 %); la otra cuenta como aportación en especie. Repartir una salida entre varias entradas sin saber la proporción podría inventar ganancias; el reto y los extractos habituales traen una entrada por salida.
+- **Saldo inicial con una fila fuera de orden** (ronda 3): se toma de la primera fila por fecha. Si el banco desordena una sola fila, se avisa de que el saldo final no cuadra; no se intenta adivinar cuál es la buena.
+- **Solo se lee la primera hoja con movimientos** (ronda 3): un Excel con un año por hoja no se junta. Se deja para después de la entrega.
 
 - **«Calculadas a mano»:** el oráculo es un script del mismo autor y no es independiente. Por eso se añaden las tres cifras calculadas aparte por un revisor y las evals con preguntas de reserva.
 - **ChatGPT:** no se prueba (no hay cuenta con el modo desarrollador comprobada). El README no promete más de lo probado.

@@ -32,7 +32,8 @@ const SINONIMOS: Record<string, string[]> = {
 const PRIORIDAD = ["saldo", "comision", "retencion", "isin", "fecha", "tipo", "participaciones", "precio", "divisa", "producto", "importe"];
 /** Cabeceras que contienen un sinónimo pero no son esa columna. */
 const NO_ES: Record<string, RegExp> = {
-  importe: /\b(movimiento|saldo)\b/,
+  importe: /\b(movimiento|saldo|divisa|moneda|cambio)\b/,
+  divisa: /\b(importe|tipo|cambio|precio)\b/,
   tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|interes|efectivo|importe)\b/,
   saldo: /\b(participaciones|titulos|acciones|unidades)\b/,
   participaciones: /\bsaldo\b/,
@@ -85,6 +86,8 @@ const TIPO_POR_TEXTO: Record<string, Tipo> = {
 
 /** Si no coincide exacto, por palabras: «Suscripción fondos», «Ingreso por transferencia», «Buy», «Reembolso por traspaso». */
 const TIPO_POR_PALABRAS: [RegExp, Tipo][] = [
+  [/\b(intereses|interes) (deudores?|de descubierto|de demora)\b/, "Gasto"],
+  [/^(retencion|retenciones|impuesto|impuestos|withholding)\b/, "Retención"],
   [/\btraspaso\b.*\b(salida|reembolso|emitido|origen)\b|\b(reembolso|venta)\b.*\btraspaso\b|\btransfer out\b/, "Traspaso salida"],
   [/\btraspaso\b.*\b(entrada|suscripcion|recibido|destino)\b|\b(suscripcion|compra)\b.*\btraspaso\b|\btransfer in\b/, "Traspaso entrada"],
   [/\b(dividendos?|cupon(es)?|intereses|interes|dividend|dividends|coupon|interest)\b/, "Dividendo"],
@@ -95,7 +98,13 @@ const TIPO_POR_PALABRAS: [RegExp, Tipo][] = [
   [/\b(compra|suscripcion|buy|purchase)\b/, "Compra"],
 ];
 
+/** «Devolución de comisiones», «Abono de gastos»: un gasto en negativo (dinero que vuelve). */
+export function esDevolucion(s: string): boolean {
+  return /\b(devolucion|abono|bonificacion|reembolso|refund) de (comision|comisiones|gastos?|custodia)\b/.test(normalizar(s));
+}
+
 export function tipoDesdeTexto(s: string): Tipo | null {
+  if (esDevolucion(s)) return "Gasto";
   const n = normalizar(s);
   return TIPO_POR_TEXTO[n] ?? TIPO_POR_PALABRAS.find(([re]) => re.test(n))?.[1] ?? null;
 }
@@ -146,6 +155,15 @@ export function aNumero(v: unknown, aviso?: (texto: string) => void, formato: Fo
   }
   const n = Number(s);
   return Number.isFinite(n) ? signo * n : null;
+}
+
+/** La otra lectura posible de un número ambiguo en texto («1.234» → 1,234; «1,500» → 1500), o null si no lo es. */
+function otraLectura(v: unknown, formato: FormatoNumero): number | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().replace(/[€$£\s ]/g, "");
+  if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(s) && formato !== "en") return Number(s);
+  if (/^-?[1-9]\d{0,2},\d{3}$/.test(s) && formato === null) return Number(s.replace(",", ""));
+  return null;
 }
 
 function pad(n: number): string {
@@ -246,7 +264,12 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   filas.forEach((f, i) => {
     const fila = typeof f[FILA] === "number" ? (f[FILA] as number) : filaCabecera + 1 + i;
     const val = (c: string) => (columnas[c] ? f[columnas[c]] : undefined);
-    const num = (c: string) => aNumero(val(c), (t) => avisos.push(`Fila ${fila}: ${t}`), formato);
+    const avisosFila: { col: string; t: string }[] = [];
+    let col = "";
+    const num = (c: string) => {
+      col = c;
+      return aNumero(val(c), (t) => avisosFila.push({ col, t: `Fila ${fila}: ${t}` }), formato);
+    };
     const tipoTxt = String(val("tipo") ?? "").trim();
     const fechaTxt = val("fecha");
     if (!tipoTxt && (fechaTxt === undefined || fechaTxt === null || fechaTxt === "")) return; // fila vacía
@@ -255,6 +278,11 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       // «Traspaso» a secas: el signo de las participaciones (o del importe) dice si sale o entra
       const signo = Math.sign(num("participaciones") ?? 0) || Math.sign(num("importe") ?? 0);
       if (signo) tipo = signo < 0 ? "Traspaso salida" : "Traspaso entrada";
+    }
+    if (!tipo && /^(transferencia|transfer|movimiento de efectivo|efectivo)$/.test(normalizar(tipoTxt))) {
+      // «Transferencia» a secas: positiva entra, negativa sale
+      const signo = Math.sign(num("importe") ?? 0);
+      if (signo) tipo = signo < 0 ? "Retirada" : "Ingreso";
     }
     if (!tipo) {
       avisos.push(
@@ -268,10 +296,22 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       return;
     }
     const partTxt = num("participaciones");
-    const participaciones = partTxt === null ? null : Math.abs(partTxt); // hay bancos que ponen las ventas en negativo
-    const precio = num("precio");
+    let participaciones = partTxt === null ? null : Math.abs(partTxt); // hay bancos que ponen las ventas en negativo
+    let precio = num("precio");
     let importe = num("importe");
     let comision = Math.abs(num("comision") ?? 0);
+    // Un número ambiguo («48.123») se decide con la propia fila: participaciones × precio ≈ importe.
+    const qAlt = otraLectura(val("participaciones"), formato);
+    const pAlt = otraLectura(val("precio"), formato);
+    if (importe !== null && participaciones !== null && precio !== null && (qAlt !== null || pAlt !== null)) {
+      const qs = [participaciones, ...(qAlt === null ? [] : [Math.abs(qAlt)])];
+      const ps = [Math.abs(precio), ...(pAlt === null ? [] : [Math.abs(pAlt)])];
+      const imp = Math.abs(importe);
+      const [q, pr] = qs.flatMap((q) => ps.map((p) => [q, p])).sort((a, b) => Math.abs(a[0] * a[1] - imp) - Math.abs(b[0] * b[1] - imp))[0];
+      participaciones = q;
+      precio = pr;
+      for (let k = avisosFila.length - 1; k >= 0; k--) if (avisosFila[k].col === "participaciones" || avisosFila[k].col === "precio") avisosFila.splice(k, 1);
+    }
     if (importe === null && participaciones !== null && precio !== null) {
       importe = redondear2(participaciones * Math.abs(precio));
     }
@@ -283,6 +323,10 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       avisos.push(`Fila ${fila}: sin importe y sin participaciones × precio para calcularlo; se ignora.`);
       return;
     }
+    if (participaciones === null && precio && ["Compra", "Venta"].includes(tipo)) {
+      participaciones = Math.round((Math.abs(importe) / Math.abs(precio)) * 1e6) / 1e6; // importe / precio
+    }
+    avisos.push(...avisosFila.map((a) => a.t));
     const producto = String(val("producto") ?? "").trim();
     const isinTxt = String(val("isin") ?? "").trim().toUpperCase();
     const necesitaIsin = ["Compra", "Venta", "Traspaso salida", "Traspaso entrada"].includes(tipo);
@@ -307,7 +351,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       participaciones,
       precio: precio === null ? null : Math.abs(precio),
       divisa: divisa(val("divisa")),
-      importe: Math.abs(importe),
+      importe: tipo === "Gasto" && esDevolucion(tipoTxt) ? -Math.abs(importe) : Math.abs(importe),
       comision,
       retencion: Math.abs(num("retencion") ?? 0),
       saldoHoja: num("saldo"),

@@ -49,7 +49,7 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_allocation` | Reparto por clase, región, tipo o producto |
 | `search_documents` | Buscar en los informes, con documento y página |
 | `get_bank_view` | Qué dice el banco de un producto o tema, y la posición del cliente en él |
-| `simulate_sale` | Qué pasaría al vender: lotes FIFO, ganancia y retención estimadas al último precio |
+| `simulate_sale` | Qué pasaría al vender un producto o toda la cartera: lotes FIFO, ganancia y retención estimadas al último precio o a uno supuesto |
 
 ### Reglas de cálculo
 
@@ -69,13 +69,13 @@ El «Informe de la cartera.pdf» del material es de otro cliente: no nombra ning
 
 ### Otros Excel
 
-La hoja de movimientos se busca por sus cabeceras y acepta sinónimos y cabeceras largas («Fecha de operación», «Tipo de operación», «Nº de participaciones», «Valor liquidativo», «Importe comisión», «IRPF»…) en cualquier orden. Las filas pueden venir desordenadas o de la más reciente a la más antigua. Si falta el importe o el precio, se calcula; sin columna ISIN, cada producto se reconoce por su nombre. Los números valen en formato español o inglés, y las ventas en negativo. Además de los seis tipos del reto, entiende dividendos y gastos (custodia, comisiones). Un traspaso que llega de otra entidad cuenta como aportación, no como ganancia. Una venta de más, un traspaso sin pareja, otra divisa o un saldo que no cuadra no rompen nada: se avisa y se sigue.
+La hoja de movimientos se busca por sus cabeceras y acepta sinónimos y cabeceras largas («Fecha de operación», «Tipo de operación», «Nº de participaciones», «Valor liquidativo», «Importe comisión», «IRPF»…) en cualquier orden. Las filas pueden venir desordenadas o de la más reciente a la más antigua. Si falta el importe o el precio, se calcula; sin columna ISIN, cada producto se reconoce por su nombre. Los números valen en formato español o inglés, y las ventas en negativo. Además de los seis tipos del reto, entiende dividendos, gastos (custodia, comisiones, intereses deudores y sus devoluciones), retenciones en fila aparte y transferencias según su signo. Un traspaso que llega de otra entidad cuenta como aportación, no como ganancia; uno que sale y no vuelve en un mes, como retirada. Una venta de más, un traspaso sin pareja, otra divisa o un saldo que no cuadra no rompen nada: se avisa y se sigue.
 
 Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región, sector y alias en castellano, con la fuente). Un producto sin ficha se clasifica por su nombre (ETF, ETC o fondo) o sale como «sin clasificar». Si la carpeta de datos trae su propio `catalogo.json`, se añade al anterior.
 
 ## Cómo está comprobado
 
-- `npm test`: 83 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros.
+- `npm test`: 95 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a todas las herramientas.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir.
 

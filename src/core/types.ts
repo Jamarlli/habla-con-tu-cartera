@@ -6,9 +6,10 @@ export type Tipo =
   | "Traspaso salida"
   | "Traspaso entrada"
   | "Dividendo"
-  | "Gasto";
+  | "Gasto"
+  | "Retención";
 
-export const TIPOS: Tipo[] = ["Ingreso", "Retirada", "Compra", "Venta", "Traspaso salida", "Traspaso entrada", "Dividendo", "Gasto"];
+export const TIPOS: Tipo[] = ["Ingreso", "Retirada", "Compra", "Venta", "Traspaso salida", "Traspaso entrada", "Dividendo", "Gasto", "Retención"];
 
 /** Una fila de la hoja de movimientos, ya normalizada. Fechas en ISO (aaaa-mm-dd). */
 export interface Movimiento {

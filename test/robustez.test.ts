@@ -491,3 +491,135 @@ describe("segunda revisión: más Excel raros", () => {
     expect(() => llamar(c2, "simulate_sale", { isin: "Vanguard" })).toThrow(/varios productos/);
   });
 });
+
+describe("tercera revisión", () => {
+  const C = "XX0000000003";
+  const compraA = ["2026-01-02", "Compra", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0];
+
+  it("un traspaso se empareja con la entrada de importe parecido, no con cualquiera", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        compraA,
+        ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-02-02", "Traspaso entrada", B, "Fondo B", 30, 100, "EUR", 3000, 0, 0],
+        ["2026-02-05", "Traspaso entrada", C, "Fondo C", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const f = llamar(c, "get_cash_flows", { agrupar: "anio" });
+    expect(f.datos.totales.aportaciones_en_especie_eur).toBe(3000);
+    expect(f.avisos.join(" ")).toMatch(/traspaso desde otra entidad/);
+    const p = llamar(c, "get_positions").datos;
+    expect(p.totales.traspasos_en_curso_eur).toBe(0);
+    expect(p.totales.patrimonio_eur).toBe(4000);
+    expect(llamar(c, "get_performance").datos.ganancia_eur).toBe(0);
+  });
+
+  it("la entrada puede ir hasta tres días antes que la salida", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        compraA,
+        ["2026-01-30", "Traspaso entrada", B, "Fondo B", 20, 50, "EUR", 1000, 0, 0],
+        ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    expect(llamar(c, "get_overview").datos.totales_desde_el_inicio.de_ellas_no_en_efectivo_eur).toBe(0);
+    expect(llamar(c, "get_positions").datos.totales.patrimonio_eur).toBe(1000);
+  });
+
+  it("una salida que no vuelve en más de un mes cuenta como retirada, no como traspaso en curso", () => {
+    const filas = [ing("2026-01-01", 1000), compraA, ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0]];
+    const pronto = cartera(excel([...filas, ing("2026-02-10", 1)]));
+    expect(llamar(pronto, "get_positions").datos.totales.traspasos_en_curso_eur).toBe(1000);
+    const tarde = cartera(excel([...filas, ing("2026-04-01", 1)]));
+    expect(llamar(tarde, "get_positions").datos.totales.traspasos_en_curso_eur).toBe(0);
+    const o = llamar(tarde, "get_overview").datos.totales_desde_el_inicio;
+    expect(o.retiradas_eur).toBe(1000);
+    expect(o.de_ellas_traspasos_a_otra_entidad_eur).toBe(1000);
+    expect(llamar(tarde, "get_cash_flows", { agrupar: "anio" }).datos.totales.traspasos_a_otra_entidad_eur).toBe(1000);
+    expect(llamar(tarde, "get_performance").datos.ganancia_eur).toBe(0);
+  });
+
+  it("un número con punto que cuadra con participaciones × precio se lee como decimal", () => {
+    const c = cartera(excel([["2026-01-02", "Compra", A, "Fondo", "48.123", "10,00", "EUR", "481,23", 0, 0]]));
+    expect(c.movs[0].participaciones).toBeCloseTo(48.123, 6);
+  });
+
+  it("si toda la cartera es de compras, el aviso no habla de traspasos", () => {
+    const c = cartera(excel([compraA]));
+    const f = llamar(c, "get_cash_flows");
+    expect(f.avisos.join(" ")).toMatch(/compra pagada desde fuera/);
+    expect(f.avisos.join(" ")).not.toMatch(/otra entidad/);
+  });
+
+  it("intereses deudores restan y una devolución de comisiones suma", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        ["2026-02-01", "Intereses deudores", "", "", "", "", "EUR", 5, 0, 0],
+        ["2026-03-01", "Devolución de comisiones", "", "", "", "", "EUR", 2, 0, 0],
+      ]),
+    );
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Gasto", "Gasto"]);
+    expect(llamar(c, "get_positions").datos.efectivo_eur).toBe(997);
+  });
+
+  it("una retención en fila aparte resta y una transferencia va según su signo", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Transferencia", "", "", "", "", "EUR", 1000, 0, 0],
+        ["2026-02-01", "Transferencia", "", "", "", "", "EUR", -200, 0, 0],
+        ["2026-03-01", "Retención IRPF", "", "", "", "", "EUR", 19, 0, 0],
+      ]),
+    );
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Retirada", "Retención"]);
+    expect(llamar(c, "get_positions").datos.efectivo_eur).toBe(781);
+    const o = llamar(c, "get_overview").datos.totales_desde_el_inicio;
+    expect(o.aportaciones_eur).toBe(1000);
+    expect(o.retiradas_eur).toBe(200);
+  });
+
+  it("«Importe en divisa» no se toma como la columna de divisa", () => {
+    const cab = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Importe en divisa", "Importe EUR"];
+    const c = cartera(excel([["2026-01-01", "Ingreso", "", "", "", "", 1100, 1000]], cab));
+    expect(c.movs[0].divisa).toBe("EUR");
+    expect(c.movs[0].importe).toBe(1000);
+  });
+
+  it("una venta sin participaciones las saca del importe y el precio", () => {
+    const c = cartera(excel([ing("2026-01-01", 1000), compraA, ["2026-02-01", "Venta", A, "Fondo A", "", 125, "EUR", 500, 0, 0]]));
+    expect(llamar(c, "get_positions").datos.posiciones[0].participaciones).toBe(6);
+    expect(llamar(c, "get_realized_gains").datos.ventas[0].ganancia_eur).toBe(100);
+  });
+
+  it("simula vender toda la cartera y vender a un precio supuesto", async () => {
+    const r = await carteraReto();
+    const pos = llamar(r, "get_positions").datos;
+    const todo = llamar(r, "simulate_sale", { isin: "todo" }).datos;
+    expect(todo.productos).toHaveLength(pos.posiciones.length);
+    expect(todo.importe_bruto_eur).toBe(pos.totales.valor_invertido_eur);
+    const isin = pos.posiciones[0].isin;
+    const s = llamar(r, "simulate_sale", { isin, participaciones: 1, precio: 1000 });
+    expect(s.datos.importe_bruto_eur).toBe(1000);
+    expect(s.datos.precio_supuesto).toBe(true);
+    expect(s.avisos.join(" ")).toMatch(/precio que se ha indicado/);
+  });
+
+  it("filtrar por «Traspaso» da las salidas y las entradas", () => {
+    const c = cartera(
+      excel([
+        ing("2026-01-01", 1000),
+        compraA,
+        ["2026-02-01", "Traspaso salida", A, "Fondo A", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-02-02", "Traspaso entrada", B, "Fondo B", 20, 50, "EUR", 1000, 0, 0],
+      ]),
+    );
+    expect(llamar(c, "get_transactions", { tipo: "Traspaso" }).datos.total_movimientos).toBe(2);
+  });
+
+  it("la opinión del banco avisa si el nombre vale para varios productos", async () => {
+    const r = await carteraReto();
+    expect(llamar(r, "get_bank_view", { isin: "Vanguard" }).avisos.join(" ")).toMatch(/varios productos/);
+  });
+});

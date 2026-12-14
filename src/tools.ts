@@ -160,6 +160,69 @@ function idProducto(c: Cartera, texto: string): string {
   return cands[0].isin;
 }
 
+function simularVenta(c: Cartera, p: ReturnType<typeof posiciones>[number], q: number, precio: number, fiscal: string, supuesto = false) {
+  const avisos: string[] = [];
+  if (supuesto) avisos.push(`Estimación con el precio que se ha indicado (${precio}), no con una cotización real.`);
+  else {
+    avisos.push(`Estimación con el último precio conocido (${precio} del ${fmt(p.fechaPrecio!)}); con el precio real del día de la venta la cifra cambiará.`);
+    const antiguedad = diasEntre(p.fechaPrecio!, c.corte);
+    if (antiguedad > 30) avisos.push(`Ese precio es de hace ${antiguedad} días respecto al ${fmt(c.corte)}: la estimación puede estar lejos de la realidad.`);
+  }
+  // FIFO sobre una copia de los lotes
+  const lotes = [...p.lotes].sort((a, b) => (a.fechaCompra < b.fechaCompra ? -1 : a.fechaCompra > b.fechaCompra ? 1 : a.filaOrigen - b.filaOrigen));
+  const salen: { fecha_compra: string; participaciones: number; coste_eur: number; heredado_de_traspaso: boolean }[] = [];
+  let quedan = q;
+  let coste = 0;
+  for (const l of lotes) {
+    if (quedan <= EPS) break;
+    const t = Math.min(quedan, l.participaciones);
+    const cl = (l.coste * t) / l.participaciones;
+    salen.push({ fecha_compra: l.fechaCompra, participaciones: q6(t), coste_eur: eur(cl), heredado_de_traspaso: l.filaTraspaso !== undefined });
+    coste += cl;
+    quedan -= t;
+  }
+  const importe = eur(q * precio);
+  // comisión: la de la última operación de este producto en el Excel
+  const ultima = [...c.movs].reverse().find((m) => m.isin === p.isin && m.divisa === "EUR" && (m.tipo === "Compra" || m.tipo === "Venta"));
+  const comision = ultima?.comision ?? 0;
+  if (comision) avisos.push(`Comisión estimada de ${eur(comision)} €, la de su última operación con este producto; la real depende de las tarifas de la cuenta.`);
+  const ganancia = importe - comision - coste;
+  const tipo = (c.tipo(p.isin) ?? "").toLowerCase();
+  let tasa: number | null = null;
+  if (tipo.startsWith("fondo")) {
+    const t = retencionFondos(fiscal);
+    tasa = t ?? 0.19;
+    if (t === null) avisos.push("La cuenta no dice el porcentaje de retención de los fondos; se usa el 19 % general.");
+  } else if (tipo === "etf" || tipo === "etc") {
+    tasa = 0;
+  } else {
+    avisos.push("No se sabe si este producto tiene retención (no hay ficha del producto).");
+  }
+  const retencion = tasa === null ? null : Math.max(0, ganancia) * tasa;
+  return {
+    avisos,
+    datos: {
+      isin: p.isin,
+      producto: p.producto,
+      tipo: c.tipo(p.isin) ?? "sin clasificar",
+      participaciones_vendidas: q6(q),
+      participaciones_que_quedarian: q6(p.participaciones - q),
+      precio,
+      precio_supuesto: supuesto,
+      fecha_precio: supuesto ? null : p.fechaPrecio,
+      importe_bruto_eur: eur(importe),
+      comision_eur: eur(comision),
+      coste_fifo_eur: eur(coste),
+      ganancia_estimada_eur: eur(ganancia),
+      retencion_pct: tasa === null ? null : pct(tasa),
+      retencion_estimada_eur: retencion === null ? null : eur(retencion),
+      efectivo_que_recibiria_eur: retencion === null ? null : eur(importe - comision - retencion),
+      lotes_que_salen: salen,
+      regla_fiscal_de_la_cuenta: fiscal || null,
+    },
+  };
+}
+
 function filaPosicion(p: ReturnType<typeof posiciones>[number], total: number, c: Cartera, e: Estado) {
   const heredados = p.lotes.filter((l) => l.filaTraspaso !== undefined);
   const ventas = e.ventas.filter((v) => v.isin === p.isin);
@@ -208,7 +271,9 @@ export const HERRAMIENTAS: Herramienta[] = [
           patrimonio_a_fecha_corte_eur: eur(pat.total),
           totales_desde_el_inicio: {
             aportaciones_eur: eur(c.final.aportaciones),
+            de_ellas_no_en_efectivo_eur: eur(c.final.aportacionesEspecie.reduce((s, a) => s + a.importe, 0)),
             retiradas_eur: eur(c.final.retiradas),
+            de_ellas_traspasos_a_otra_entidad_eur: eur(c.final.retiradasEspecie.reduce((s, a) => s + a.importe, 0)),
             aportado_neto_eur: eur(c.final.aportaciones - c.final.retiradas),
             comisiones_eur: eur(c.final.comisiones),
             retenciones_eur: eur(c.final.retenciones),
@@ -324,11 +389,12 @@ export const HERRAMIENTAS: Herramienta[] = [
     },
     ejecutar: (c, { desde, hasta, tipo, isin, limite }) => {
       const avisos: string[] = [];
-      const t = tipo ? tipoDesdeTexto(tipo) : null;
-      if (tipo && !t) throw new Error(`Tipo desconocido «${tipo}». Usa uno de: ${TIPOS.join(", ")}.`);
+      const traspasos = tipo ? /^traspasos?$/.test(normalizar(tipo)) : false;
+      const t = tipo && !traspasos ? tipoDesdeTexto(tipo) : null;
+      if (tipo && !traspasos && !t) throw new Error(`Tipo desconocido «${tipo}». Usa uno de: ${TIPOS.join(", ")}.`);
       const id = isin ? idProducto(c, isin) : null;
       const filtradas = c.movs.filter(
-        (m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta) && (!t || m.tipo === t) && (!id || m.isin === id),
+        (m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta) && (!t || m.tipo === t) && (!traspasos || m.tipo.startsWith("Traspaso")) && (!id || m.isin === id),
       );
       const enEur = filtradas.filter((m) => m.divisa === "EUR");
       if (enEur.length < filtradas.length) {
@@ -392,7 +458,9 @@ export const HERRAMIENTAS: Herramienta[] = [
     ejecutar: (c, { agrupar, desde, hasta }) => {
       const clave = (f: string) => (agrupar === "mes" ? f.slice(0, 7) : f.slice(0, 4));
       const movs = c.movs.filter((m) => m.divisa === "EUR" && (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta));
-      const especie = c.final.aportacionesEspecie.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta));
+      const enRango = (a: { fecha: string }) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta);
+      const especie = c.final.aportacionesEspecie.filter(enRango);
+      const salidas = c.final.retiradasEspecie.filter(enRango);
       const periodos = [...new Set(movs.map((m) => clave(m.fecha)))].sort();
       const filas = periodos.map((p) => {
         const enP = movs.filter((m) => clave(m.fecha) === p);
@@ -402,6 +470,8 @@ export const HERRAMIENTAS: Herramienta[] = [
         const fila: Record<string, unknown> = { periodo: p, aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re), saldo_efectivo_al_cierre_eur: eur(c.estado(ultimo).efectivo) };
         const esp = especie.filter((a) => clave(a.fecha) === p).reduce((s, a) => s + a.importe, 0);
         if (esp) fila.aportaciones_en_especie_eur = eur(esp);
+        const sal = salidas.filter((a) => clave(a.fecha) === p).reduce((s, a) => s + a.importe, 0);
+        if (sal) fila.traspasos_a_otra_entidad_eur = eur(sal);
         return fila;
       });
       const ap = movs.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
@@ -410,7 +480,12 @@ export const HERRAMIENTAS: Herramienta[] = [
       const avisos: string[] = [];
       if (especie.length) {
         totales.aportaciones_en_especie_eur = eur(especie.reduce((s, a) => s + a.importe, 0));
-        avisos.push("Hay traspasos que llegan de otra entidad: son dinero que entra en especie (aportaciones_en_especie_eur), aparte de las aportaciones en efectivo.");
+        const motivos = [...new Set(especie.map((a) => a.motivo))].join("; ");
+        avisos.push(`Hay valor que entra en la cartera sin pasar por la cuenta de efectivo (aportaciones_en_especie_eur), aparte de las aportaciones en efectivo. Motivo: ${motivos}.`);
+      }
+      if (salidas.length) {
+        totales.traspasos_a_otra_entidad_eur = eur(salidas.reduce((s, a) => s + a.importe, 0));
+        avisos.push("Hay traspasos que salen sin volver a entrar en la cartera: se tratan como retiradas en especie (traspasos_a_otra_entidad_eur), aparte de las retiradas en efectivo.");
       }
       return res(
         { periodos: filas, totales },
@@ -624,83 +699,66 @@ export const HERRAMIENTAS: Herramienta[] = [
     nombre: "simulate_sale",
     titulo: "Simular una venta",
     descripcion:
-      "Qué pasaría si el cliente vendiera ahora parte o todo un producto: qué lotes salen (FIFO), coste fiscal, ganancia o pérdida estimada y retención, valorando al último precio conocido (no hay cotización de hoy). Indica participaciones o un importe en euros; sin ninguno de los dos, simula vender todo. Es una estimación, no una orden. " +
+      "Qué pasaría si el cliente vendiera ahora parte o todo un producto, o toda la cartera (isin «todo»): qué lotes salen (FIFO), coste fiscal, ganancia o pérdida estimada y retención. Valora al último precio conocido (no hay cotización de hoy), o al precio que se indique para preguntas como «¿y si vendo a 20?». Indica participaciones o un importe en euros; sin ninguno de los dos, simula vender todo. Es una estimación, no una orden. " +
       REGLAS,
     esquema: {
-      isin: z.string().min(1).describe("ISIN o nombre del producto"),
+      isin: z.string().min(1).describe("ISIN o nombre del producto, o «todo» para vender toda la cartera"),
       participaciones: z.number().positive().optional(),
       importe_eur: z.number().positive().optional().describe("Importe bruto a vender, en euros"),
+      precio: z.number().positive().optional().describe("Precio supuesto de venta por participación; si no se da, el último conocido"),
     },
-    ejecutar: (c, { isin, participaciones, importe_eur }) => {
+    ejecutar: (c, { isin, participaciones, importe_eur, precio }) => {
+      const fiscal = c.campo("fiscal", "impuesto") ?? "";
+      const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
+      if (/^(todo|toda|toda la cartera|cartera|todos)$/i.test(isin.trim())) {
+        const avisos: string[] = [];
+        if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
+          avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");
+        const abiertas = posiciones(c.final);
+        const sinPrecio = abiertas.filter((p) => p.precio === null);
+        if (sinPrecio.length) avisos.push(`Sin precio conocido, no entran: ${sinPrecio.map((p) => p.producto).join(", ")}.`);
+        const ventas = abiertas.filter((p) => p.precio !== null).map((p) => simularVenta(c, p, p.participaciones, p.precio!, fiscal));
+        if (!ventas.length) throw new Error("El cliente no tiene ahora ningún producto con precio conocido.");
+        avisos.push("Estimación con el último precio conocido de cada producto (precio y fecha_precio); con los precios reales del día de la venta las cifras cambiarán.");
+        for (const v of ventas) for (const a of v.avisos.slice(1)) avisos.push(`${v.datos.producto}: ${a}`);
+        const suma = (k: "comision_eur" | "coste_fifo_eur") => eur(ventas.reduce((s, v) => s + v.datos[k], 0));
+        // el bruto, del valor sin redondear, para que coincida con el valor invertido de get_positions
+        const bruto = eur(abiertas.filter((p) => p.precio !== null).reduce((s, p) => s + p.participaciones * p.precio!, 0));
+        const sinRetencion = ventas.some((v) => v.datos.retencion_estimada_eur === null);
+        const retencion = sinRetencion ? null : eur(ventas.reduce((s, v) => s + v.datos.retencion_estimada_eur!, 0));
+        if (sinRetencion) avisos.push("No hay total de retención ni de efectivo: de algún producto no se sabe si retiene.");
+        avisos.push("La ganancia total compensa ganancias y pérdidas de todos los productos; la retención se calcula producto a producto.", pie);
+        const fechas = ventas.map((v) => v.datos.fecha_precio).sort();
+        return res(
+          {
+            productos: ventas.map(({ datos: { lotes_que_salen, regla_fiscal_de_la_cuenta, ...d } }) => d),
+            importe_bruto_eur: bruto,
+            comision_eur: suma("comision_eur"),
+            coste_fifo_eur: suma("coste_fifo_eur"),
+            ganancia_estimada_eur: eur(bruto - suma("comision_eur") - suma("coste_fifo_eur")),
+            retencion_estimada_eur: retencion,
+            efectivo_que_recibiria_eur: retencion === null ? null : eur(bruto - suma("comision_eur") - retencion),
+            regla_fiscal_de_la_cuenta: fiscal || null,
+          },
+          [c.fuenteExcel()],
+          fechas[fechas.length - 1],
+          avisos,
+        );
+      }
       const id = idProducto(c, isin);
       const p = posiciones(c.final).find((x) => x.isin === id);
       if (!p) throw new Error(`«${isin}» no es ningún producto que el cliente tenga ahora (ya lo vendió o traspasó).`);
-      if (p.precio === null) throw new Error(`No hay precio conocido de ${p.producto}.`);
-      const avisos: string[] = [`Estimación con el último precio conocido (${p.precio} del ${fmt(p.fechaPrecio!)}); con el precio real del día de la venta la cifra cambiará.`];
-      const antiguedad = diasEntre(p.fechaPrecio!, c.corte);
-      if (antiguedad > 30) avisos.push(`Ese precio es de hace ${antiguedad} días respecto al ${fmt(c.corte)}: la estimación puede estar lejos de la realidad.`);
+      if (p.precio === null && precio === undefined) throw new Error(`No hay precio conocido de ${p.producto}; se puede simular indicando un precio supuesto.`);
+      const px = precio ?? p.precio!;
+      const avisos: string[] = [];
       if (participaciones !== undefined && importe_eur !== undefined) avisos.push("Se han pasado participaciones e importe: se usan las participaciones.");
-      let q = participaciones ?? (importe_eur !== undefined ? importe_eur / p.precio : p.participaciones);
+      let q = participaciones ?? (importe_eur !== undefined ? importe_eur / px : p.participaciones);
       if (q > p.participaciones + EPS) {
         avisos.push(`Solo tiene ${q6(p.participaciones)} participaciones; se simula vender todas.`);
         q = p.participaciones;
       }
-      // FIFO sobre una copia de los lotes
-      const lotes = [...p.lotes].sort((a, b) => (a.fechaCompra < b.fechaCompra ? -1 : a.fechaCompra > b.fechaCompra ? 1 : a.filaOrigen - b.filaOrigen));
-      const salen: { fecha_compra: string; participaciones: number; coste_eur: number; heredado_de_traspaso: boolean }[] = [];
-      let quedan = q;
-      let coste = 0;
-      for (const l of lotes) {
-        if (quedan <= EPS) break;
-        const t = Math.min(quedan, l.participaciones);
-        const cl = (l.coste * t) / l.participaciones;
-        salen.push({ fecha_compra: l.fechaCompra, participaciones: q6(t), coste_eur: eur(cl), heredado_de_traspaso: l.filaTraspaso !== undefined });
-        coste += cl;
-        quedan -= t;
-      }
-      const importe = eur(q * p.precio);
-      // comisión: la de la última operación de este producto en el Excel
-      const ultima = [...c.movs].reverse().find((m) => m.isin === p.isin && m.divisa === "EUR" && (m.tipo === "Compra" || m.tipo === "Venta"));
-      const comision = ultima?.comision ?? 0;
-      if (comision) avisos.push(`Comisión estimada de ${eur(comision)} €, la de su última operación con este producto; la real depende de las tarifas de la cuenta.`);
-      const ganancia = importe - comision - coste;
-      const fiscal = c.campo("fiscal", "impuesto") ?? "";
-      const tipo = (c.tipo(p.isin) ?? "").toLowerCase();
-      let tasa: number | null = null;
-      if (tipo.startsWith("fondo")) {
-        const t = retencionFondos(fiscal);
-        tasa = t ?? 0.19;
-        if (t === null) avisos.push("La cuenta no dice el porcentaje de retención de los fondos; se usa el 19 % general.");
-      } else if (tipo === "etf" || tipo === "etc") {
-        tasa = 0;
-      } else {
-        avisos.push("No se sabe si este producto tiene retención (no hay ficha del producto).");
-      }
-      const retencion = tasa === null ? null : Math.max(0, ganancia) * tasa;
-      avisos.push("La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.");
-      return res(
-        {
-          isin: p.isin,
-          producto: p.producto,
-          tipo: c.tipo(p.isin) ?? "sin clasificar",
-          participaciones_vendidas: q6(q),
-          participaciones_que_quedarian: q6(p.participaciones - q),
-          precio: p.precio,
-          fecha_precio: p.fechaPrecio,
-          importe_bruto_eur: eur(importe),
-          comision_eur: eur(comision),
-          coste_fifo_eur: eur(coste),
-          ganancia_estimada_eur: eur(ganancia),
-          retencion_pct: tasa === null ? null : pct(tasa),
-          retencion_estimada_eur: retencion === null ? null : eur(retencion),
-          efectivo_que_recibiria_eur: retencion === null ? null : eur(importe - comision - retencion),
-          lotes_que_salen: salen,
-          regla_fiscal_de_la_cuenta: fiscal || null,
-        },
-        [c.fuenteExcel()],
-        p.fechaPrecio,
-        avisos,
-      );
+      const v = simularVenta(c, p, q, px, fiscal, precio !== undefined);
+      return res(v.datos, [c.fuenteExcel()], p.fechaPrecio ?? c.corte, [...avisos, ...v.avisos, pie]);
     },
   },
   {
@@ -724,6 +782,9 @@ export const HERRAMIENTAS: Herramienta[] = [
           consultas.push(isin);
         } else {
           producto = { isin: cands[0].isin, nombre: cands[0].nombre };
+          const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
+          if (empatados.length > 1)
+            avisos.push(`«${isin}» puede ser varios productos (${empatados.map((x) => x.nombre).join("; ")}); se ha tomado ${producto.nombre}. Si el cliente se refería a otro, vuelve a llamar con su ISIN.`);
           const f = c.ficha(producto.isin);
           consultas = f
             ? [...f.palabras_clave, f.clase, f.region, f.sector].filter((x): x is string => !!x && x !== "Sin región")

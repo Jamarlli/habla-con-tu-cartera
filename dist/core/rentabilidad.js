@@ -67,8 +67,10 @@ export function rentabilidad(todos, desde, hasta) {
     const enPeriodo = movs.filter((m) => m.divisa === "EUR" && m.fecha >= inicio && m.fecha <= hasta);
     const especie = fin.aportacionesEspecie.filter((a) => a.fecha >= inicio);
     const aportaciones = enPeriodo.filter((m) => m.tipo === "Ingreso").reduce((a, m) => a + m.importe, 0) + especie.reduce((a, x) => a + x.importe, 0);
-    const retiradas = enPeriodo.filter((m) => m.tipo === "Retirada").reduce((a, m) => a + m.importe, 0);
-    const retenciones = enPeriodo.filter((m) => m.tipo === "Venta" || m.tipo === "Dividendo").reduce((a, m) => a + m.retencion, 0);
+    const salidas = fin.retiradasEspecie.filter((a) => a.fecha >= inicio);
+    const retiradas = enPeriodo.filter((m) => m.tipo === "Retirada").reduce((a, m) => a + m.importe, 0) + salidas.reduce((a, x) => a + x.importe, 0);
+    const retenciones = enPeriodo.filter((m) => m.tipo === "Venta" || m.tipo === "Dividendo").reduce((a, m) => a + m.retencion, 0) +
+        enPeriodo.filter((m) => m.tipo === "Retención").reduce((a, m) => a + m.importe, 0);
     const ganancia = pFin - pIni - (aportaciones - retiradas) + retenciones;
     const base = pIni + aportaciones;
     const rentabilidadSimple = base > 0 ? ganancia / base : null;
@@ -87,9 +89,13 @@ export function rentabilidad(todos, desde, hasta) {
             flujos.push([m.importe, m.fecha]);
         if ((m.tipo === "Venta" || m.tipo === "Dividendo") && m.retencion > 0)
             flujos.push([m.retencion, m.fecha]); // la retención es del inversor
+        if (m.tipo === "Retención")
+            flujos.push([m.importe, m.fecha]);
     }
     for (const a of especie)
         flujos.push([-a.importe, a.fecha]);
+    for (const a of salidas)
+        flujos.push([a.importe, a.fecha]);
     flujos.push([pFin, hasta]);
     flujos.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
     const dias = diasEntre(t0, hasta);

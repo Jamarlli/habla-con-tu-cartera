@@ -5,7 +5,11 @@ export const DIAS_TRASPASO = 31;
 function diasEntre(a, b) {
     return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 }
-/** Empareja cada salida de traspaso con la primera entrada libre del mismo día o posterior (≤ DIAS_TRASPASO). */
+/** Diferencia máxima de importe entre la salida y la entrada de un mismo traspaso (el valor se mueve unos días). */
+export const MARGEN_TRASPASO = 0.15;
+/** Días que la entrada puede ir fechada antes que la salida (fecha valor distinta). */
+const DIAS_ANTES = 3;
+/** Empareja cada salida de traspaso con la entrada libre de importe más parecido, de DIAS_ANTES antes a DIAS_TRASPASO después. */
 export function emparejarTraspasos(movs) {
     const pareja = new Map(); // fila salida → fila entrada (y al revés)
     const avisos = [];
@@ -13,7 +17,12 @@ export function emparejarTraspasos(movs) {
         if (m.tipo !== "Traspaso salida")
             return;
         // también las del mismo día que vengan antes en la hoja
-        const candidatas = movs.filter((e) => e.tipo === "Traspaso entrada" && e.isin !== m.isin && !pareja.has(e.fila) && e.fecha >= m.fecha && diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO);
+        const candidatas = movs.filter((e) => e.tipo === "Traspaso entrada" &&
+            e.isin !== m.isin &&
+            !pareja.has(e.fila) &&
+            diasEntre(m.fecha, e.fecha) >= -DIAS_ANTES &&
+            diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO &&
+            Math.abs(e.importe - m.importe) <= MARGEN_TRASPASO * m.importe);
         // La de importe más parecido (el valor se mueve unos días); a igualdad, la primera.
         const elegida = candidatas.reduce((mejor, e) => (!mejor || Math.abs(e.importe - m.importe) < Math.abs(mejor.importe - m.importe) ? e : mejor), undefined);
         if (elegida) {
@@ -21,7 +30,7 @@ export function emparejarTraspasos(movs) {
             pareja.set(elegida.fila, m.fila);
             return;
         }
-        avisos.push(`Fila ${m.fila}: traspaso de salida de ${m.producto} (${m.fecha}) sin entrada en los ${DIAS_TRASPASO} días siguientes.`);
+        avisos.push(`Fila ${m.fila}: traspaso de salida de ${m.producto} (${m.fecha}) sin entrada de importe parecido en los ${DIAS_TRASPASO} días siguientes; mientras, cuenta como traspaso en curso y, pasado ese plazo, como traspaso a otra entidad (retirada en especie).`);
     });
     for (const m of movs) {
         if (m.tipo === "Traspaso entrada" && !pareja.has(m.fila)) {
@@ -64,6 +73,8 @@ export function efectoEnEfectivo(m) {
             return m.importe - m.comision - m.retencion;
         case "Gasto":
             return -(m.importe + m.comision);
+        case "Retención":
+            return -m.importe;
         default:
             return 0;
     }
@@ -103,6 +114,7 @@ export function repasar(movsTodos, hasta = null) {
         retenciones: 0,
         dividendos: 0,
         aportacionesEspecie: [],
+        retiradasEspecie: [],
         ventas: [],
         traspasos: [],
         enTransito: [],
@@ -165,9 +177,13 @@ export function repasar(movsTodos, hasta = null) {
                 e.comisiones += m.comision;
                 e.retenciones += m.retencion;
                 break;
-            case "Gasto":
+            case "Gasto": // importe negativo si es una devolución
                 e.efectivo -= m.importe + m.comision;
                 e.comisiones += m.importe + m.comision;
+                break;
+            case "Retención": // impuesto adelantado, en fila aparte
+                e.efectivo -= m.importe;
+                e.retenciones += m.importe;
                 break;
             case "Compra":
                 e.efectivo -= m.importe + m.comision;
@@ -208,7 +224,7 @@ export function repasar(movsTodos, hasta = null) {
                 if (falta) {
                     const importe = (m.importe - m.comision) * (falta / m.participaciones);
                     e.aportaciones += importe;
-                    e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe });
+                    e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe, motivo: "venta de participaciones de antes de la hoja" });
                 }
                 break;
             }
@@ -248,7 +264,7 @@ export function repasar(movsTodos, hasta = null) {
                 if (!t) {
                     destino.push({ isin: m.isin, fechaCompra: m.fecha, participaciones: m.participaciones, coste: m.importe, filaOrigen: m.fila });
                     e.aportaciones += m.importe;
-                    e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe });
+                    e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe, motivo: "traspaso desde otra entidad" });
                 }
                 else {
                     pendientes.delete(filaSalida);
@@ -274,7 +290,7 @@ export function repasar(movsTodos, hasta = null) {
                         const importe = m.importe * (1 - t.fraccionConocida);
                         destino.push({ isin: m.isin, fechaCompra: m.fecha, participaciones: m.participaciones - conocidas, coste: importe, filaOrigen: m.fila, filaTraspaso: m.fila });
                         e.aportaciones += importe;
-                        e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe });
+                        e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe, motivo: "traspaso de participaciones de antes de la hoja" });
                     }
                 }
                 ordenarLotes(destino);
@@ -285,7 +301,7 @@ export function repasar(movsTodos, hasta = null) {
             if (sinCuentaDeEfectivo) {
                 // Hoja solo de operaciones: el dinero de cada compra viene de fuera.
                 e.aportaciones += -e.efectivo;
-                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: -e.efectivo });
+                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: -e.efectivo, motivo: "compra pagada desde fuera de la cuenta" });
                 e.efectivo = 0;
             }
             else if (!avisadoNegativo) {
@@ -303,7 +319,17 @@ export function repasar(movsTodos, hasta = null) {
             avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`);
         }
     }
-    e.enTransito = [...pendientes.values()];
+    // Una salida sin entrada pasado el plazo se fue a otra entidad: deja de estar «en curso» y cuenta como retirada.
+    const ref = hasta ?? movs[movs.length - 1]?.fecha;
+    for (const t of pendientes.values()) {
+        if (ref && diasEntre(t.fechaSalida, ref) > DIAS_TRASPASO) {
+            const importe = t.valorSalida * t.fraccionConocida;
+            e.retiradas += importe;
+            e.retiradasEspecie.push({ fila: t.filaSalida, fecha: t.fechaSalida, importe });
+        }
+        else
+            e.enTransito.push(t);
+    }
     for (const [isin, l] of e.lotes) {
         if (suma(l.map((x) => x.participaciones)) <= EPS)
             e.lotes.delete(isin);
