@@ -25,13 +25,15 @@ function firma(nombre: string): string {
  * Un producto está «nombrado» si aparece su ISIN o las 4 primeras palabras de su nombre seguidas.
  */
 export function coherencia(documento: string, paginas: string[], productos: { isin: string; nombre: string }[]): Coherencia {
-  const texto = normalizarBusqueda(paginas.join("\n")).replace(/\s+/g, " ");
+  // mismo tratamiento que firma(): «Xetra-Gold» y «Xetra Gold» cuentan igual
+  const texto = normalizarBusqueda(paginas.join("\n")).replace(/[^a-z0-9&. ]+/g, " ").replace(/\s+/g, " ");
   const textoIsin = paginas.join(" ").toUpperCase();
   const nombrados: string[] = [];
   const noNombrados: string[] = [];
   for (const p of productos) {
     const f = firma(p.nombre);
-    const esta = textoIsin.includes(p.isin.toUpperCase()) || (f.split(" ").length >= 3 && texto.includes(f));
+    // con nombres cortos, las palabras enteras (para no confundir «oro» con «tesoro»)
+    const esta = textoIsin.includes(p.isin.toUpperCase()) || (f.length >= 6 && ` ${texto} `.includes(` ${f} `));
     (esta ? nombrados : noNombrados).push(p.nombre);
   }
   let veredicto: Veredicto;

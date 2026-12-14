@@ -7,9 +7,20 @@ import { cargarCarpeta } from "./carga-node.js";
 import { Cartera } from "./tools.js";
 import { crearServidor } from "./servidor.js";
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+/** Valor de `--nombre ruta` o `--nombre=ruta`; error si la opción va sin valor. */
 function argumento(nombre) {
-    const i = process.argv.indexOf(nombre);
-    return i >= 0 ? process.argv[i + 1] : undefined;
+    const args = process.argv.slice(2);
+    const igual = args.find((a) => a.startsWith(nombre + "="));
+    if (igual)
+        return igual.slice(nombre.length + 1) || sinValor(nombre);
+    const i = args.indexOf(nombre);
+    if (i < 0)
+        return undefined;
+    const v = args[i + 1];
+    return v && !v.startsWith("--") ? v : sinValor(nombre);
+}
+function sinValor(nombre) {
+    throw new Error(`${nombre} necesita una carpeta: ${nombre} <carpeta>`);
 }
 async function main() {
     const dir = resolve(argumento("--datos") ?? join(RAIZ, "data", "reto"));

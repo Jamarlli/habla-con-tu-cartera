@@ -1,14 +1,14 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { aFecha, leerMovimientos, normalizar, tipoDesdeTexto } from "./core/movimientos.js";
+import { aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { EPS, diasEntre, patrimonio, posiciones, repasar, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
-import { puntuar, type Catalogo, type Ficha } from "./core/catalogo.js";
+import { puntuar, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
 
-const eur = (x: number) => Math.round(x * 100) / 100;
+const eur = redondear2;
 const pct = (x: number | null) => (x === null ? null : Math.round(x * 10000) / 100);
 const q6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const fmt = (f: string) => f.split("-").reverse().join("-");
@@ -62,6 +62,11 @@ export class Cartera {
     return this.cat[isin] ?? null;
   }
 
+  /** Tipo de producto: el del catálogo o, si no hay ficha, el que se deduce del nombre. */
+  tipo(isin: string): string | null {
+    return this.ficha(isin)?.tipo ?? tipoPorNombre(this.final.productos.get(isin) ?? isin);
+  }
+
   estado(fecha?: string): Estado {
     return !fecha || fecha >= this.corte ? this.final : repasar(this.movs, fecha).estado;
   }
@@ -85,9 +90,11 @@ export class Cartera {
     const ps = posiciones(e);
     if (!ps.length) return [];
     const fechas = ps.map((p) => p.fechaPrecio).filter((f): f is string => !!f).sort();
-    const out = [
-      `No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`}). Dilo al dar valores.`,
-    ];
+    const out: string[] = [];
+    if (fechas.length) {
+      const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
+      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.`);
+    }
     for (const p of ps) {
       if (p.fechaPrecio) {
         const n = diasEntre(p.fechaPrecio, a);
@@ -131,20 +138,30 @@ function resolver(c: Cartera, texto: string) {
   return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
 }
 
+/** ISIN de un producto que el cliente ha tenido, a partir de su ISIN o de cómo lo nombra. */
+function idProducto(c: Cartera, texto: string): string {
+  const t = texto.trim().toUpperCase();
+  if (c.final.productos.has(t)) return t;
+  const cand = resolver(c, texto)[0];
+  if (!cand || cand.puntuacion < 0.5) throw new Error(`«${texto}» no es ningún producto que haya tenido esta cartera.`);
+  return cand.isin;
+}
+
 function filaPosicion(p: ReturnType<typeof posiciones>[number], total: number, c: Cartera, e: Estado) {
-  const f = c.ficha(p.isin);
   const heredados = p.lotes.filter((l) => l.filaTraspaso !== undefined);
   const ventas = e.ventas.filter((v) => v.isin === p.isin);
   return {
     isin: p.isin,
     producto: p.producto,
-    tipo: f?.tipo ?? "sin clasificar",
+    tipo: c.tipo(p.isin) ?? "sin clasificar",
     participaciones: q6(p.participaciones),
     coste_fifo_eur: eur(p.coste),
+    coste_medio_por_participacion_eur: p.participaciones > EPS ? Math.round((p.coste / p.participaciones) * 10000) / 10000 : null,
     precio: p.precio,
     fecha_precio: p.fechaPrecio,
     valor_eur: p.valor === null ? null : eur(p.valor),
-    plusvalia_latente_eur: p.plusvalia === null ? null : eur(p.plusvalia),
+    // de las cifras ya redondeadas, para que cuadre con lo que se ve (2419,87 − 2419,87 = 0, no −0,01)
+    plusvalia_latente_eur: p.valor === null ? null : eur(eur(p.valor) - eur(p.coste)),
     plusvalia_latente_pct: p.plusvalia === null || p.coste <= 0 ? null : pct(p.plusvalia / p.coste),
     peso_pct: p.valor === null || total <= 0 ? null : pct(p.valor / total),
     compra_mas_antigua: p.lotes.reduce((m, l) => (l.fechaCompra < m ? l.fechaCompra : m), p.lotes[0]?.fechaCompra ?? ""),
@@ -178,6 +195,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             aportado_neto_eur: eur(c.final.aportaciones - c.final.retiradas),
             comisiones_eur: eur(c.final.comisiones),
             retenciones_eur: eur(c.final.retenciones),
+            dividendos_eur: eur(c.final.dividendos),
             ganancia_realizada_en_ventas_eur: eur(c.final.ventas.reduce((s, v) => s + v.ganancia, 0)),
           },
           productos_abiertos: [...c.final.lotes.keys()].map((isin) => ({ isin, producto: c.final.productos.get(isin) })),
@@ -208,11 +226,23 @@ export const HERRAMIENTAS: Herramienta[] = [
       const cands = resolver(c, texto);
       const buenos = cands.filter((x) => x.puntuacion >= 0.5).slice(0, 3);
       if (!buenos.length) {
+        const relacionados = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
+        const avisos = [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`];
+        if (relacionados.length) {
+          avisos.push(
+            `No es el nombre de ningún producto, pero se relaciona por tema (región, sector…) con: ${relacionados.map((x) => x.nombre).join("; ")}. Para saber cuánto pesa en la cartera, usa get_allocation.`,
+          );
+        }
         return res(
-          { no_encontrado: true, texto, productos_de_la_cartera: cands.map(({ isin, nombre, abierta }) => ({ isin, nombre, abierta })) },
+          {
+            no_encontrado: true,
+            texto,
+            relacionados_por_tema: relacionados.map(({ isin, nombre, abierta }) => ({ isin, nombre, abierta })),
+            productos_de_la_cartera: cands.map(({ isin, nombre, abierta }) => ({ isin, nombre, abierta })),
+          },
           [c.fuenteExcel()],
           c.corte,
-          [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`],
+          avisos,
         );
       }
       const avisos = buenos.some((x) => !x.abierta)
@@ -242,8 +272,8 @@ export const HERRAMIENTAS: Herramienta[] = [
           traspasos_en_curso: e.enTransito.map((t) => ({
             de: t.productoOrigen,
             salida: t.fechaSalida,
-            valor_salida_eur: eur(t.valorSalida),
-            peso_pct: pct(t.valorSalida / pat.total),
+            valor_salida_eur: eur(t.valorSalida * t.fraccionConocida),
+            peso_pct: pat.total > 0 ? pct((t.valorSalida * t.fraccionConocida) / pat.total) : null,
           })),
           efectivo_eur: eur(pat.efectivo),
           efectivo_peso_pct: pat.total > 0 ? pct(pat.efectivo / pat.total) : null,
@@ -271,29 +301,30 @@ export const HERRAMIENTAS: Herramienta[] = [
       desde: fecha.optional(),
       hasta: fecha.optional(),
       tipo: z.string().optional().describe(`Uno de: ${TIPOS.join(", ")}`),
-      isin: z.string().optional(),
+      isin: z.string().optional().describe("ISIN o nombre del producto"),
       limite: z.number().int().min(1).max(500).default(50),
     },
     ejecutar: (c, { desde, hasta, tipo, isin, limite }) => {
       const avisos: string[] = [];
       const t = tipo ? tipoDesdeTexto(tipo) : null;
       if (tipo && !t) throw new Error(`Tipo desconocido «${tipo}». Usa uno de: ${TIPOS.join(", ")}.`);
+      const id = isin ? idProducto(c, isin) : null;
       const filtradas = c.movs.filter(
-        (m) =>
-          (!desde || m.fecha >= desde) &&
-          (!hasta || m.fecha <= hasta) &&
-          (!t || m.tipo === t) &&
-          (!isin || m.isin === isin.trim().toUpperCase()),
+        (m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta) && (!t || m.tipo === t) && (!id || m.isin === id),
       );
+      const enEur = filtradas.filter((m) => m.divisa === "EUR");
+      if (enEur.length < filtradas.length) {
+        avisos.push(`${filtradas.length - enEur.length} movimientos están en otra divisa: se listan con su divisa pero no entran en los totales.`);
+      }
       const totales: Record<string, { movimientos: number; importe_eur: number; comisiones_eur: number; retenciones_eur: number; participaciones?: number }> = {};
-      for (const m of filtradas) {
+      for (const m of enEur) {
         const k = m.tipo;
         totales[k] ??= { movimientos: 0, importe_eur: 0, comisiones_eur: 0, retenciones_eur: 0 };
         totales[k].movimientos++;
         totales[k].importe_eur += m.importe;
         totales[k].comisiones_eur += m.comision;
         totales[k].retenciones_eur += m.retencion;
-        if (isin && m.participaciones) totales[k].participaciones = (totales[k].participaciones ?? 0) + m.participaciones;
+        if (id && m.participaciones) totales[k].participaciones = (totales[k].participaciones ?? 0) + m.participaciones;
       }
       for (const k of Object.keys(totales)) {
         totales[k].importe_eur = eur(totales[k].importe_eur);
@@ -307,6 +338,8 @@ export const HERRAMIENTAS: Herramienta[] = [
         {
           total_movimientos: filtradas.length,
           totales_por_tipo: totales,
+          comisiones_totales_eur: eur(enEur.reduce((s, m) => s + m.comision + (m.tipo === "Gasto" ? m.importe : 0), 0)),
+          retenciones_totales_eur: eur(enEur.reduce((s, m) => s + m.retencion, 0)),
           movimientos: filtradas.slice(0, limite).map((m) => ({
             fila: m.fila,
             fecha: m.fecha,
@@ -315,13 +348,14 @@ export const HERRAMIENTAS: Herramienta[] = [
             producto: m.producto,
             participaciones: m.participaciones,
             precio: m.precio,
-            importe_eur: m.importe,
-            comision_eur: m.comision,
-            retencion_eur: m.retencion,
+            divisa: m.divisa,
+            importe: m.importe,
+            comision: m.comision,
+            retencion: m.retencion,
           })),
         },
         [c.fuenteExcel(filtradas.slice(0, limite).map((m) => m.fila))],
-        hasta ?? c.corte,
+        hasta && hasta < c.corte ? hasta : c.corte,
         avisos,
       );
     },
@@ -332,27 +366,38 @@ export const HERRAMIENTAS: Herramienta[] = [
     descripcion:
       "Dinero que el cliente ha metido (aportaciones) y sacado (retiradas) por mes o por año, el neto, y el saldo de efectivo al cierre de cada periodo (después de compras y ventas). Incluye totales acumulados.",
     esquema: {
-      agrupar: z.enum(["mes", "año"]).default("mes"),
+      agrupar: z.enum(["mes", "anio", "año"]).default("mes"),
       desde: fecha.optional(),
       hasta: fecha.optional(),
     },
     ejecutar: (c, { agrupar, desde, hasta }) => {
       const clave = (f: string) => (agrupar === "mes" ? f.slice(0, 7) : f.slice(0, 4));
       const movs = c.movs.filter((m) => m.divisa === "EUR" && (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta));
+      const especie = c.final.aportacionesEspecie.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta));
       const periodos = [...new Set(movs.map((m) => clave(m.fecha)))].sort();
       const filas = periodos.map((p) => {
         const enP = movs.filter((m) => clave(m.fecha) === p);
         const ap = enP.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
         const re = enP.filter((m) => m.tipo === "Retirada").reduce((s, m) => s + m.importe, 0);
         const ultimo = enP[enP.length - 1].fecha;
-        return { periodo: p, aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re), saldo_efectivo_al_cierre_eur: eur(c.estado(ultimo).efectivo) };
+        const fila: Record<string, unknown> = { periodo: p, aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re), saldo_efectivo_al_cierre_eur: eur(c.estado(ultimo).efectivo) };
+        const esp = especie.filter((a) => clave(a.fecha) === p).reduce((s, a) => s + a.importe, 0);
+        if (esp) fila.aportaciones_en_especie_eur = eur(esp);
+        return fila;
       });
       const ap = movs.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
       const re = movs.filter((m) => m.tipo === "Retirada").reduce((s, m) => s + m.importe, 0);
+      const totales: Record<string, number> = { aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re) };
+      const avisos: string[] = [];
+      if (especie.length) {
+        totales.aportaciones_en_especie_eur = eur(especie.reduce((s, a) => s + a.importe, 0));
+        avisos.push("Hay traspasos que llegan de otra entidad: son dinero que entra en especie (aportaciones_en_especie_eur), aparte de las aportaciones en efectivo.");
+      }
       return res(
-        { periodos: filas, totales: { aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re) } },
+        { periodos: filas, totales },
         [c.fuenteExcel(movs.filter((m) => m.tipo === "Ingreso" || m.tipo === "Retirada").map((m) => m.fila))],
-        hasta ?? c.corte,
+        hasta && hasta < c.corte ? hasta : c.corte,
+        avisos,
       );
     },
   },
@@ -361,11 +406,15 @@ export const HERRAMIENTAS: Herramienta[] = [
     titulo: "Ganancias y pérdidas realizadas",
     descripcion:
       "Resultado de las ventas (coste fiscal FIFO, ganancia o pérdida, retención aplicada) y, aparte, de los traspasos entre fondos, que no tributan y conservan el coste (plusvalía diferida). No sumes las dos cosas. Opcionalmente, de un año concreto.",
-    esquema: { anio: z.number().int().min(1990).max(2100).optional().describe("Año, p. ej. 2026") },
-    ejecutar: (c, { anio: año }) => {
+    esquema: {
+      anio: z.number().int().min(1990).max(2100).optional().describe("Año, p. ej. 2026"),
+      isin: z.string().optional().describe("ISIN o nombre de un producto, para ver solo sus ventas y traspasos"),
+    },
+    ejecutar: (c, { anio: año, isin }) => {
       const enAño = (f: string) => !año || f.startsWith(String(año));
-      const ventas = c.final.ventas.filter((v) => enAño(v.fecha));
-      const traspasos = c.final.traspasos.filter((t) => enAño(t.fechaSalida));
+      const id = isin ? idProducto(c, isin) : null;
+      const ventas = c.final.ventas.filter((v) => enAño(v.fecha) && (!id || v.isin === id));
+      const traspasos = c.final.traspasos.filter((t) => enAño(t.fechaSalida) && (!id || t.isinOrigen === id || t.isinDestino === id));
       const g = ventas.reduce((s, v) => s + v.ganancia, 0);
       const avisos: string[] = [];
       if (!ventas.length && !traspasos.length) avisos.push(año ? `No hubo ventas ni traspasos en ${año}.` : "No hay ventas ni traspasos.");
@@ -377,7 +426,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             fecha: v.fecha,
             isin: v.isin,
             producto: v.producto,
-            tipo: c.ficha(v.isin)?.tipo ?? "sin clasificar",
+            tipo: c.tipo(v.isin) ?? "sin clasificar",
             participaciones: q6(v.participaciones),
             importe_eur: eur(v.importe),
             comision_eur: eur(v.comision),
@@ -432,12 +481,12 @@ export const HERRAMIENTAS: Herramienta[] = [
       let desglose = null;
       if (r.patrimonioInicial === 0) {
         const latente = posiciones(efin).reduce((s, p) => s + (p.plusvalia ?? 0), 0);
-        const realizada = efin.ventas.reduce((s, v) => s + v.ganancia, 0);
+        const realizada = efin.ventas.filter((v) => v.fecha >= r.desde).reduce((s, v) => s + v.ganancia, 0);
         desglose = {
           plusvalia_latente_eur: eur(latente),
           ganancia_realizada_en_ventas_eur: eur(realizada),
           resto_eur: eur(r.ganancia - latente - realizada),
-          nota: "La ganancia es la suma de lo que aún no se ha vendido (latente) y lo ya vendido (realizada); el resto son redondeos y diferencias de traspasos.",
+          nota: "La ganancia es la suma de lo que aún no se ha vendido (latente) y lo ya vendido (realizada); el resto son dividendos, gastos, redondeos y diferencias de traspasos.",
         };
       }
       return res(
@@ -473,13 +522,17 @@ export const HERRAMIENTAS: Herramienta[] = [
     esquema: { por: z.enum(["tipo", "clase", "region", "instrumento"]).default("clase"), fecha: fecha.optional() },
     ejecutar: (c, { por, fecha: f }) => {
       const a = f && f < c.corte ? f : c.corte;
+      const avisos: string[] = [];
+      if (f && f < c.primera) avisos.push(`El ${fmt(f)} la cartera aún no existía (empieza el ${fmt(c.primera)}).`);
+      if (f && f > c.corte) avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; se da el reparto de esa fecha.`);
       const e = c.estado(a);
       const pat = patrimonio(e);
       const grupos = new Map<string, number>();
       const fuentes: Fuente[] = [c.fuenteExcel()];
       for (const p of posiciones(e)) {
         const fi = c.ficha(p.isin);
-        const k = por === "instrumento" ? p.producto : ((fi?.[por as keyof Ficha] as string | null) ?? "sin clasificar");
+        const k =
+          por === "instrumento" ? p.producto : por === "tipo" ? (c.tipo(p.isin) ?? "sin clasificar") : ((fi?.[por as keyof Ficha] as string | null) ?? "sin clasificar");
         grupos.set(k, (grupos.get(k) ?? 0) + (p.valor ?? 0));
         if (fi?.fuente) fuentes.push({ fichero: fi.fuente });
       }
@@ -489,11 +542,14 @@ export const HERRAMIENTAS: Herramienta[] = [
         {
           por,
           patrimonio_eur: eur(pat.total),
-          reparto: [...grupos].sort((x, y) => y[1] - x[1]).map(([grupo, v]) => ({ grupo, valor_eur: eur(v), peso_pct: pct(v / pat.total) })),
+          reparto: [...grupos]
+            .filter(([grupo, v]) => grupo !== "Efectivo" || Math.abs(v) > 0.005 || pat.total === 0)
+            .sort((x, y) => y[1] - x[1])
+            .map(([grupo, v]) => ({ grupo, valor_eur: eur(v), peso_pct: pat.total > 0 ? pct(v / pat.total) : null })),
         },
         fuentes,
         a,
-        c.avisoPrecios(e, a),
+        [...avisos, ...c.avisoPrecios(e, a)],
       );
     },
   },
@@ -554,6 +610,8 @@ export const HERRAMIENTAS: Herramienta[] = [
       const p = posiciones(c.final).find((x) => x.isin === cand.isin)!;
       if (p.precio === null) throw new Error(`No hay precio conocido de ${p.producto}.`);
       const avisos: string[] = [`Estimación con el último precio conocido (${p.precio} del ${fmt(p.fechaPrecio!)}); con el precio real del día de la venta la cifra cambiará.`];
+      const antiguedad = diasEntre(p.fechaPrecio!, c.corte);
+      if (antiguedad > 30) avisos.push(`Ese precio es de hace ${antiguedad} días respecto al ${fmt(c.corte)}: la estimación puede estar lejos de la realidad.`);
       let q = participaciones ?? (importe_eur !== undefined ? importe_eur / p.precio : p.participaciones);
       if (q > p.participaciones + EPS) {
         avisos.push(`Solo tiene ${q6(p.participaciones)} participaciones; se simula vender todas.`);
@@ -572,20 +630,22 @@ export const HERRAMIENTAS: Herramienta[] = [
         coste += cl;
         quedan -= t;
       }
-      const importe = Math.round(q * p.precio * 100) / 100;
+      const importe = eur(q * p.precio);
       // comisión: la de la última operación de este producto en el Excel
       const ultima = [...c.movs].reverse().find((m) => m.isin === p.isin && (m.tipo === "Compra" || m.tipo === "Venta"));
       const comision = ultima?.comision ?? 0;
-      if (comision) avisos.push(`Comisión estimada de ${eur(comision)} €, la de su última operación con este producto.`);
+      if (comision) avisos.push(`Comisión estimada de ${eur(comision)} €, la de su última operación con este producto; la real depende de las tarifas de la cuenta.`);
       const ganancia = importe - comision - coste;
-      const ficha = c.ficha(p.isin);
       const fiscal = c.cuenta?.["Fiscalidad"] ?? "";
-      const tipo = (ficha?.tipo ?? "").toLowerCase();
+      const tipo = (c.tipo(p.isin) ?? "").toLowerCase();
       let tasa: number | null = null;
       if (tipo.startsWith("fondo")) {
-        const m = fiscal.match(/(\d+(?:[.,]\d+)?)\s*%/);
+        // El % de la frase que habla de fondos; si ninguna lo dice, el de una frase que no hable de ETF/ETC.
+        const frases = fiscal.split(/[.;\n]+/).filter((f) => /\d\s*%/.test(f));
+        const frase = frases.find((f) => /fondo/i.test(f)) ?? frases.find((f) => !/\b(etf|etc)s?\b/i.test(f));
+        const m = frase?.match(/(\d+(?:[.,]\d+)?)\s*%/);
         tasa = m ? Number(m[1].replace(",", ".")) / 100 : 0.19;
-        if (!m) avisos.push("La cuenta no dice el porcentaje de retención; se usa el 19 % general.");
+        if (!m) avisos.push("La cuenta no dice el porcentaje de retención de los fondos; se usa el 19 % general.");
       } else if (tipo === "etf" || tipo === "etc") {
         tasa = 0;
       } else {
@@ -597,7 +657,7 @@ export const HERRAMIENTAS: Herramienta[] = [
         {
           isin: p.isin,
           producto: p.producto,
-          tipo: ficha?.tipo ?? "sin clasificar",
+          tipo: c.tipo(p.isin) ?? "sin clasificar",
           participaciones_vendidas: q6(q),
           participaciones_que_quedarian: q6(p.participaciones - q),
           precio: p.precio,
@@ -635,7 +695,8 @@ export const HERRAMIENTAS: Herramienta[] = [
       if (isin) {
         const cands = resolver(c, isin);
         if (!cands.length || cands[0].puntuacion < 0.5) {
-          avisos.push(`«${isin}» no está en la cartera del cliente.`);
+          avisos.push(`«${isin}» no está en la cartera del cliente; se busca como tema en los informes.`);
+          consultas.push(isin);
         } else {
           producto = { isin: cands[0].isin, nombre: cands[0].nombre };
           const f = c.ficha(producto.isin);

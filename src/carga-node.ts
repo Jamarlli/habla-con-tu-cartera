@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
-import { esCabecera, leerCuenta } from "./core/movimientos.js";
+import { FILA, esCabecera, leerCuenta } from "./core/movimientos.js";
 import type { Datos, DocumentoPdf } from "./core/types.js";
 
 function listar(dir: string): string[] {
@@ -35,6 +35,8 @@ export function leerExcel(buf: Buffer | Uint8Array, fichero: string): Pick<Datos
   const { nombre, filaCabecera } = hojaMovimientos(wb);
   const ws = wb.Sheets[nombre];
   const filas = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { raw: true, range: filaCabecera - 1, defval: null });
+  // sheet_to_json se salta las filas en blanco: se guarda la fila real para citarla bien
+  for (const f of filas) f[FILA] = ((f as { __rowNum__?: number }).__rowNum__ ?? 0) + 1;
   const nombreCuenta = wb.SheetNames.find((n) => n !== nombre && /cuenta|cliente|datos|info/i.test(n));
   const cuenta = nombreCuenta
     ? leerCuenta(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nombreCuenta], { header: 1, raw: true }))
@@ -63,7 +65,11 @@ export async function cargarCarpeta(dir: string): Promise<Datos> {
   const base = leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0]));
   const documentos: DocumentoPdf[] = [];
   for (const f of ficheros.filter((f) => /\.pdf$/i.test(f)).sort()) {
-    documentos.push(await leerPdf(readFileSync(f), rel(dir, f)));
+    try {
+      documentos.push(await leerPdf(readFileSync(f), rel(dir, f)));
+    } catch (err) {
+      console.error(`habla-con-tu-cartera: no se puede leer ${rel(dir, f)} (${(err as Error).message}); se deja fuera.`);
+    }
   }
   let manifiesto: Datos["manifiesto"];
   const m = join(dir, "cartera.json");

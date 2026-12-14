@@ -50,6 +50,8 @@ export interface Traspaso {
   coste: number;
   plusvaliaDiferida: number; // valor de salida − coste heredado; no tributa
   lotes: Consumo[];
+  /** Parte de lo traspasado que estaba en el Excel (menos de 1 si el fondo se compró antes de lo que cubre la hoja). */
+  fraccionConocida: number;
 }
 
 export interface Precio {
@@ -66,6 +68,9 @@ export interface Estado {
   retiradas: number;
   comisiones: number;
   retenciones: number;
+  dividendos: number;
+  /** Traspasos de entrada desde otra entidad (o de participaciones que la hoja no tenía): dinero que entra en especie. */
+  aportacionesEspecie: { fila: number; fecha: string; importe: number }[];
   ventas: Venta[];
   traspasos: Traspaso[];
   enTransito: Traspaso[];
@@ -83,18 +88,16 @@ function diasEntre(a: string, b: string): number {
   return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 }
 
-/** Empareja cada salida de traspaso con la primera entrada libre posterior (≤ DIAS_TRASPASO). */
+/** Empareja cada salida de traspaso con la primera entrada libre del mismo día o posterior (≤ DIAS_TRASPASO). */
 export function emparejarTraspasos(movs: Movimiento[]): { pareja: Map<number, number>; avisos: string[] } {
   const pareja = new Map<number, number>(); // fila salida → fila entrada (y al revés)
   const avisos: string[] = [];
-  movs.forEach((m, i) => {
+  movs.forEach((m) => {
     if (m.tipo !== "Traspaso salida") return;
-    const candidatas: Movimiento[] = [];
-    for (let j = i + 1; j < movs.length; j++) {
-      const e = movs[j];
-      if (diasEntre(m.fecha, e.fecha) > DIAS_TRASPASO) break;
-      if (e.tipo === "Traspaso entrada" && !pareja.has(e.fila)) candidatas.push(e);
-    }
+    // también las del mismo día que vengan antes en la hoja
+    const candidatas = movs.filter(
+      (e) => e.tipo === "Traspaso entrada" && !pareja.has(e.fila) && e.fecha >= m.fecha && diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO,
+    );
     // Prefiere la entrada con el mismo importe (±2 %); si no, la primera.
     const elegida = candidatas.find((e) => Math.abs(e.importe - m.importe) <= 0.02 * m.importe) ?? candidatas[0];
     if (elegida) {
@@ -108,7 +111,9 @@ export function emparejarTraspasos(movs: Movimiento[]): { pareja: Map<number, nu
   });
   for (const m of movs) {
     if (m.tipo === "Traspaso entrada" && !pareja.has(m.fila)) {
-      avisos.push(`Fila ${m.fila}: traspaso de entrada en ${m.producto} sin salida de origen; se trata como una compra sin movimiento de efectivo.`);
+      avisos.push(
+        `Fila ${m.fila}: traspaso de entrada en ${m.producto} sin salida de origen en la hoja; se trata como un traspaso desde otra entidad: cuenta como aportación (en especie) a su valor, no como ganancia.`,
+      );
     }
   }
   return { pareja, avisos };
@@ -146,7 +151,10 @@ export function efectoEnEfectivo(m: Movimiento): number {
     case "Compra":
       return -(m.importe + m.comision);
     case "Venta":
+    case "Dividendo":
       return m.importe - m.comision - m.retencion;
+    case "Gasto":
+      return -(m.importe + m.comision);
     default:
       return 0;
   }
@@ -164,9 +172,19 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
       `Hay ${otrasDivisas.length} movimientos en otra divisa (filas ${otrasDivisas.map((m) => m.fila).join(", ")}); se excluyen de todos los cálculos porque no se convierten divisas.`,
     );
   }
-  const movs = movsTodos.filter((m) => m.divisa === "EUR");
-  const { pareja, avisos: avisosPareja } = emparejarTraspasos(movs);
+  const enEur = movsTodos.filter((m) => m.divisa === "EUR");
+  const { pareja, avisos: avisosPareja } = emparejarTraspasos(enEur);
   avisos.push(...avisosPareja);
+  // Si la entrada de un traspaso va en la hoja antes que su salida (mismo día), se aplica después de la salida.
+  const movs = enEur.filter((m) => !(m.tipo === "Traspaso entrada" && pareja.has(m.fila)));
+  for (const m of enEur) {
+    if (m.tipo !== "Traspaso entrada" || !pareja.has(m.fila)) continue;
+    const i = movs.findIndex((x) => x.fila === pareja.get(m.fila));
+    // tras la salida y tras lo que haya entre medias hasta su fecha
+    let j = i + 1;
+    while (j < movs.length && (movs[j].fecha < m.fecha || (movs[j].fecha === m.fecha && enEur.indexOf(movs[j]) < enEur.indexOf(m)))) j++;
+    movs.splice(j, 0, m);
+  }
 
   const e: Estado = {
     hasta,
@@ -176,6 +194,8 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
     retiradas: 0,
     comisiones: 0,
     retenciones: 0,
+    dividendos: 0,
+    aportacionesEspecie: [],
     ventas: [],
     traspasos: [],
     enTransito: [],
@@ -189,7 +209,9 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
     if (!l) e.lotes.set(isin, (l = []));
     return l;
   };
-  const ordenHoja = movs.every((m, i) => i === 0 || m.fila > movs[i - 1].fila);
+  // La hoja va en orden (de arriba abajo o de abajo arriba) si sus filas siguen el orden de las fechas.
+  const ordenHoja =
+    movs.every((m, i) => i === 0 || m.fila > movs[i - 1].fila) || movs.every((m, i) => i === 0 || m.fila < movs[i - 1].fila);
   // Si la primera fila trae saldo y no cuadra con su movimiento, la hoja es un extracto con saldo inicial.
   if (ordenHoja && movs[0] && movs[0].saldoHoja !== null) {
     const inicial = movs[0].saldoHoja - efectoEnEfectivo(movs[0]);
@@ -204,7 +226,9 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
     e.filasAplicadas++;
     if (m.isin) {
       if (m.producto) e.productos.set(m.isin, m.producto);
-      if (m.precio !== null && m.precio > 0) e.precios.set(m.isin, { precio: m.precio, fecha: m.fecha, fila: m.fila });
+      // Sin columna de precio vale el implícito: importe / participaciones.
+      const precio = m.precio !== null && m.precio > 0 ? m.precio : m.participaciones && m.tipo !== "Dividendo" ? m.importe / m.participaciones : null;
+      if (precio !== null && precio > 0) e.precios.set(m.isin, { precio, fecha: m.fecha, fila: m.fila });
     }
     switch (m.tipo) {
       case "Ingreso":
@@ -214,6 +238,16 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
       case "Retirada":
         e.efectivo -= m.importe;
         e.retiradas += m.importe;
+        break;
+      case "Dividendo":
+        e.efectivo += m.importe - m.comision - m.retencion;
+        e.dividendos += m.importe;
+        e.comisiones += m.comision;
+        e.retenciones += m.retencion;
+        break;
+      case "Gasto":
+        e.efectivo -= m.importe + m.comision;
+        e.comisiones += m.importe + m.comision;
         break;
       case "Compra":
         e.efectivo -= m.importe + m.comision;
@@ -262,6 +296,7 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
           );
         }
         const coste = suma(consumos.map((c) => c.coste));
+        const fraccionConocida = (m.participaciones! - falta) / m.participaciones!;
         const t: Traspaso = {
           filaSalida: m.fila,
           filaEntrada: null,
@@ -275,8 +310,9 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
           participacionesEntrada: null,
           valorSalida: m.importe,
           coste,
-          plusvaliaDiferida: m.importe - coste,
+          plusvaliaDiferida: m.importe * fraccionConocida - coste,
           lotes: consumos,
+          fraccionConocida,
         };
         e.traspasos.push(t);
         // Sin entrada emparejada se queda «en curso»: su valor no desaparece del patrimonio.
@@ -289,6 +325,8 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
         const destino = lotesDe(m.isin!);
         if (!t) {
           destino.push({ isin: m.isin!, fechaCompra: m.fecha, participaciones: m.participaciones!, coste: m.importe, filaOrigen: m.fila });
+          e.aportaciones += m.importe;
+          e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe });
         } else {
           pendientes.delete(filaSalida!);
           t.filaEntrada = m.fila;
@@ -297,15 +335,23 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
           t.productoDestino = m.producto;
           t.participacionesEntrada = m.participaciones!;
           const qSalida = suma(t.lotes.map((c) => c.participaciones));
+          const conocidas = m.participaciones! * t.fraccionConocida;
           for (const c of t.lotes) {
             destino.push({
               isin: m.isin!,
               fechaCompra: c.fechaCompra,
-              participaciones: qSalida > 0 ? (m.participaciones! * c.participaciones) / qSalida : 0,
+              participaciones: qSalida > 0 ? (conocidas * c.participaciones) / qSalida : 0,
               coste: c.coste,
               filaOrigen: c.filaOrigen,
               filaTraspaso: m.fila,
             });
+          }
+          // Lo que salió sin estar en la hoja (compras anteriores a lo que cubre) entra como aportación en especie.
+          if (t.fraccionConocida < 1 - EPS) {
+            const importe = m.importe * (1 - t.fraccionConocida);
+            destino.push({ isin: m.isin!, fechaCompra: m.fecha, participaciones: m.participaciones! - conocidas, coste: importe, filaOrigen: m.fila, filaTraspaso: m.fila });
+            e.aportaciones += importe;
+            e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe });
           }
         }
         ordenarLotes(destino);
@@ -319,7 +365,7 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
     }
   }
   if (!ordenHoja && !hasta) {
-    const ultima = [...movs].sort((a, b) => b.fila - a.fila)[0];
+    const ultima = movs[movs.length - 1];
     if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja! - e.efectivo) > 0.01) {
       avisos.push(
         `El saldo final de la hoja (${ultima.saldoHoja!.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`,
@@ -371,7 +417,7 @@ export function posiciones(e: Estado): PosicionValorada[] {
 export function patrimonio(e: Estado): { invertido: number; efectivo: number; enTransito: number; total: number; sinPrecio: string[] } {
   const ps = posiciones(e);
   const invertido = suma(ps.map((p) => p.valor ?? 0));
-  const enTransito = suma(e.enTransito.map((t) => t.valorSalida));
+  const enTransito = suma(e.enTransito.map((t) => t.valorSalida * t.fraccionConocida));
   return {
     invertido,
     efectivo: e.efectivo,

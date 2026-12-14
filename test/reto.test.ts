@@ -120,7 +120,7 @@ describe("cifras del reto (contra el oráculo en Python)", async () => {
 
   it("errores claros con argumentos inválidos", () => {
     expect(() => llamar(c, "get_positions", { fecha: "ayer" })).toThrow(/Fecha no válida/);
-    expect(() => llamar(c, "get_transactions", { tipo: "dividendo" })).toThrow(/Tipo desconocido/);
+    expect(() => llamar(c, "get_transactions", { tipo: "permuta" })).toThrow(/Tipo desconocido/);
     expect(() => llamar(c, "get_bank_view", {})).toThrow();
     expect(() => llamar(c, "get_performance", { desde: "2026-10-30", hasta: "2026-01-01" })).toThrow();
   });

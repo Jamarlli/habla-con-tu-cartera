@@ -1,4 +1,16 @@
 import { normalizar } from "./movimientos.js";
+/** Tipo de producto deducido del nombre, para lo que no está en el catálogo. */
+export function tipoPorNombre(nombre) {
+    if (/\bETC\b/i.test(nombre))
+        return "ETC";
+    if (/\b(ETF|UCITS ETF)\b/i.test(nombre))
+        return "ETF";
+    if (/\b(index fund|fondo indexado)\b/i.test(nombre))
+        return "fondo indexado";
+    if (/\b(fund|fondo|fi|sicav|fonds)\b/i.test(nombre))
+        return "fondo";
+    return null;
+}
 export function ficha(cat, isin) {
     return cat[isin] ?? null;
 }
@@ -33,15 +45,23 @@ export function puntuar(texto, isin, nombre, f) {
     if (!consulta.length)
         return 0;
     const alias = (f?.alias ?? []).map(norm);
-    if (alias.some((a) => a === t || (a.length > 3 && t.includes(a))))
+    // El alias dentro de la frase vale si es casi toda la frase: «el de bonos» sí, «bonos high yield» no.
+    const cubre = (a) => palabras(a).length * 2 >= consulta.length;
+    if (alias.some((a) => a === t || (a.length > 3 && ` ${t} `.includes(` ${a} `) && cubre(a))))
         return 0.95;
-    const vocab = new Set([...palabras(nombre), ...(f?.alias ?? []).flatMap(palabras), ...(f?.palabras_clave ?? []).flatMap(palabras)]);
+    // Nombre y alias identifican el producto; las palabras clave (región, sector…) solo lo relacionan:
+    // «Japón» no es el MSCI World ni «Nvidia» el ETF de semiconductores, por eso pesan menos.
+    const vocab = new Set([...palabras(nombre), ...(f?.alias ?? []).flatMap(palabras)]);
+    const clave = new Set((f?.palabras_clave ?? []).flatMap(palabras));
+    const parecida = (w, vs) => [...vs].some((v) => (w.length >= 4 && (v.startsWith(w) || w.startsWith(v)) && Math.min(v.length, w.length) >= 4) || (w.length >= 5 && lev(w, v) <= 1));
     let aciertos = 0;
     for (const w of consulta) {
         if (vocab.has(w))
             aciertos += 1;
-        else if ([...vocab].some((v) => (w.length >= 4 && (v.startsWith(w) || w.startsWith(v)) && Math.min(v.length, w.length) >= 4) || (w.length >= 5 && lev(w, v) <= 1)))
+        else if (parecida(w, vocab))
             aciertos += 0.8;
+        else if (clave.has(w) || parecida(w, clave))
+            aciertos += 0.4;
     }
     return Math.min(0.9, aciertos / consulta.length) * (consulta.length === 1 ? 1 : 0.95);
 }

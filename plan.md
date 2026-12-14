@@ -364,6 +364,8 @@ Todas devuelven `{datos, fuentes, a_fecha, avisos}`. Las fuentes son el fichero 
 
 - **Títulos con las letras separadas** («O R V E N Z A»): no se recomponen. Solo afectan a la portada, y cada informe repite el título normal justo debajo.
 - **Traspaso que cruza de año:** se asigna al año de la salida.
+- **Movimientos en otra divisa con el importe ya en euros** (revisión de código, ronda 1): se siguen excluyendo. Sin una columna de tipo de cambio no se sabe si el importe está en euros o en la divisa; incluirlos podría sumar dólares como euros. Se avisa con las filas.
+- **Ejecutor de evals** (tolerancias, signo, página de otro documento): no es parte del producto que se entrega; se deja para después de la entrega.
 
 - **«Calculadas a mano»:** el oráculo es un script del mismo autor y no es independiente. Por eso se añaden las tres cifras calculadas aparte por un revisor y las evals con preguntas de reserva.
 - **ChatGPT:** no se prueba (no hay cuenta con el modo desarrollador comprobada). El README no promete más de lo probado.

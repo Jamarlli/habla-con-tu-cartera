@@ -31,7 +31,7 @@ export function limpiar(t: string): string {
 /** Forma de búsqueda: sin tildes, minúsculas, «EE. UU.» → eeuu, raíz ligera. */
 export function normalizarBusqueda(t: string): string {
   return limpiar(t)
-    .replace(/EE\.?\s?UU\.?/g, "eeuu")
+    .replace(/EE\.?\s?UU\.?/gi, "eeuu")
     .replace(/Estados Unidos/gi, "eeuu")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -109,8 +109,11 @@ export class Biblioteca {
   private textos: Map<string, string[]>;
 
   constructor(docs: DocumentoPdf[], manifiesto?: Datos["manifiesto"]) {
+    // id = nombre del fichero; si dos PDF se llaman igual en carpetas distintas, la ruta entera
+    const base = (d: DocumentoPdf) => d.fichero.split("/").pop()!.replace(/\.pdf$/i, "");
+    const repetidos = new Set(docs.map(base).filter((b, i, xs) => xs.indexOf(b) !== i));
     this.info = docs.map((d) => ({
-      id: d.fichero.split("/").pop()!.replace(/\.pdf$/i, ""),
+      id: repetidos.has(base(d)) ? d.fichero.replace(/\.pdf$/i, "") : base(d),
       fichero: d.fichero,
       clase: clasificar(d, manifiesto),
       titulo: titulo(d),
@@ -160,12 +163,18 @@ export class Biblioteca {
     const vistos = new Set<string>();
     for (const r of res) {
       const p = this.pasajes.get(r.id)!;
-      // evita devolver dos trozos solapados de la misma página
+      // Un pasaje por página: si otro trozo de la misma página también encaja, se le añade (no se pierde la otra mitad).
       const clave = `${p.documento}#${p.pagina}`;
-      if (vistos.has(clave)) continue;
-      vistos.add(clave);
+      const previo = out.find((x) => `${x.documento}#${x.pagina}` === clave);
+      if (previo) {
+        if (!vistos.has(clave)) {
+          vistos.add(clave);
+          previo.texto += `\n[…]\n${p.texto}`;
+        }
+        continue;
+      }
+      if (out.length >= max) continue;
       out.push({ ...p, puntuacion: Math.round(r.score * 100) / 100 });
-      if (out.length >= max) break;
     }
     return out;
   }

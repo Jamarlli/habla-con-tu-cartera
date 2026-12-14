@@ -30,6 +30,8 @@ function van(flujos: [number, string][], r: number, base: number): number {
  * Devuelve null si no hay cambio de signo en [-0.99, 100].
  */
 export function xirr(flujos: [number, string][], base = 365): number | null {
+  // Todo el mismo día: no hay tiempo con el que medir una tasa.
+  if (flujos.every(([, f]) => f === flujos[0][1])) return null;
   let lo = -0.99;
   let hi = 100;
   let flo = van(flujos, lo, base);
@@ -71,11 +73,15 @@ export function rentabilidad(movs: Movimiento[], desde: string | null, hasta: st
   const pIni = patrimonio(repasar(movs, corteInicial).estado).total;
   const fin = repasar(movs, hasta).estado;
   const pFin = patrimonio(fin).total;
+  // Con patrimonio al empezar, el periodo arranca al cierre del día anterior (así un año natural son 365 días).
+  const t0 = pIni !== 0 ? corteInicial : inicio;
 
   const enPeriodo = movs.filter((m) => m.divisa === "EUR" && m.fecha >= inicio && m.fecha <= hasta);
-  const aportaciones = enPeriodo.filter((m) => m.tipo === "Ingreso").reduce((a, m) => a + m.importe, 0);
+  const especie = fin.aportacionesEspecie.filter((a) => a.fecha >= inicio);
+  const aportaciones =
+    enPeriodo.filter((m) => m.tipo === "Ingreso").reduce((a, m) => a + m.importe, 0) + especie.reduce((a, x) => a + x.importe, 0);
   const retiradas = enPeriodo.filter((m) => m.tipo === "Retirada").reduce((a, m) => a + m.importe, 0);
-  const retenciones = enPeriodo.filter((m) => m.tipo === "Venta").reduce((a, m) => a + m.retencion, 0);
+  const retenciones = enPeriodo.filter((m) => m.tipo === "Venta" || m.tipo === "Dividendo").reduce((a, m) => a + m.retencion, 0);
   const ganancia = pFin - pIni - (aportaciones - retiradas) + retenciones;
 
   const base = pIni + aportaciones;
@@ -86,15 +92,16 @@ export function rentabilidad(movs: Movimiento[], desde: string | null, hasta: st
 
   // Flujos desde el punto de vista del inversor
   const flujos: [number, string][] = [];
-  if (pIni > 0) flujos.push([-pIni, inicio]);
+  if (pIni > 0) flujos.push([-pIni, t0]);
   for (const m of enPeriodo) {
     if (m.tipo === "Ingreso") flujos.push([-m.importe, m.fecha]);
     if (m.tipo === "Retirada") flujos.push([m.importe, m.fecha]);
-    if (m.tipo === "Venta" && m.retencion > 0) flujos.push([m.retencion, m.fecha]); // la retención es del inversor
+    if ((m.tipo === "Venta" || m.tipo === "Dividendo") && m.retencion > 0) flujos.push([m.retencion, m.fecha]); // la retención es del inversor
   }
+  for (const a of especie) flujos.push([-a.importe, a.fecha]);
   flujos.push([pFin, hasta]);
   flujos.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const dias = diasEntre(inicio, hasta);
+  const dias = diasEntre(t0, hasta);
   // Se resuelve directamente la tasa del periodo (estable aunque el periodo sea corto) y de ahí la anual.
   const rentabilidadPeriodo = flujos.length >= 2 && dias > 0 ? xirr(flujos, dias) : null;
   if (rentabilidadPeriodo === null) avisos.push("La TIR no se puede calcular con estos flujos.");
@@ -108,6 +115,7 @@ export function rentabilidad(movs: Movimiento[], desde: string | null, hasta: st
     "Ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas) + retenciones (son impuesto adelantado, no pérdida). " +
     "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. " +
     "Rentabilidad simple = ganancia / (patrimonio inicial + aportaciones); también sobre lo aportado neto de retiradas. " +
+    "Los traspasos que llegan de otra entidad cuentan como aportación a su valor. " +
     "TIR = tasa interna de rentabilidad de los flujos del inversor (aportaciones, retiradas y valor final), base 365 días; pondera por el dinero y el tiempo que estuvo invertido.";
 
   return {
