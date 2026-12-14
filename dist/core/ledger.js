@@ -1,0 +1,282 @@
+/** Por debajo de esto, unas participaciones cuentan como cero (restos de coma flotante). */
+export const EPS = 1e-6;
+/** Días naturales máximos entre la salida y la entrada de un traspaso. */
+export const DIAS_TRASPASO = 10;
+function diasEntre(a, b) {
+    return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+}
+/** Empareja cada salida de traspaso con la primera entrada libre posterior (≤ DIAS_TRASPASO). */
+export function emparejarTraspasos(movs) {
+    const pareja = new Map(); // fila salida → fila entrada (y al revés)
+    const avisos = [];
+    movs.forEach((m, i) => {
+        if (m.tipo !== "Traspaso salida")
+            return;
+        const candidatas = [];
+        for (let j = i + 1; j < movs.length; j++) {
+            const e = movs[j];
+            if (diasEntre(m.fecha, e.fecha) > DIAS_TRASPASO)
+                break;
+            if (e.tipo === "Traspaso entrada" && !pareja.has(e.fila))
+                candidatas.push(e);
+        }
+        // Prefiere la entrada con el mismo importe (±2 %); si no, la primera.
+        const elegida = candidatas.find((e) => Math.abs(e.importe - m.importe) <= 0.02 * m.importe) ?? candidatas[0];
+        if (elegida) {
+            pareja.set(m.fila, elegida.fila);
+            pareja.set(elegida.fila, m.fila);
+            return;
+        }
+        avisos.push(`Fila ${m.fila}: traspaso de salida de ${m.producto} (${m.fecha}) sin entrada en los ${DIAS_TRASPASO} días siguientes.`);
+    });
+    for (const m of movs) {
+        if (m.tipo === "Traspaso entrada" && !pareja.has(m.fila)) {
+            avisos.push(`Fila ${m.fila}: traspaso de entrada en ${m.producto} sin salida de origen; se trata como una compra sin movimiento de efectivo.`);
+        }
+    }
+    return { pareja, avisos };
+}
+function ordenarLotes(l) {
+    l.sort((a, b) => (a.fechaCompra < b.fechaCompra ? -1 : a.fechaCompra > b.fechaCompra ? 1 : a.filaOrigen - b.filaOrigen));
+}
+function consumir(lotes, q) {
+    const consumos = [];
+    let resto = q;
+    while (resto > EPS && lotes.length) {
+        const l = lotes[0];
+        const toma = Math.min(l.participaciones, resto);
+        const coste = l.participaciones - toma <= EPS ? l.coste : (l.coste * toma) / l.participaciones;
+        consumos.push({ fechaCompra: l.fechaCompra, participaciones: toma, coste, filaOrigen: l.filaOrigen });
+        l.participaciones -= toma;
+        l.coste -= coste;
+        resto -= toma;
+        if (l.participaciones <= EPS)
+            lotes.shift();
+    }
+    return { consumos, falta: resto > EPS ? resto : 0 };
+}
+const suma = (xs) => xs.reduce((a, b) => a + b, 0);
+/** Regla de la columna «Movimiento efectivo» de la hoja. */
+export function efectoEnEfectivo(m) {
+    switch (m.tipo) {
+        case "Ingreso":
+            return m.importe;
+        case "Retirada":
+            return -m.importe;
+        case "Compra":
+            return -(m.importe + m.comision);
+        case "Venta":
+            return m.importe - m.comision - m.retencion;
+        default:
+            return 0;
+    }
+}
+/**
+ * Reproduce los movimientos en orden hasta la fecha `hasta` (incluida).
+ * Los movimientos deben venir ordenados por (fecha, fila), como los devuelve leerMovimientos.
+ */
+export function repasar(movsTodos, hasta = null) {
+    const avisos = [];
+    const otrasDivisas = movsTodos.filter((m) => m.divisa !== "EUR");
+    if (otrasDivisas.length) {
+        avisos.push(`Hay ${otrasDivisas.length} movimientos en otra divisa (filas ${otrasDivisas.map((m) => m.fila).join(", ")}); se excluyen de todos los cálculos porque no se convierten divisas.`);
+    }
+    const movs = movsTodos.filter((m) => m.divisa === "EUR");
+    const { pareja, avisos: avisosPareja } = emparejarTraspasos(movs);
+    avisos.push(...avisosPareja);
+    const e = {
+        hasta,
+        lotes: new Map(),
+        efectivo: 0,
+        aportaciones: 0,
+        retiradas: 0,
+        comisiones: 0,
+        retenciones: 0,
+        ventas: [],
+        traspasos: [],
+        enTransito: [],
+        precios: new Map(),
+        productos: new Map(),
+        filasAplicadas: 0,
+    };
+    const pendientes = new Map(); // fila salida → traspaso en curso
+    const lotesDe = (isin) => {
+        let l = e.lotes.get(isin);
+        if (!l)
+            e.lotes.set(isin, (l = []));
+        return l;
+    };
+    const ordenHoja = movs.every((m, i) => i === 0 || m.fila > movs[i - 1].fila);
+    // Si la primera fila trae saldo y no cuadra con su movimiento, la hoja es un extracto con saldo inicial.
+    if (ordenHoja && movs[0] && movs[0].saldoHoja !== null) {
+        const inicial = movs[0].saldoHoja - efectoEnEfectivo(movs[0]);
+        if (Math.abs(inicial) > 0.01) {
+            e.efectivo = inicial;
+            avisos.push(`La hoja empieza con un saldo de efectivo previo de ${inicial.toFixed(2)} €; se toma como saldo inicial (cuenta como patrimonio al empezar, no como aportación ni como ganancia).`);
+        }
+    }
+    for (const m of movs) {
+        if (hasta && m.fecha > hasta)
+            break;
+        e.filasAplicadas++;
+        if (m.isin) {
+            if (m.producto)
+                e.productos.set(m.isin, m.producto);
+            if (m.precio !== null && m.precio > 0)
+                e.precios.set(m.isin, { precio: m.precio, fecha: m.fecha, fila: m.fila });
+        }
+        switch (m.tipo) {
+            case "Ingreso":
+                e.efectivo += m.importe;
+                e.aportaciones += m.importe;
+                break;
+            case "Retirada":
+                e.efectivo -= m.importe;
+                e.retiradas += m.importe;
+                break;
+            case "Compra":
+                e.efectivo -= m.importe + m.comision;
+                e.comisiones += m.comision;
+                lotesDe(m.isin).push({
+                    isin: m.isin,
+                    fechaCompra: m.fecha,
+                    participaciones: m.participaciones,
+                    coste: m.importe + m.comision,
+                    filaOrigen: m.fila,
+                });
+                ordenarLotes(lotesDe(m.isin));
+                break;
+            case "Venta": {
+                e.efectivo += m.importe - m.comision - m.retencion;
+                e.comisiones += m.comision;
+                e.retenciones += m.retencion;
+                const { consumos, falta } = consumir(lotesDe(m.isin), m.participaciones);
+                if (falta) {
+                    avisos.push(`Fila ${m.fila}: se venden ${m.participaciones} participaciones de ${m.producto} pero solo había ${m.participaciones - falta}; la ganancia se calcula sobre las que había.`);
+                }
+                const coste = suma(consumos.map((c) => c.coste));
+                e.ventas.push({
+                    fila: m.fila,
+                    fecha: m.fecha,
+                    isin: m.isin,
+                    producto: m.producto,
+                    participaciones: m.participaciones,
+                    importe: m.importe,
+                    comision: m.comision,
+                    retencion: m.retencion,
+                    coste,
+                    // si se vende más de lo que había, solo cuenta la parte del importe que corresponde a lo que había
+                    ganancia: (m.importe - m.comision) * ((m.participaciones - falta) / m.participaciones) - coste,
+                    lotes: consumos,
+                });
+                break;
+            }
+            case "Traspaso salida": {
+                const { consumos, falta } = consumir(lotesDe(m.isin), m.participaciones);
+                if (falta) {
+                    avisos.push(`Fila ${m.fila}: el traspaso saca ${m.participaciones} participaciones de ${m.producto} pero solo había ${m.participaciones - falta}.`);
+                }
+                const coste = suma(consumos.map((c) => c.coste));
+                const t = {
+                    filaSalida: m.fila,
+                    filaEntrada: null,
+                    fechaSalida: m.fecha,
+                    fechaEntrada: null,
+                    isinOrigen: m.isin,
+                    productoOrigen: m.producto,
+                    isinDestino: null,
+                    productoDestino: null,
+                    participacionesSalida: m.participaciones,
+                    participacionesEntrada: null,
+                    valorSalida: m.importe,
+                    coste,
+                    plusvaliaDiferida: m.importe - coste,
+                    lotes: consumos,
+                };
+                e.traspasos.push(t);
+                // Sin entrada emparejada se queda «en curso»: su valor no desaparece del patrimonio.
+                pendientes.set(m.fila, t);
+                break;
+            }
+            case "Traspaso entrada": {
+                const filaSalida = pareja.get(m.fila);
+                const t = filaSalida !== undefined ? pendientes.get(filaSalida) : undefined;
+                const destino = lotesDe(m.isin);
+                if (!t) {
+                    destino.push({ isin: m.isin, fechaCompra: m.fecha, participaciones: m.participaciones, coste: m.importe, filaOrigen: m.fila });
+                }
+                else {
+                    pendientes.delete(filaSalida);
+                    t.filaEntrada = m.fila;
+                    t.fechaEntrada = m.fecha;
+                    t.isinDestino = m.isin;
+                    t.productoDestino = m.producto;
+                    t.participacionesEntrada = m.participaciones;
+                    const qSalida = suma(t.lotes.map((c) => c.participaciones));
+                    for (const c of t.lotes) {
+                        destino.push({
+                            isin: m.isin,
+                            fechaCompra: c.fechaCompra,
+                            participaciones: qSalida > 0 ? (m.participaciones * c.participaciones) / qSalida : 0,
+                            coste: c.coste,
+                            filaOrigen: c.filaOrigen,
+                            filaTraspaso: m.fila,
+                        });
+                    }
+                }
+                ordenarLotes(destino);
+                break;
+            }
+        }
+        if (ordenHoja && m.saldoHoja !== null && Math.abs(m.saldoHoja - e.efectivo) > 0.01) {
+            avisos.push(`Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`);
+        }
+    }
+    if (!ordenHoja && !hasta) {
+        const ultima = [...movs].sort((a, b) => b.fila - a.fila)[0];
+        if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja - e.efectivo) > 0.01) {
+            avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`);
+        }
+    }
+    e.enTransito = [...pendientes.values()];
+    for (const [isin, l] of e.lotes) {
+        if (suma(l.map((x) => x.participaciones)) <= EPS)
+            e.lotes.delete(isin);
+    }
+    return { estado: e, avisos };
+}
+export function posiciones(e) {
+    const out = [];
+    for (const [isin, l] of e.lotes) {
+        const q = suma(l.map((x) => x.participaciones));
+        const coste = suma(l.map((x) => x.coste));
+        const p = e.precios.get(isin) ?? null;
+        const valor = p ? q * p.precio : null;
+        out.push({
+            isin,
+            producto: e.productos.get(isin) ?? isin,
+            participaciones: q,
+            coste,
+            precio: p?.precio ?? null,
+            fechaPrecio: p?.fecha ?? null,
+            valor,
+            plusvalia: valor === null ? null : valor - coste,
+            lotes: l.map((x) => ({ ...x })),
+        });
+    }
+    return out.sort((a, b) => (b.valor ?? 0) - (a.valor ?? 0));
+}
+/** Patrimonio = posiciones valoradas + efectivo + traspasos en curso (a su valor de salida). */
+export function patrimonio(e) {
+    const ps = posiciones(e);
+    const invertido = suma(ps.map((p) => p.valor ?? 0));
+    const enTransito = suma(e.enTransito.map((t) => t.valorSalida));
+    return {
+        invertido,
+        efectivo: e.efectivo,
+        enTransito,
+        total: invertido + e.efectivo + enTransito,
+        sinPrecio: ps.filter((p) => p.valor === null).map((p) => p.producto),
+    };
+}
+export { diasEntre };

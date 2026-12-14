@@ -1,0 +1,172 @@
+import MiniSearch from "minisearch";
+import type { Datos, DocumentoPdf } from "./types.js";
+
+export type ClaseDocumento = "informe_cartera" | "estrategia";
+
+export interface InfoDocumento {
+  id: string; // nombre de fichero sin extensión
+  fichero: string;
+  clase: ClaseDocumento;
+  titulo: string;
+  fecha: string | null; // aaaa-mm-dd, si se lee de la portada
+  paginas: number;
+}
+
+export interface Pasaje {
+  id: string;
+  documento: string;
+  pagina: number;
+  texto: string;
+}
+
+/** Une palabras partidas al final de línea y limpia espacios. Es el texto que se devuelve. */
+export function limpiar(t: string): string {
+  return t
+    .replace(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])[‐­-]\s*\n\s*([a-záéíóúüñ])/g, "$1$2")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .trim();
+}
+
+/** Forma de búsqueda: sin tildes, minúsculas, «EE. UU.» → eeuu, raíz ligera. */
+export function normalizarBusqueda(t: string): string {
+  return limpiar(t)
+    .replace(/EE\.?\s?UU\.?/g, "eeuu")
+    .replace(/Estados Unidos/gi, "eeuu")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
+/** Formas de una palabra para el índice: ella misma y su singular aproximado (sin «-s» y sin «-es»). */
+export function formas(palabra: string): string[] {
+  const out = new Set([palabra]);
+  if (palabra.length > 4 && palabra.endsWith("s")) out.add(palabra.slice(0, -1));
+  if (palabra.length > 5 && palabra.endsWith("es")) out.add(palabra.slice(0, -2));
+  return [...out];
+}
+
+const VACIAS = new Set(
+  "de la el en y a los las del que por con un una para se al lo su sus es mas o no como pero sobre entre este esta ha han muy ya".split(" "),
+);
+
+export function tokens(t: string): string[] {
+  return normalizarBusqueda(t)
+    .split(/[^a-z0-9ñ%]+/)
+    .filter((w) => w && !VACIAS.has(w));
+}
+
+const MESES: Record<string, string> = {
+  enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06",
+  julio: "07", agosto: "08", septiembre: "09", setiembre: "09", octubre: "10", noviembre: "11", diciembre: "12",
+};
+
+export function fechaPortada(texto: string): string | null {
+  const t = texto.slice(0, 3000);
+  const m1 = t.match(/(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre) de (\d{4})/i);
+  if (m1) return `${m1[3]}-${MESES[m1[2].toLowerCase()]}-${m1[1].padStart(2, "0")}`;
+  const m2 = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m2) return `${m2[3]}-${m2[2]}-${m2[1]}`;
+  return null;
+}
+
+const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
+
+export function clasificar(doc: DocumentoPdf, manifiesto?: Datos["manifiesto"]): ClaseDocumento {
+  if (manifiesto?.informeCartera?.includes(doc.fichero)) return "informe_cartera";
+  if (manifiesto?.estrategia?.includes(doc.fichero)) return "estrategia";
+  const inicio = normalizarBusqueda(doc.paginas.slice(0, 3).join("\n"));
+  return SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2 ? "informe_cartera" : "estrategia";
+}
+
+function titulo(doc: DocumentoPdf): string {
+  const base = doc.fichero.split("/").pop()!.replace(/\.pdf$/i, "");
+  return base.replace(/^\d+_/, "").replace(/_/g, " ");
+}
+
+/** Trocea una página en pasajes de ~tam caracteres que se solapan, cortando por líneas. */
+export function trocear(texto: string, tam = 700, solape = 100): string[] {
+  const lineas = limpiar(texto).split("\n");
+  const out: string[] = [];
+  let actual = "";
+  for (const l of lineas) {
+    if (actual.length + l.length + 1 > tam && actual.length > 0) {
+      out.push(actual);
+      actual = actual.slice(Math.max(0, actual.length - solape));
+      const corte = actual.indexOf("\n");
+      if (corte >= 0) actual = actual.slice(corte + 1);
+    }
+    actual += (actual ? "\n" : "") + l;
+  }
+  if (actual.trim()) out.push(actual);
+  return out;
+}
+
+export class Biblioteca {
+  info: InfoDocumento[];
+  private pasajes: Map<string, Pasaje>;
+  private indice: MiniSearch<Pasaje>;
+  private textos: Map<string, string[]>;
+
+  constructor(docs: DocumentoPdf[], manifiesto?: Datos["manifiesto"]) {
+    this.info = docs.map((d) => ({
+      id: d.fichero.split("/").pop()!.replace(/\.pdf$/i, ""),
+      fichero: d.fichero,
+      clase: clasificar(d, manifiesto),
+      titulo: titulo(d),
+      fecha: fechaPortada(d.paginas[0] ?? ""),
+      paginas: d.paginas.length,
+    }));
+    this.textos = new Map(docs.map((d, i) => [this.info[i].id, d.paginas]));
+    this.pasajes = new Map();
+    this.indice = new MiniSearch<Pasaje>({
+      fields: ["texto"],
+      storeFields: [],
+      tokenize: (t) => tokens(t),
+      processTerm: (t) => formas(t),
+      searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
+    });
+    const todos: Pasaje[] = [];
+    docs.forEach((d, i) => {
+      const id = this.info[i].id;
+      d.paginas.forEach((p, k) => {
+        trocear(p).forEach((texto, j) => {
+          const pasaje = { id: `${id}#${k + 1}.${j}`, documento: id, pagina: k + 1, texto };
+          this.pasajes.set(pasaje.id, pasaje);
+          todos.push(pasaje);
+        });
+      });
+    });
+    this.indice.addAll(todos);
+  }
+
+  doc(id: string): InfoDocumento | undefined {
+    const n = id.toLowerCase().replace(/\.pdf$/, "");
+    return this.info.find((d) => d.id.toLowerCase() === n || d.fichero.toLowerCase() === id.toLowerCase());
+  }
+
+  textoDe(id: string): string[] {
+    return this.textos.get(id) ?? [];
+  }
+
+  /** Busca pasajes. Sin `documentos`, solo en los informes de estrategia. */
+  buscar(consulta: string, opciones: { documentos?: string[]; max?: number } = {}): (Pasaje & { puntuacion: number })[] {
+    const permitidos = new Set(
+      opciones.documentos?.length ? opciones.documentos : this.info.filter((d) => d.clase === "estrategia").map((d) => d.id),
+    );
+    const max = opciones.max ?? 5;
+    const res = this.indice.search(consulta, { filter: (r) => permitidos.has(this.pasajes.get(r.id)!.documento) });
+    const out: (Pasaje & { puntuacion: number })[] = [];
+    const vistos = new Set<string>();
+    for (const r of res) {
+      const p = this.pasajes.get(r.id)!;
+      // evita devolver dos trozos solapados de la misma página
+      const clave = `${p.documento}#${p.pagina}`;
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      out.push({ ...p, puntuacion: Math.round(r.score * 100) / 100 });
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+}

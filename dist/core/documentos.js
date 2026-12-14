@@ -1,0 +1,143 @@
+import MiniSearch from "minisearch";
+/** Une palabras partidas al final de línea y limpia espacios. Es el texto que se devuelve. */
+export function limpiar(t) {
+    return t
+        .replace(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])[‐­-]\s*\n\s*([a-záéíóúüñ])/g, "$1$2")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\s*\n\s*/g, "\n")
+        .trim();
+}
+/** Forma de búsqueda: sin tildes, minúsculas, «EE. UU.» → eeuu, raíz ligera. */
+export function normalizarBusqueda(t) {
+    return limpiar(t)
+        .replace(/EE\.?\s?UU\.?/g, "eeuu")
+        .replace(/Estados Unidos/gi, "eeuu")
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase();
+}
+/** Formas de una palabra para el índice: ella misma y su singular aproximado (sin «-s» y sin «-es»). */
+export function formas(palabra) {
+    const out = new Set([palabra]);
+    if (palabra.length > 4 && palabra.endsWith("s"))
+        out.add(palabra.slice(0, -1));
+    if (palabra.length > 5 && palabra.endsWith("es"))
+        out.add(palabra.slice(0, -2));
+    return [...out];
+}
+const VACIAS = new Set("de la el en y a los las del que por con un una para se al lo su sus es mas o no como pero sobre entre este esta ha han muy ya".split(" "));
+export function tokens(t) {
+    return normalizarBusqueda(t)
+        .split(/[^a-z0-9ñ%]+/)
+        .filter((w) => w && !VACIAS.has(w));
+}
+const MESES = {
+    enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06",
+    julio: "07", agosto: "08", septiembre: "09", setiembre: "09", octubre: "10", noviembre: "11", diciembre: "12",
+};
+export function fechaPortada(texto) {
+    const t = texto.slice(0, 3000);
+    const m1 = t.match(/(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre) de (\d{4})/i);
+    if (m1)
+        return `${m1[3]}-${MESES[m1[2].toLowerCase()]}-${m1[1].padStart(2, "0")}`;
+    const m2 = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (m2)
+        return `${m2[3]}-${m2[2]}-${m2[1]}`;
+    return null;
+}
+const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
+export function clasificar(doc, manifiesto) {
+    if (manifiesto?.informeCartera?.includes(doc.fichero))
+        return "informe_cartera";
+    if (manifiesto?.estrategia?.includes(doc.fichero))
+        return "estrategia";
+    const inicio = normalizarBusqueda(doc.paginas.slice(0, 3).join("\n"));
+    return SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2 ? "informe_cartera" : "estrategia";
+}
+function titulo(doc) {
+    const base = doc.fichero.split("/").pop().replace(/\.pdf$/i, "");
+    return base.replace(/^\d+_/, "").replace(/_/g, " ");
+}
+/** Trocea una página en pasajes de ~tam caracteres que se solapan, cortando por líneas. */
+export function trocear(texto, tam = 700, solape = 100) {
+    const lineas = limpiar(texto).split("\n");
+    const out = [];
+    let actual = "";
+    for (const l of lineas) {
+        if (actual.length + l.length + 1 > tam && actual.length > 0) {
+            out.push(actual);
+            actual = actual.slice(Math.max(0, actual.length - solape));
+            const corte = actual.indexOf("\n");
+            if (corte >= 0)
+                actual = actual.slice(corte + 1);
+        }
+        actual += (actual ? "\n" : "") + l;
+    }
+    if (actual.trim())
+        out.push(actual);
+    return out;
+}
+export class Biblioteca {
+    info;
+    pasajes;
+    indice;
+    textos;
+    constructor(docs, manifiesto) {
+        this.info = docs.map((d) => ({
+            id: d.fichero.split("/").pop().replace(/\.pdf$/i, ""),
+            fichero: d.fichero,
+            clase: clasificar(d, manifiesto),
+            titulo: titulo(d),
+            fecha: fechaPortada(d.paginas[0] ?? ""),
+            paginas: d.paginas.length,
+        }));
+        this.textos = new Map(docs.map((d, i) => [this.info[i].id, d.paginas]));
+        this.pasajes = new Map();
+        this.indice = new MiniSearch({
+            fields: ["texto"],
+            storeFields: [],
+            tokenize: (t) => tokens(t),
+            processTerm: (t) => formas(t),
+            searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
+        });
+        const todos = [];
+        docs.forEach((d, i) => {
+            const id = this.info[i].id;
+            d.paginas.forEach((p, k) => {
+                trocear(p).forEach((texto, j) => {
+                    const pasaje = { id: `${id}#${k + 1}.${j}`, documento: id, pagina: k + 1, texto };
+                    this.pasajes.set(pasaje.id, pasaje);
+                    todos.push(pasaje);
+                });
+            });
+        });
+        this.indice.addAll(todos);
+    }
+    doc(id) {
+        const n = id.toLowerCase().replace(/\.pdf$/, "");
+        return this.info.find((d) => d.id.toLowerCase() === n || d.fichero.toLowerCase() === id.toLowerCase());
+    }
+    textoDe(id) {
+        return this.textos.get(id) ?? [];
+    }
+    /** Busca pasajes. Sin `documentos`, solo en los informes de estrategia. */
+    buscar(consulta, opciones = {}) {
+        const permitidos = new Set(opciones.documentos?.length ? opciones.documentos : this.info.filter((d) => d.clase === "estrategia").map((d) => d.id));
+        const max = opciones.max ?? 5;
+        const res = this.indice.search(consulta, { filter: (r) => permitidos.has(this.pasajes.get(r.id).documento) });
+        const out = [];
+        const vistos = new Set();
+        for (const r of res) {
+            const p = this.pasajes.get(r.id);
+            // evita devolver dos trozos solapados de la misma página
+            const clave = `${p.documento}#${p.pagina}`;
+            if (vistos.has(clave))
+                continue;
+            vistos.add(clave);
+            out.push({ ...p, puntuacion: Math.round(r.score * 100) / 100 });
+            if (out.length >= max)
+                break;
+        }
+        return out;
+    }
+}

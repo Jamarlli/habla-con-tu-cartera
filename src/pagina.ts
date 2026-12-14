@@ -1,0 +1,56 @@
+import type { Cartera, Herramienta } from "./tools.js";
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export const REPO = "https://github.com/Jamarlli/habla-con-tu-cartera";
+
+const PREGUNTAS = [
+  "¿Cuánto llevo ganado desde que empecé?",
+  "¿Qué tengo ahora y cuánto pesa cada cosa?",
+  "¿Cuánto gané o perdí con el oro?",
+  "¿Qué opina el banco del fondo de semiconductores que tengo?",
+  "¿Cuánto he pagado en comisiones?",
+  "¿Cuánto vale hoy mi cartera?",
+];
+
+export function pagina(origen: string, herramientas: Herramienta[], c: Cartera): string {
+  const mcp = `${origen}/mcp`;
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habla con tu cartera · servidor MCP</title>
+<style>
+  body{font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1d1d1f}
+  h1{font-size:28px;margin-bottom:4px} h2{font-size:19px;margin-top:32px}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;background:#f4f4f6;border-radius:6px}
+  code{padding:2px 5px} pre{padding:12px 14px;overflow-x:auto}
+  .url{font-size:18px;padding:10px 14px;display:block;border:1px solid #ddd}
+  li{margin:4px 0} .gris{color:#666}
+</style>
+</head>
+<body>
+<h1>Habla con tu cartera</h1>
+<p class="gris">Servidor MCP para que un cliente pregunte por su cartera de inversión a su propio asistente (Claude, ChatGPT…) y reciba cifras exactas y citas de los informes del banco.</p>
+
+<h2>Conectarlo</h2>
+<code class="url">${esc(mcp)}</code>
+<ul>
+  <li><b>Claude</b> (web o escritorio): Ajustes → Conectores → Añadir conector personalizado → pega la URL.</li>
+  <li><b>Claude Code</b>: <code>claude mcp add --transport http cartera ${esc(mcp)}</code></li>
+  <li><b>Con tus propios datos, en local</b>: <code>npx -y github:Jamarlli/habla-con-tu-cartera --datos &lt;carpeta&gt;</code> (una carpeta con el Excel de movimientos y los PDF).</li>
+</ul>
+<p>Este servidor público usa el material del reto: ${c.movs.length} movimientos de ${esc(c.cuenta?.["Titular"] ?? "la cartera")} entre el ${c.primera} y el ${c.corte}, y ${c.bib.info.length} informes PDF. Es de solo lectura.</p>
+
+<h2>Preguntas para probar</h2>
+<ul>${PREGUNTAS.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+
+<h2>Herramientas</h2>
+<ul>${herramientas.map((h) => `<li><code>${h.nombre}</code>: ${esc(h.titulo)}</li>`).join("")}</ul>
+<p>El modelo no calcula nada: cada cifra sale de una herramienta determinista, con su fuente y su fecha. Si un dato no está (por ejemplo, el precio de hoy), lo dice.</p>
+
+<p class="gris">Código y explicación: <a href="${REPO}">${REPO}</a></p>
+</body>
+</html>`;
+}

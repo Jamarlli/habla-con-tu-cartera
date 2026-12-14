@@ -1,0 +1,42 @@
+{
+  "name": "habla-con-tu-cartera",
+  "version": "0.1.0",
+  "description": "Servidor MCP para hablar con una cartera de inversión: cifras deterministas y citas de los informes del banco.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "habla-con-tu-cartera": "dist/mcp-stdio.js"
+  },
+  "files": [
+    "dist",
+    "data"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "mcp": "tsx src/mcp-stdio.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "empaquetar": "tsx scripts/empaquetar.ts data/reto"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "minisearch": "^7.2.0",
+    "unpdf": "^3.1.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1",
+    "yaml": "^2.9.1"
+  }
+}

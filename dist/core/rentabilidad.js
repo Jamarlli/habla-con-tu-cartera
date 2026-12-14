@@ -1,0 +1,112 @@
+import { diasEntre, patrimonio, repasar } from "./ledger.js";
+/** Valor actual neto de flujos (importe, fecha) a la tasa r por cada `base` días. */
+function van(flujos, r, base) {
+    const t0 = flujos[0][1];
+    return flujos.reduce((acc, [x, f]) => acc + x / Math.pow(1 + r, diasEntre(t0, f) / base), 0);
+}
+/**
+ * TIR por bisección: tasa por cada `base` días (365 = anual; los días del periodo = tasa del periodo).
+ * Devuelve null si no hay cambio de signo en [-0.99, 100].
+ */
+export function xirr(flujos, base = 365) {
+    let lo = -0.99;
+    let hi = 100;
+    let flo = van(flujos, lo, base);
+    const fhi = van(flujos, hi, base);
+    if (!Number.isFinite(flo) || !Number.isFinite(fhi) || flo * fhi > 0)
+        return null;
+    for (let i = 0; i < 200; i++) {
+        const mid = (lo + hi) / 2;
+        const fm = van(flujos, mid, base);
+        if (Math.abs(fm) < 1e-9)
+            return mid;
+        if (flo * fm < 0)
+            hi = mid;
+        else {
+            lo = mid;
+            flo = fm;
+        }
+    }
+    return (lo + hi) / 2;
+}
+function diaAnterior(f) {
+    const d = new Date(Date.parse(f + "T00:00:00Z") - 86400000);
+    return d.toISOString().slice(0, 10);
+}
+/**
+ * Rentabilidad entre `desde` (exclusive: se toma el patrimonio al cierre del día anterior) y `hasta` (inclusive).
+ * Sin `desde`, empieza antes del primer movimiento (patrimonio inicial 0).
+ */
+export function rentabilidad(movs, desde, hasta) {
+    const avisos = [];
+    const primera = movs[0]?.fecha;
+    if (!primera)
+        throw new Error("No hay movimientos.");
+    const inicio = desde && desde > primera ? desde : primera;
+    if (desde && desde < primera)
+        avisos.push(`La cartera empieza el ${primera}; se calcula desde esa fecha.`);
+    if (inicio >= hasta && !(inicio === hasta && !desde)) {
+        throw new Error(`La fecha inicial (${inicio}) debe ser anterior a la final (${hasta}).`);
+    }
+    const corteInicial = diaAnterior(inicio);
+    // Antes del primer movimiento el patrimonio es 0, salvo que la hoja traiga un saldo inicial de efectivo.
+    const pIni = patrimonio(repasar(movs, corteInicial).estado).total;
+    const fin = repasar(movs, hasta).estado;
+    const pFin = patrimonio(fin).total;
+    const enPeriodo = movs.filter((m) => m.divisa === "EUR" && m.fecha >= inicio && m.fecha <= hasta);
+    const aportaciones = enPeriodo.filter((m) => m.tipo === "Ingreso").reduce((a, m) => a + m.importe, 0);
+    const retiradas = enPeriodo.filter((m) => m.tipo === "Retirada").reduce((a, m) => a + m.importe, 0);
+    const retenciones = enPeriodo.filter((m) => m.tipo === "Venta").reduce((a, m) => a + m.retencion, 0);
+    const ganancia = pFin - pIni - (aportaciones - retiradas) + retenciones;
+    const base = pIni + aportaciones;
+    const rentabilidadSimple = base > 0 ? ganancia / base : null;
+    const neto = pIni + aportaciones - retiradas;
+    const rentabilidadSobreNeto = neto > 0 ? ganancia / neto : null;
+    if (rentabilidadSimple === null)
+        avisos.push("No se puede calcular la rentabilidad simple: no hay capital inicial ni aportaciones en el periodo.");
+    // Flujos desde el punto de vista del inversor
+    const flujos = [];
+    if (pIni > 0)
+        flujos.push([-pIni, inicio]);
+    for (const m of enPeriodo) {
+        if (m.tipo === "Ingreso")
+            flujos.push([-m.importe, m.fecha]);
+        if (m.tipo === "Retirada")
+            flujos.push([m.importe, m.fecha]);
+        if (m.tipo === "Venta" && m.retencion > 0)
+            flujos.push([m.retencion, m.fecha]); // la retención es del inversor
+    }
+    flujos.push([pFin, hasta]);
+    flujos.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+    const dias = diasEntre(inicio, hasta);
+    // Se resuelve directamente la tasa del periodo (estable aunque el periodo sea corto) y de ahí la anual.
+    const rentabilidadPeriodo = flujos.length >= 2 && dias > 0 ? xirr(flujos, dias) : null;
+    if (rentabilidadPeriodo === null)
+        avisos.push("La TIR no se puede calcular con estos flujos.");
+    const anual = dias >= 365;
+    const r = rentabilidadPeriodo === null ? null : Math.pow(1 + rentabilidadPeriodo, 365 / dias) - 1;
+    if (!anual && r !== null) {
+        avisos.push(`El periodo es de ${dias} días (menos de un año): se da la rentabilidad del periodo, no la anualizada, para no exagerarla.`);
+    }
+    const metodo = "Ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas) + retenciones (son impuesto adelantado, no pérdida). " +
+        "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. " +
+        "Rentabilidad simple = ganancia / (patrimonio inicial + aportaciones); también sobre lo aportado neto de retiradas. " +
+        "TIR = tasa interna de rentabilidad de los flujos del inversor (aportaciones, retiradas y valor final), base 365 días; pondera por el dinero y el tiempo que estuvo invertido.";
+    return {
+        desde: inicio,
+        hasta,
+        dias,
+        patrimonioInicial: pIni,
+        patrimonioFinal: pFin,
+        aportaciones,
+        retiradas,
+        retenciones,
+        ganancia,
+        rentabilidadSimple,
+        rentabilidadSobreNeto,
+        tir: anual ? r : null,
+        rentabilidadPeriodo,
+        metodo,
+        avisos,
+    };
+}

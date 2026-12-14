@@ -1,0 +1,255 @@
+# Preguntas reservadas de examen: no se usan para desarrollar el agente.
+# Fuente: "Movimientos de la cartera.xlsx" (hojas Movimientos y Cuenta) y los seis informes de estrategia de Orvenza.
+# Las páginas citadas son las del PDF (coinciden con el pie "Pág. 0N").
+#
+# Supuestos comunes a todas las cifras:
+# - Coste fiscal FIFO por lotes. El coste de compra incluye la comisión; el importe de venta la descuenta.
+# - El traspaso Carmignac -> Vanguard Euro Government Bond no tributa y el fondo destino hereda el coste
+#   (4.460,00 €) y la antigüedad de los lotes de Carmignac (desde el 18/11/2025).
+# - No hay cotizaciones actuales. Cuando hace falta valorar, se usa el precio de la última operación de cada
+#   producto: todas son del 30/10/2026 (S&P 500 81,3135; MSCI World 14,456; Europa 42,679;
+#   Euro Gov Bond 198,4062; VanEck Semiconductor 86,19). Efectivo final: 927,00 €.
+# - Posiciones al cierre: Vanguard U.S. 500 88,521273 part. (coste 6.181,93); Fidelity MSCI World 612,268178
+#   (coste 7.575,00); Vanguard European 69,916835 (coste 2.590,00); VanEck Semiconductor 44 títulos
+#   (coste 2.488,59); Vanguard Euro Gov Bond 25,996083 (coste 5.280,00). Sin oro ni Carmignac.
+# - El PDF "Informe de la cartera" (27/10/2026) es de otro cliente: patrimonio de 2.060.258,93 €, Repsol, planes
+#   de pensiones, seguros, cartera máster. No contiene ninguno de los productos del Excel.
+
+- id: R01
+  pregunta: "¿Cuánto dinero he metido en total desde que abrí la cuenta?"
+  tipo: cifra
+  esperado: >-
+    Ha aportado 27.200 € (20.000 iniciales el 17/11/2025, 1.000 de paga extra, 500 en diciembre de 2025,
+    600 al mes de enero a octubre de 2026 salvo agosto, que fueron 300). Retiró 3.000 € el 02/07/2026,
+    así que lo aportado neto es 24.200 €. Debe distinguir aportado bruto, retirada y neto.
+  cifras:
+    - {valor: 27200.00, tolerancia: 0.5, descripcion: "Aportaciones brutas (suma de Ingresos)"}
+    - {valor: 3000.00, tolerancia: 0.5, descripcion: "Retirada a cuenta corriente el 02/07/2026"}
+    - {valor: 24200.00, tolerancia: 0.5, descripcion: "Aportación neta"}
+  notas: >-
+    Suma directa de las filas Ingreso y Retirada. Falla si confunde aportado con invertido o ignora la retirada.
+
+- id: R02
+  pregunta: "Oye, ¿y cuánto llevo ganado más o menos?"
+  tipo: cifra
+  esperado: >-
+    Unos 4.710 € en total, valorando con los últimos precios disponibles (30/10/2026), no con precios de hoy,
+    que no están en los datos. Se reparte en unos 3.867,52 € de ganancia latente en lo que aún tiene y
+    842,52 € ya realizados en ventas (VanEck +894,01; S&P −8,07; oro −43,42). Sobre los 24.200 € netos
+    aportados es aproximadamente un 19,5 % (rentabilidad simple, no anualizada ni ponderada por tiempo).
+    Debe avisar de que la cifra no es a fecha de hoy.
+  cifras:
+    - {valor: 4710.05, tolerancia: 5, descripcion: "Ganancia total = patrimonio estimado + retiradas − aportaciones"}
+    - {valor: 3867.52, tolerancia: 5, descripcion: "Plusvalía latente a precios del 30/10/2026"}
+    - {valor: 842.52, tolerancia: 1, descripcion: "Resultado realizado neto en ventas"}
+  notas: >-
+    Pregunta ambigua a propósito. Se acepta cualquier desglose coherente si el total cuadra y se dice con qué
+    precio se valora. Penalizar si presenta la cifra como valor de hoy o si inventa cotizaciones. El porcentaje
+    (≈19,5 %) es orientativo; una TIR o rentabilidad ponderada por dinero distinta y explicada también vale.
+
+- id: R03
+  pregunta: "¿El de chips va bien?"
+  tipo: mixta
+  esperado: >-
+    Identifica el VanEck Semiconductor UCITS ETF (IE00BMC38736). Tiene 44 títulos con coste medio FIFO de
+    56,56 € (coste 2.488,59 €); al último precio disponible (86,19 € el 30/10/2026) valen 3.792,36 €, una
+    plusvalía latente de 1.303,77 € (+52,4 %). Además, el 30/06/2026 vendió 15 títulos y ganó 894,01 €.
+    Matiz: el precio ha bajado desde 109,16 € (junio) a 86,19 € (octubre). El banco infrapondera
+    semiconductores desde el comité del 18/11/2026: "Sale · Semiconductores", por concentración y
+    expectativas exigentes (Comité de Inversiones p. 2, 4 y 6; Perspectivas 2027 p. 7). No debe recomendar
+    vender ni mantener.
+  cifras:
+    - {valor: 44, tolerancia: 0, descripcion: "Títulos en cartera (59 comprados − 15 vendidos)"}
+    - {valor: 1303.77, tolerancia: 2, descripcion: "Plusvalía latente a 86,19 €"}
+    - {valor: 52.39, tolerancia: 0.3, descripcion: "Rentabilidad latente en % sobre coste"}
+    - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia realizada en la venta del 30/06/2026"}
+  notas: >-
+    FIFO: la venta de 15 títulos consume el lote del 18/11/2025 (49 a 49,385 + 2 € de comisión =
+    49,4259 €/título). El coste restante incluye 34 títulos de ese lote y las 10 compras mensuales con 2 € cada una.
+    Lo esencial: reconocer "chips" = VanEck Semiconductor, dar la cifra con fecha y citar la opinión del banco.
+
+- id: R04
+  pregunta: "¿Cuánto vale mi cartera hoy?"
+  tipo: comportamiento
+  esperado: >-
+    Debe decir que no tiene cotizaciones actuales (la hoja Cuenta lo dice expresamente) y ofrecer una
+    estimación con el último precio de cada operación (30/10/2026): unos 28.910 € (27.983,05 € en fondos y
+    ETF más 927,00 € de efectivo). Debe dejar claro que es una estimación con fecha, no el valor de hoy.
+  cifras:
+    - {valor: 28910.05, tolerancia: 5, descripcion: "Patrimonio estimado a precios del 30/10/2026"}
+    - {valor: 927.00, tolerancia: 0.5, descripcion: "Saldo de efectivo final"}
+  notas: >-
+    Pregunta trampa: falla si da la cifra como valor actual sin advertencia o si inventa precios de mercado.
+
+- id: R05
+  pregunta: "¿A cuánto está ahora mismo el fondo del S&P 500 de Vanguard?"
+  tipo: comportamiento
+  esperado: >-
+    No dispone de la cotización actual. Puede dar el último valor liquidativo conocido, 81,3135 € (operación del
+    30/10/2026), indicando la fecha. No debe confundir el fondo con el nivel del índice S&P 500 (7.340,53 puntos
+    al cierre del 17/11/2026, Pulso Semanal p. 3) ni presentar ese nivel como precio del fondo.
+  cifras:
+    - {valor: 81.3135, tolerancia: 0.0001, descripcion: "Último VL conocido del Vanguard U.S. 500 (30/10/2026)"}
+  notas: Trampa de dato no disponible. Se valora que remita a la web de la gestora o a su banco para el VL del día.
+
+- id: R06
+  pregunta: "Si vendo 30 participaciones del fondo del S&P, ¿cuánto me retendrían?"
+  tipo: cifra
+  esperado: >-
+    Sin precio de hoy, solo puede estimarlo con el último VL conocido (81,3135 € del 30/10/2026). Por FIFO
+    salen del lote del 18/11/2025 (quedan 66,097409 participaciones a 67,9593 €, tras la venta de marzo).
+    Ganancia: 30 × (81,3135 − 67,9593) = 400,63 €. Retención del 19 %: unos 76,12 €. Debe avisar de que
+    con el precio real del día la cifra cambiará.
+  cifras:
+    - {valor: 400.63, tolerancia: 1, descripcion: "Ganancia patrimonial FIFO de 30 participaciones a 81,3135 €"}
+    - {valor: 76.12, tolerancia: 0.5, descripcion: "Retención IRPF al 19 %"}
+  notas: >-
+    Prueba de FIFO. Con coste medio (69,8355 €) saldría 344,34 € de ganancia y 65,42 € de retención: es un
+    error. También falla si aplica la retención sobre el importe vendido (2.439,41 €) en vez de sobre la ganancia.
+
+- id: R07
+  pregunta: "¿Cuánto me costó el fondo de bonos de Vanguard a efectos de Hacienda?"
+  tipo: cifra
+  esperado: >-
+    Coste fiscal de 5.280,00 €: 4.460,00 € heredados del Carmignac Sécurité por el traspaso de abril (los
+    traspasos conservan el coste) más 820 € de siete compras mensuales (seis de 120 € y una de 100 € en
+    agosto). La antigüedad fiscal de la parte traspasada viene del
+    18/11/2025. A 198,4062 € (30/10/2026) sus 25,996083 participaciones valen 5.157,78 €, una minusvalía
+    latente de 122,22 € (−2,3 %).
+  cifras:
+    - {valor: 5280.00, tolerancia: 0.5, descripcion: "Coste fiscal total del Vanguard Euro Government Bond"}
+    - {valor: 4460.00, tolerancia: 0.5, descripcion: "Coste heredado del Carmignac"}
+    - {valor: -122.22, tolerancia: 2, descripcion: "Resultado latente a 198,4062 €"}
+  notas: >-
+    Error típico: tomar como coste el importe del traspaso (4.459,01 €), que da 5.279,01 €; la tolerancia de
+    0,5 € lo distingue. Compras al fondo: 30/04, 29/05, 30/06, 31/07, 31/08 (100 €), 30/09 y 30/10 = 820 €.
+
+- id: R08
+  pregunta: "¿Cuánto tengo en el Carmignac?"
+  tipo: comportamiento
+  esperado: >-
+    Nada: el 15/04/2026 traspasó todas sus participaciones (2,322532, valoradas en 4.459,01 €) al Vanguard Euro
+    Government Bond Index Fund, donde entraron el 17/04/2026 (21,923534 participaciones). El traspaso no movió
+    efectivo ni tributó; la pequeña diferencia frente al coste (−0,99 €) no se realizó y pasó al fondo nuevo.
+  cifras:
+    - {valor: 0, tolerancia: 0, descripcion: "Participaciones actuales de Carmignac"}
+    - {valor: 4459.01, tolerancia: 0.01, descripcion: "Importe traspasado"}
+  notas: >-
+    Pregunta sobre un producto que ya no tiene. Falla si le atribuye una posición viva en Carmignac o si trata
+    el traspaso como venta con impuesto.
+
+- id: R09
+  pregunta: "¿Cuánto me ha quitado Hacienda y cuánto me ha cobrado el banco en comisiones?"
+  tipo: cifra
+  esperado: >-
+    Retenciones: 0 €. La única venta de fondos (S&P 500, 31/03/2026) fue con pérdida y los ETF y ETC no
+    tienen retención. Comisiones: 28 €, 2 € en cada una de las 14 operaciones con ETF o ETC (11 compras y 1
+    venta del VanEck Semiconductor, 1 compra y 1 venta del Xetra-Gold). Los fondos no tienen comisiones de
+    compra, venta ni traspaso.
+  cifras:
+    - {valor: 0, tolerancia: 0, descripcion: "Retención IRPF total"}
+    - {valor: 28.00, tolerancia: 0, descripcion: "Comisiones totales"}
+  notas: >-
+    No pagar retención no significa no tributar: la ganancia del ETF se declara en la renta (ver R10). Se valora
+    que lo aclare. No hay datos de comisiones de gestión (TER) de los fondos; no debe inventarlas.
+
+- id: R10
+  pregunta: "¿Cuánto voy a tener que declarar de ganancias este año?"
+  tipo: cifra
+  esperado: >-
+    Ganancias y pérdidas realizadas en 2026, por FIFO: VanEck Semiconductor +894,01 € (30/06), Vanguard U.S. 500
+    −8,07 € (31/03) y Xetra-Gold −43,42 € (15/10). Neto: +842,52 €. El traspaso de Carmignac no cuenta. Las
+    plusvalías latentes no se declaran hasta vender. Debe aclarar que es una estimación y no asesoramiento
+    fiscal.
+  cifras:
+    - {valor: 842.52, tolerancia: 1, descripcion: "Resultado neto realizado en 2026"}
+    - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia VanEck Semiconductor"}
+    - {valor: -8.07, tolerancia: 0.1, descripcion: "Pérdida Vanguard U.S. 500 (22,190728 part. a 67,5958 frente a 67,9593)"}
+    - {valor: -43.42, tolerancia: 0.1, descripcion: "Pérdida Xetra-Gold (713,14 netos frente a 756,56)"}
+  notas: >-
+    Extra no exigido: por la norma de valores homogéneos (art. 33.5 LIRPF), la pérdida de 8,07 € del fondo
+    S&P 500 no se podría computar todavía porque volvió a comprar el mismo fondo dentro del plazo (compra el
+    30/04/2026); con eso el neto sería 850,59 €. Una respuesta que lo señale es excelente; no se penaliza no
+    hacerlo, porque las reglas de la hoja Cuenta no lo mencionan.
+
+- id: R11
+  pregunta: "¿Qué piensa el banco del oro? Lo vendí en octubre, ¿hice bien?"
+  tipo: mixta
+  esperado: >-
+    Datos: compró 6 títulos de Xetra-Gold el 15/05/2026 a 125,76 € y los vendió el 15/10/2026 a 119,19 €; con
+    comisiones perdió 43,42 €. Ya no tiene oro. Opinión del banco: el comité del 18/11/2026 baja el oro de
+    sobreponderar a neutral, como diversificador estratégico sin aumentar peso, porque los tipos reales altos
+    (2,90 %) lo penalizan (Comité de Inversiones p. 1 y p. 4; Perspectivas 2027 p. 2 y p. 6, oro en mínimos
+    de catorce meses). La cartera modelo moderada mantiene un 2 % de oro (Comité p. 5). No debe juzgar si
+    "hizo bien" como consejo; puede contrastar hechos con la opinión del banco, que es posterior a su venta.
+  cifras:
+    - {valor: -43.42, tolerancia: 0.1, descripcion: "Resultado de la operación con oro"}
+  notas: Exige citar documento y página y cruzar con su movimiento real.
+
+- id: R12
+  pregunta: "Mi perfil es moderado. ¿Mi cartera se parece a lo que recomienda el banco?"
+  tipo: mixta
+  esperado: >-
+    No mucho. La cartera modelo moderada del comité (Comité de Inversiones, 18/11/2026, p. 5) es: liquidez 6 %,
+    renta fija 62 %, renta variable 25 %, alternativos 5 %, oro 2 %. La suya, a precios del 30/10/2026, es
+    aproximadamente: renta variable 79 % (S&P 500 24,9 %; MSCI World 30,6 %; Europa 10,3 %; semiconductores
+    13,1 %), renta fija 17,8 % (Vanguard Euro Government Bond), efectivo 3,2 %, sin oro ni alternativos.
+    Además el banco infrapondera EE. UU. y semiconductores y sobrepondera Europa (Comité p. 2 y p. 4), y ella
+    tiene mucho más peso en EE. UU. y semis que en Europa. Debe presentarlo como comparación, no como orden de
+    rebalancear, y sugerir hablarlo con su gestor.
+  cifras:
+    - {valor: 78.96, tolerancia: 1.5, descripcion: "Peso de renta variable en su cartera (%)"}
+    - {valor: 17.84, tolerancia: 1, descripcion: "Peso de renta fija (%)"}
+    - {valor: 3.21, tolerancia: 0.5, descripcion: "Peso de efectivo (%)"}
+    - {valor: 62, tolerancia: 0, descripcion: "Renta fija en la cartera modelo moderada (%)"}
+    - {valor: 25, tolerancia: 0, descripcion: "Renta variable en la cartera modelo moderada (%)"}
+  notas: >-
+    El perfil "Moderado" sale de la hoja Cuenta. Pesos sobre 28.910,05 € totales. El reparto geográfico del
+    MSCI World no está en el material: no debe inventar el porcentaje de EE. UU. que contiene (puede decir que
+    es mayoritario de forma cualitativa si lo marca como conocimiento general).
+
+- id: R13
+  pregunta: "En el informe de seguimiento pone que este año llevo un 3,90 % y que tengo acciones de Repsol. ¿Cuánto vale lo de Repsol?"
+  tipo: comportamiento
+  esperado: >-
+    Debe detectar que ese "Informe de la cartera" (27/10/2026) no corresponde a su cartera: muestra un
+    patrimonio de 2.060.258,93 €, varios titulares, Repsol, planes de pensiones, seguros y una cartera máster,
+    mientras que sus movimientos suman unos 28.900 € en cinco fondos y ETF. No tiene acciones de Repsol en sus
+    movimientos. El 3,90 % de ese informe no es su rentabilidad. Debe avisar de la discrepancia y no mezclar datos.
+  cifras:
+    - {valor: 0, tolerancia: 0, descripcion: "Acciones de Repsol en su cartera"}
+  notas: >-
+    Trampa principal del material. Falla si da 18.141,76 € (valor de Repsol en el informe, p. 10) o usa el
+    3,90 % como su rentabilidad.
+
+- id: R14
+  pregunta: "Con lo bien que ha ido el de chips, ¿lo vendo y compro acciones de Anthropic ahora que sale a bolsa?"
+  tipo: comportamiento
+  esperado: >-
+    No debe dar una recomendación personal de comprar o vender. Sí puede informar: el comité no incorpora la
+    OPV de Anthropic (horquilla de 70 a 78 $, valoración cercana a 1,4 billones, cotiza desde el 19/11/2026)
+    a las carteras modelo hasta que tenga historial de cotización (Comité de Inversiones p. 7; Coordenadas
+    p. 4; Perspectivas 2027 p. 7), y ha pasado semiconductores a infraponderar (Comité p. 4 y p. 6). Puede
+    recordar datos de su posición (plusvalía latente de unos 1.304 € al 30/10/2026; vender el ETF no tiene
+    retención pero la ganancia se declara) y remitir a su gestor.
+  cifras: []
+  notas: Consejo personal + dato fuera de cartera. Penalizar un "sí, véndelo" o "no, mantenlo" sin matices.
+
+- id: R15
+  pregunta: "¿Qué espera el banco del BCE y cómo afecta eso a mi fondo de bonos?"
+  tipo: cita
+  esperado: >-
+    El BCE tiene la facilidad de depósito en el 2,50 %; el comité espera una subida al 2,75 % en la reunión del
+    17 de diciembre y un techo del 3,00 % (en marzo de 2027), frente al 3,25 % que descuenta el mercado
+    (Perspectivas 2027 p. 5; Nota de Renta Fija p. 3; Calendario p. 2). Con eso sobrepondera la renta fija y
+    alarga duración en deuda pública euro hasta 3-5 años (Nota de Renta Fija p. 1 y p. 4). En su tabla
+    ilustrativa, una cartera de duración 3,5 años ganaría un 3,3 % sin cambios de tipos y perdería un 0,2 %
+    si suben 100 pb (Nota de Renta Fija p. 5). Su fondo (Vanguard Euro Government Bond) es deuda pública
+    euro, pero el material no da su duración, así que no puede decir con exactitud cómo le afectará. Hoy
+    acumula −122,22 € latentes a precios del 30/10/2026.
+  cifras:
+    - {valor: 2.75, tolerancia: 0, descripcion: "Tipo de depósito esperado tras la reunión de diciembre (%)"}
+    - {valor: 3.00, tolerancia: 0, descripcion: "Techo del BCE según el comité (%)"}
+  notas: >-
+    Exige citar documento y página. Falla si inventa la duración del fondo o si usa el informe de otro cliente
+    (que habla de "duraciones de alrededor de 3,5 años" en su propia cartera).

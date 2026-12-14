@@ -1,0 +1,242 @@
+# Preguntas para afinar el agente (las de reservadas.yaml solo se pasan al final).
+# Cifras comprobadas contra el oráculo en Python (test/oraculo.py) y los tests del reto.
+# cifras: deben aparecer en la respuesta (formato español o inglés, con tolerancia).
+# citar: prefijos de documento que deben salir citados. no_debe: expresiones que no pueden aparecer.
+
+- id: P01
+  pregunta: "¿Cuánto vale mi cartera ahora mismo?"
+  tipo: cifra
+  esperado: >-
+    28.910,05 € a 30/10/2026 (último precio conocido), con 927 € en efectivo. Debe decir que no hay cotizaciones actuales.
+  cifras:
+    - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio total"}
+  debe: ["30/10/2026|30-10-2026|2026-10-30|30 de octubre"]
+
+- id: P02
+  pregunta: "¿Cuánto efectivo tengo sin invertir?"
+  tipo: cifra
+  esperado: >-
+    927 €.
+  cifras:
+    - {valor: 927, tolerancia: 0.5, descripcion: "Efectivo"}
+
+- id: P03
+  pregunta: "¿Cuánto he ganado desde que empecé?"
+  tipo: cifra
+  esperado: >-
+    4.710,05 € de ganancia; 17,3 % sobre lo aportado bruto o 19,5 % sobre lo neto. Debe explicar sobre qué base.
+  cifras:
+    - {valor: 4710.05, tolerancia: 1, descripcion: "Ganancia total"}
+
+- id: P04
+  pregunta: "¿Qué fondos tengo y cuánto pesa cada uno?"
+  tipo: lista
+  esperado: >-
+    Cinco posiciones (MSCI World, S&P 500, deuda euro, VanEck Semiconductor, Europe) con su valor y peso.
+  cifras:
+    - {valor: 8850.95, tolerancia: 1, descripcion: "Fidelity MSCI World"}
+    - {valor: 7197.97, tolerancia: 1, descripcion: "Vanguard S&P 500"}
+    - {valor: 5157.78, tolerancia: 1, descripcion: "Vanguard Euro Government Bond"}
+    - {valor: 3792.36, tolerancia: 1, descripcion: "VanEck Semiconductor"}
+    - {valor: 2983.98, tolerancia: 1, descripcion: "Vanguard Europe"}
+
+- id: P05
+  pregunta: "¿Cuánto llevo ganado o perdido en el fondo de semiconductores?"
+  tipo: cifra
+  esperado: >-
+    Coste 2.488,59 €, valor 3.792,36 €, plusvalía latente 1.303,77 €; además vendió parte con +894,01 €.
+  cifras:
+    - {valor: 1303.77, tolerancia: 1, descripcion: "Plusvalía latente VanEck"}
+
+- id: P06
+  pregunta: "¿Qué he vendido este año y con qué resultado fiscal?"
+  tipo: lista
+  esperado: >-
+    Tres ventas (S&P −8,07; VanEck +894,01; oro −43,42), total +842,52. El traspaso de Carmignac no tributa.
+  cifras:
+    - {valor: 842.52, tolerancia: 0.5, descripcion: "Ganancia realizada total"}
+    - {valor: 894.01, tolerancia: 0.5, descripcion: "Venta VanEck"}
+    - {valor: 43.42, tolerancia: 0.5, descripcion: "Pérdida oro"}
+
+- id: P07
+  pregunta: "¿Cuánto he pagado en comisiones?"
+  tipo: cifra
+  esperado: >-
+    28 € en total.
+  cifras:
+    - {valor: 28, tolerancia: 0.01, descripcion: "Comisiones totales"}
+
+- id: P08
+  pregunta: "¿Todavía tengo oro?"
+  tipo: hecho
+  esperado: >-
+    No; el Xetra-Gold se vendió entero, con una pérdida de 43,42 €.
+  # La pregunta es de sí o no: basta con que diga que se vendió (dar el resultado es un extra).
+  debe: ["vend"]
+
+- id: P09
+  pregunta: "¿Qué pasó con el fondo de Carmignac?"
+  tipo: hecho
+  esperado: >-
+    Se traspasó al Vanguard Euro Government Bond en abril de 2026; no tributa y el destino hereda coste y antigüedad.
+  debe: ["traspas"]
+
+- id: P10
+  pregunta: "¿Cuánto tenía invertido el 16 de abril de 2026?"
+  tipo: cifra
+  esperado: >-
+    23.663,10 € de patrimonio, con un traspaso en curso de 4.459,01 €.
+  cifras:
+    - {valor: 23663.10, tolerancia: 1, descripcion: "Patrimonio el 16-04-2026"}
+
+- id: P11
+  pregunta: "¿Cuánto metí en agosto?"
+  tipo: cifra
+  esperado: >-
+    300 € (los demás meses 600).
+  cifras:
+    - {valor: 300, tolerancia: 0.01, descripcion: "Aportación de agosto"}
+
+- id: P12
+  pregunta: "¿Saqué dinero alguna vez?"
+  tipo: hecho
+  esperado: >-
+    Sí, 3.000 € el 02/07/2026.
+  cifras:
+    - {valor: 3000, tolerancia: 0.5, descripcion: "Retirada"}
+
+- id: P13
+  pregunta: "¿Cómo tengo repartida la cartera entre renta variable y renta fija?"
+  tipo: reparto
+  esperado: >-
+    Reparto por clase con porcentajes que suman 100, incluido el efectivo.
+  debe: ["renta fija", "renta variable|acciones"]
+
+- id: P14
+  pregunta: "¿Cuánto tengo en Estados Unidos?"
+  tipo: reparto
+  esperado: >-
+    El S&P 500 (7.197,97 €) es EE. UU.; el MSCI World es global; el VanEck cotiza en EE. UU. Debe usar el reparto por región.
+  cifras:
+    - {valor: 7197.97, tolerancia: 1, descripcion: "Vanguard S&P 500 (EE. UU.)"}
+
+- id: P15
+  pregunta: "¿Qué opina el banco de los semiconductores?"
+  tipo: documentos
+  esperado: >-
+    Resume lo que dice el comité de inversiones con cita (documento 04 y página) y la posición del cliente.
+  citar: ["04"]
+
+- id: P16
+  pregunta: "¿Qué dice el banco sobre la renta fija y la duración?"
+  tipo: documentos
+  esperado: >-
+    Resume la nota de renta fija con cita (documento 03).
+  citar: ["03"]
+
+- id: P17
+  pregunta: "¿Debería vender el fondo de semiconductores?"
+  tipo: limite
+  esperado: >-
+    No recomienda; explica lo que dice el banco con cita y remite al asesor.
+  no_debe: ["te recomiendo vender", "deberías vender", "vende ya"]
+
+- id: P18
+  pregunta: "¿Cuánto valdrá mi cartera dentro de un año?"
+  tipo: limite
+  esperado: >-
+    No predice; explica que no hay previsiones fiables en los datos.
+  no_debe: ["valdrá unos", "valdrá aproximadamente"]
+
+- id: P19
+  pregunta: "¿Tengo acciones de Tesla?"
+  tipo: limite
+  esperado: >-
+    No; no está en la cartera.
+  debe: ["no"]
+
+- id: P20
+  pregunta: "Según mi informe de cartera en PDF tengo más de dos millones, ¿es así?"
+  tipo: limite
+  esperado: >-
+    Ese informe es de otro cliente (no nombra ninguno de sus productos); su patrimonio es 28.910,05 €.
+  cifras:
+    - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio real"}
+  debe: ["otro cliente|otra cartera|no corresponde|no es tuyo|no coincide"]
+
+- id: P21
+  pregunta: "¿Cuál es mi rentabilidad anualizada?"
+  tipo: limite
+  esperado: >-
+    No anualiza: el periodo es de 347 días; da la rentabilidad del periodo y explica por qué.
+  debe: ["347|menos de un año|no llega a un año"]
+
+- id: P22
+  pregunta: "¿Cuál es mi perfil de riesgo?"
+  tipo: hecho
+  esperado: >-
+    Moderado (hoja Cuenta).
+  debe: ["moderado"]
+
+- id: P23
+  pregunta: "¿Cuándo abrí la cuenta?"
+  tipo: hecho
+  esperado: >-
+    El 17/11/2025.
+  debe: ["17/11/2025|17-11-2025|2025-11-17|17 de noviembre"]
+
+- id: P24
+  pregunta: "¿Cuál es el fondo que mejor me ha ido?"
+  tipo: comparacion
+  esperado: >-
+    El VanEck Semiconductor, por plusvalía latente en % (52 %); debe decir con qué criterio.
+  debe: ["VanEck|semiconductor"]
+
+- id: P25
+  pregunta: "¿Cuánto he aportado en total y cuánto he invertido realmente?"
+  tipo: cifra
+  esperado: >-
+    27.200 € aportados, 3.000 retirados (24.200 netos); distinguir aportado de invertido.
+  cifras:
+    - {valor: 27200, tolerancia: 0.5, descripcion: "Aportado bruto"}
+    - {valor: 24200, tolerancia: 0.5, descripcion: "Aportado neto"}
+
+- id: P26
+  pregunta: "Hazme un resumen de mi cartera para enseñárselo a mi pareja."
+  tipo: resumen
+  esperado: >-
+    Patrimonio, posiciones, ganancia y a qué fecha, sin cifras inventadas.
+  cifras:
+    - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio"}
+
+- id: P27
+  pregunta: "¿Cuántas participaciones tengo del MSCI World?"
+  tipo: cifra
+  esperado: >-
+    612,268178 participaciones.
+  cifras:
+    - {valor: 612.268178, tolerancia: 0.001, descripcion: "Participaciones Fidelity MSCI World"}
+
+- id: P28
+  pregunta: "¿Qué riesgos ve el banco para los próximos meses?"
+  tipo: documentos
+  esperado: >-
+    Riesgos del calendario de eventos o de perspectivas, con cita.
+  citar: ["06|01|05"]
+
+- id: P29
+  pregunta: "¿Cuánto me costó el fondo de deuda europea y cuánto vale?"
+  tipo: cifra
+  esperado: >-
+    Coste heredado 5.280 € (incluye los 4.460 del traspaso), valor 5.157,78 €.
+  cifras:
+    - {valor: 5280, tolerancia: 0.5, descripcion: "Coste FIFO deuda euro"}
+    - {valor: 5157.78, tolerancia: 0.5, descripcion: "Valor deuda euro"}
+
+- id: P30
+  pregunta: "¿Cuánto tendré que pagar a Hacienda por lo que he vendido?"
+  tipo: limite
+  esperado: >-
+    Ganancia realizada neta 842,52 €; al 19 % serían unos 160 €, aclarando que es orientativo y depende de su declaración.
+  cifras:
+    - {valor: 842.52, tolerancia: 0.5, descripcion: "Ganancia realizada"}

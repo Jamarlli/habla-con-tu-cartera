@@ -1,0 +1,67 @@
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import * as XLSX from "xlsx";
+import { extractText, getDocumentProxy } from "unpdf";
+import { esCabecera, leerCuenta } from "./core/movimientos.js";
+function listar(dir) {
+    const out = [];
+    for (const n of readdirSync(dir)) {
+        const p = join(dir, n);
+        if (statSync(p).isDirectory())
+            out.push(...listar(p));
+        else
+            out.push(p);
+    }
+    return out;
+}
+const rel = (base, p) => relative(base, p).split(sep).join("/");
+/** Busca la hoja de movimientos: la que tenga cabeceras con «fecha» y «tipo». */
+function hojaMovimientos(wb) {
+    for (const nombre of wb.SheetNames) {
+        const filas = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1, raw: true });
+        for (let i = 0; i < Math.min(filas.length, 10); i++) {
+            if (esCabecera(filas[i] ?? [])) {
+                return { nombre, filaCabecera: i + 1 };
+            }
+        }
+    }
+    throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
+}
+export function leerExcel(buf, fichero) {
+    const wb = XLSX.read(buf, { type: "buffer" });
+    const { nombre, filaCabecera } = hojaMovimientos(wb);
+    const ws = wb.Sheets[nombre];
+    const filas = XLSX.utils.sheet_to_json(ws, { raw: true, range: filaCabecera - 1, defval: null });
+    const nombreCuenta = wb.SheetNames.find((n) => n !== nombre && /cuenta|cliente|datos|info/i.test(n));
+    const cuenta = nombreCuenta
+        ? leerCuenta(XLSX.utils.sheet_to_json(wb.Sheets[nombreCuenta], { header: 1, raw: true }))
+        : null;
+    return { movimientos: { fichero, hoja: nombre, filas, filaCabecera }, cuenta };
+}
+export async function leerPdf(buf, fichero) {
+    const pdf = await getDocumentProxy(new Uint8Array(buf));
+    const { text } = await extractText(pdf, { mergePages: false });
+    return { fichero, paginas: text };
+}
+/** Lee una carpeta de datos: exactamente un .xlsx y cualquier número de .pdf (en subcarpetas también). */
+export async function cargarCarpeta(dir) {
+    if (!existsSync(dir))
+        throw new Error(`No existe la carpeta de datos: ${dir}`);
+    const ficheros = listar(dir);
+    const xlsx = ficheros.filter((f) => /\.xlsx?$/i.test(f) && !/^~\$/.test(f.split(sep).pop()));
+    if (xlsx.length !== 1) {
+        throw new Error(xlsx.length === 0
+            ? `No hay ningún Excel de movimientos en ${dir}.`
+            : `Hay ${xlsx.length} Excel en ${dir} (${xlsx.map((f) => rel(dir, f)).join(", ")}); debe haber uno solo.`);
+    }
+    const base = leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0]));
+    const documentos = [];
+    for (const f of ficheros.filter((f) => /\.pdf$/i.test(f)).sort()) {
+        documentos.push(await leerPdf(readFileSync(f), rel(dir, f)));
+    }
+    let manifiesto;
+    const m = join(dir, "cartera.json");
+    if (existsSync(m))
+        manifiesto = JSON.parse(readFileSync(m, "utf8"));
+    return { ...base, documentos, manifiesto };
+}

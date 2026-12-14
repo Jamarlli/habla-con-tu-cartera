@@ -1,0 +1,712 @@
+{
+  "corte": "2026-10-30",
+  "total": {
+    "posiciones": {
+      "IE0032620787": {
+        "participaciones": 88.521273,
+        "coste": 6181.93,
+        "valor": 7197.97,
+        "fecha_precio": "2026-10-30",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 4491.93
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          },
+          {
+            "fecha_compra": "2026-09-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-10-30",
+            "coste": 180.0
+          }
+        ]
+      },
+      "IE00BYX5NX33": {
+        "participaciones": 612.268178,
+        "coste": 7575.0,
+        "valor": 8850.95,
+        "fecha_precio": "2026-10-30",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 5000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 1125.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          },
+          {
+            "fecha_compra": "2026-09-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-10-30",
+            "coste": 150.0
+          }
+        ]
+      },
+      "IE0007987708": {
+        "participaciones": 69.916835,
+        "coste": 2590.0,
+        "valor": 2983.98,
+        "fecha_precio": "2026-10-30",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 2000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 50.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-09-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-10-30",
+            "coste": 60.0
+          }
+        ]
+      },
+      "IE00BMC38736": {
+        "participaciones": 44.0,
+        "coste": 2488.59,
+        "valor": 3792.36,
+        "fecha_precio": "2026-10-30",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 1680.48
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 55.21
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 63.22
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 62.8
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 58.26
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 78.37
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 97.28
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 111.16
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 90.78
+          },
+          {
+            "fecha_compra": "2026-09-30",
+            "coste": 102.84
+          },
+          {
+            "fecha_compra": "2026-10-30",
+            "coste": 88.19
+          }
+        ]
+      },
+      "IE0007472115": {
+        "participaciones": 25.996083,
+        "coste": 5280.0,
+        "valor": 5157.78,
+        "fecha_precio": "2026-10-30",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 4000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 100.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          },
+          {
+            "fecha_compra": "2026-09-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-10-30",
+            "coste": 120.0
+          }
+        ]
+      }
+    },
+    "efectivo": 927.0,
+    "aportaciones": 27200.0,
+    "retiradas": 3000.0,
+    "ventas": [
+      {
+        "fecha": "2026-03-31",
+        "isin": "IE0032620787",
+        "ganancia": -8.07,
+        "coste": 1508.07
+      },
+      {
+        "fecha": "2026-06-30",
+        "isin": "IE00BMC38736",
+        "ganancia": 894.01,
+        "coste": 741.39
+      },
+      {
+        "fecha": "2026-10-15",
+        "isin": "DE000A0S9GB0",
+        "ganancia": -43.42,
+        "coste": 756.56
+      }
+    ],
+    "traspasos": [
+      {
+        "fecha": "2026-04-15",
+        "coste": 4460.0,
+        "plusvalia_diferida": -0.99
+      }
+    ],
+    "en_transito": 0.0,
+    "patrimonio": 28910.05
+  },
+  "ganancia": 4710.05,
+  "rentabilidad_periodo": 0.208271,
+  "dias": 347,
+  "a_2026_04_16": {
+    "posiciones": {
+      "IE0032620787": {
+        "participaciones": 73.428074,
+        "coste": 5001.93,
+        "valor": 4963.43,
+        "fecha_precio": "2026-03-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 4491.93
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 180.0
+          }
+        ]
+      },
+      "IE00BYX5NX33": {
+        "participaciones": 540.554617,
+        "coste": 6575.0,
+        "valor": 6586.77,
+        "fecha_precio": "2026-03-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 5000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 1125.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 150.0
+          }
+        ]
+      },
+      "IE0007987708": {
+        "participaciones": 61.270129,
+        "coste": 2230.0,
+        "valor": 2308.47,
+        "fecha_precio": "2026-03-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 2000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 50.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 60.0
+          }
+        ]
+      },
+      "IE00BMC38736": {
+        "participaciones": 53.0,
+        "coste": 2661.36,
+        "valor": 2981.78,
+        "fecha_precio": "2026-03-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 2421.87
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 55.21
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 63.22
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 62.8
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 58.26
+          }
+        ]
+      }
+    },
+    "efectivo": 2363.64,
+    "aportaciones": 23300.0,
+    "retiradas": 0.0,
+    "ventas": [
+      {
+        "fecha": "2026-03-31",
+        "isin": "IE0032620787",
+        "ganancia": -8.07,
+        "coste": 1508.07
+      }
+    ],
+    "traspasos": [
+      {
+        "fecha": "2026-04-15",
+        "coste": 4460.0,
+        "plusvalia_diferida": -0.99
+      }
+    ],
+    "en_transito": 4459.01,
+    "patrimonio": 23663.1
+  },
+  "a_2026_08_31": {
+    "posiciones": {
+      "IE0032620787": {
+        "participaciones": 84.075403,
+        "coste": 5821.93,
+        "valor": 6654.91,
+        "fecha_precio": "2026-08-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 4491.93
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 180.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          }
+        ]
+      },
+      "IE00BYX5NX33": {
+        "participaciones": 591.419417,
+        "coste": 7275.0,
+        "valor": 8381.12,
+        "fecha_precio": "2026-08-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 5000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 1125.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 150.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          }
+        ]
+      },
+      "IE0007987708": {
+        "participaciones": 67.077888,
+        "coste": 2470.0,
+        "valor": 2858.18,
+        "fecha_precio": "2026-07-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 2000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 50.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 60.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 60.0
+          }
+        ]
+      },
+      "IE00BMC38736": {
+        "participaciones": 42.0,
+        "coste": 2297.56,
+        "valor": 3728.76,
+        "fecha_precio": "2026-07-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 1680.48
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 55.21
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 63.22
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 62.8
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 58.26
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 78.37
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 97.28
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 111.16
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 90.78
+          }
+        ]
+      },
+      "IE0007472115": {
+        "participaciones": 24.780512,
+        "coste": 5040.0,
+        "valor": 4973.98,
+        "fecha_precio": "2026-08-31",
+        "lotes": [
+          {
+            "fecha_compra": "2025-11-18",
+            "coste": 4000.0
+          },
+          {
+            "fecha_compra": "2025-12-30",
+            "coste": 100.0
+          },
+          {
+            "fecha_compra": "2026-01-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-02-27",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-03-31",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-04-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-05-29",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-06-30",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-07-31",
+            "coste": 120.0
+          },
+          {
+            "fecha_compra": "2026-08-31",
+            "coste": 100.0
+          }
+        ]
+      },
+      "DE000A0S9GB0": {
+        "participaciones": 6.0,
+        "coste": 756.56,
+        "valor": 754.56,
+        "fecha_precio": "2026-05-15",
+        "lotes": [
+          {
+            "fecha_compra": "2026-05-15",
+            "coste": 756.56
+          }
+        ]
+      }
+    },
+    "efectivo": 224.89,
+    "aportaciones": 26000.0,
+    "retiradas": 3000.0,
+    "ventas": [
+      {
+        "fecha": "2026-03-31",
+        "isin": "IE0032620787",
+        "ganancia": -8.07,
+        "coste": 1508.07
+      },
+      {
+        "fecha": "2026-06-30",
+        "isin": "IE00BMC38736",
+        "ganancia": 894.01,
+        "coste": 741.39
+      }
+    ],
+    "traspasos": [
+      {
+        "fecha": "2026-04-15",
+        "coste": 4460.0,
+        "plusvalia_diferida": -0.99
+      }
+    ],
+    "en_transito": 0.0,
+    "patrimonio": 27576.41
+  }
+}

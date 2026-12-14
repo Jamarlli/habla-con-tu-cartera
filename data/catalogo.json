@@ -1,0 +1,86 @@
+{
+  "IE0032620787": {
+    "isin": "IE0032620787",
+    "nombre": "Vanguard U.S. 500 Stock Index Fund - Investor EUR Acc",
+    "tipo": "fondo indexado",
+    "clase": "renta variable",
+    "region": "EE. UU.",
+    "sector": null,
+    "indice": "S&P 500",
+    "alias": ["s&p 500", "sp500", "s&p", "el americano", "bolsa americana", "bolsa de ee. uu.", "fondo de estados unidos", "vanguard 500"],
+    "palabras_clave": ["renta variable EE. UU.", "bolsa estadounidense", "S&P 500", "Estados Unidos"],
+    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9842/IE0032620787"
+  },
+  "IE00BYX5NX33": {
+    "isin": "IE00BYX5NX33",
+    "nombre": "Fidelity MSCI World Index Fund P-ACC-EUR",
+    "tipo": "fondo indexado",
+    "clase": "renta variable",
+    "region": "Global (desarrollados)",
+    "sector": null,
+    "indice": "MSCI World",
+    "alias": ["msci world", "el mundial", "fondo global", "bolsa mundial", "el de fidelity", "fidelity"],
+    "palabras_clave": ["renta variable global", "bolsa mundial", "EE. UU.", "Europa", "Japón"],
+    "fuente": "https://www.quefondos.com/es/fondos/ficha/index.html?isin=IE00BYX5NX33"
+  },
+  "IE0007987708": {
+    "isin": "IE0007987708",
+    "nombre": "Vanguard European Stock Index Fund - EUR Acc",
+    "tipo": "fondo indexado",
+    "clase": "renta variable",
+    "region": "Europa",
+    "sector": null,
+    "indice": "MSCI Europe",
+    "alias": ["el europeo", "bolsa europea", "fondo de europa", "europa", "vanguard europe"],
+    "palabras_clave": ["renta variable Europa", "bolsa europea", "Europa", "Stoxx"],
+    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9922/IE0007987708"
+  },
+  "FR0010149120": {
+    "isin": "FR0010149120",
+    "nombre": "Carmignac Sécurité AW EUR Acc",
+    "tipo": "fondo (gestión activa)",
+    "clase": "renta fija corto plazo",
+    "region": "Zona euro",
+    "sector": null,
+    "indice": "ICE BofA 1-3 Year All Euro Government (referencia)",
+    "alias": ["carmignac", "carmignac securite", "el conservador", "renta fija corto plazo"],
+    "palabras_clave": ["renta fija corto plazo", "liquidez", "duración corta", "deuda euro"],
+    "fuente": "https://www.carmignac.com/en/our-funds/carmignac-securite-FR0010149120-aw-eur-acc/characteristics-risks"
+  },
+  "IE00BMC38736": {
+    "isin": "IE00BMC38736",
+    "nombre": "VanEck Semiconductor UCITS ETF",
+    "tipo": "ETF",
+    "clase": "renta variable",
+    "region": "Global (cotizadas en EE. UU.)",
+    "sector": "Semiconductores",
+    "indice": "MarketVector US Listed Semiconductor 10% Capped Screened",
+    "alias": ["semiconductores", "el de semiconductores", "chips", "el de chips", "vaneck", "smh", "vvsm", "el tecnológico", "tecnologia"],
+    "palabras_clave": ["semiconductores", "tecnología", "inteligencia artificial", "IA", "Nvidia"],
+    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=IE00BMC38736"
+  },
+  "DE000A0S9GB0": {
+    "isin": "DE000A0S9GB0",
+    "nombre": "Xetra-Gold",
+    "tipo": "ETC",
+    "clase": "materia prima",
+    "region": "Sin región",
+    "sector": "Oro",
+    "indice": null,
+    "alias": ["oro", "el oro", "gold", "xetra gold", "4gld"],
+    "palabras_clave": ["oro", "materias primas", "metales preciosos"],
+    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=DE000A0S9GB0"
+  },
+  "IE0007472115": {
+    "isin": "IE0007472115",
+    "nombre": "Vanguard Euro Government Bond Index Fund - Investor EUR Acc",
+    "tipo": "fondo indexado",
+    "clase": "renta fija",
+    "region": "Zona euro",
+    "sector": "Deuda pública",
+    "indice": "Bloomberg Euro Government Float Adjusted Bond",
+    "alias": ["bonos", "renta fija", "el de bonos", "deuda publica", "bonos del estado", "renta fija euro", "el de renta fija"],
+    "palabras_clave": ["renta fija euro", "deuda pública euro", "duración", "bonos soberanos", "BCE"],
+    "fuente": "https://www.nl.vanguard/professional/product/fund/bond/9970/euro-government-bond-index-fund-investor-eur-acc"
+  }
+}
