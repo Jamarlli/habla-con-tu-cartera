@@ -461,12 +461,13 @@ export const HERRAMIENTAS: Herramienta[] = [
       const enRango = (a: { fecha: string }) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta);
       const especie = c.final.aportacionesEspecie.filter(enRango);
       const salidas = c.final.retiradasEspecie.filter(enRango);
-      const periodos = [...new Set(movs.map((m) => clave(m.fecha)))].sort();
+      // también los meses en que solo hubo un traspaso que entra o se da por ido
+      const periodos = [...new Set([...movs, ...especie, ...salidas].map((m) => clave(m.fecha)))].sort();
       const filas = periodos.map((p) => {
         const enP = movs.filter((m) => clave(m.fecha) === p);
         const ap = enP.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
         const re = enP.filter((m) => m.tipo === "Retirada").reduce((s, m) => s + m.importe, 0);
-        const ultimo = enP[enP.length - 1].fecha;
+        const ultimo = [...enP, ...especie, ...salidas].map((m) => m.fecha).filter((f) => clave(f) === p).sort().pop()!;
         const fila: Record<string, unknown> = { periodo: p, aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re), saldo_efectivo_al_cierre_eur: eur(c.estado(ultimo).efectivo) };
         const esp = especie.filter((a) => clave(a.fecha) === p).reduce((s, a) => s + a.importe, 0);
         if (esp) fila.aportaciones_en_especie_eur = eur(esp);
@@ -508,7 +509,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       const enAño = (f: string) => !año || f.startsWith(String(año));
       const id = isin ? idProducto(c, isin) : null;
       const ventas = c.final.ventas.filter((v) => enAño(v.fecha) && (!id || v.isin === id));
-      const traspasos = c.final.traspasos.filter((t) => enAño(t.fechaSalida) && (!id || t.isinOrigen === id || t.isinDestino === id));
+      const traspasos = c.final.traspasos.filter((t) => enAño(t.fechaSalida) && (!id || t.isinOrigen === id || t.isinesDestino.includes(id)));
       const g = ventas.reduce((s, v) => s + v.ganancia, 0);
       const avisos: string[] = [];
       if (!ventas.length && !traspasos.length) avisos.push(año ? `No hubo ventas ni traspasos en ${año}.` : "No hay ventas ni traspasos.");
@@ -711,7 +712,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       const fiscal = c.campo("fiscal", "impuesto") ?? "";
       const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
       const n = normalizar(isin);
-      if (/^(todo|toda|todos|todas|all|everything)\b/.test(n) || /^(mi |la )?cartera( entera| completa)?$/.test(n)) {
+      if (/^((vender|vendo|venta de) )?(todo|toda|todos|todas)( (mi|mis|la|las|los) (cartera|posiciones|productos|fondos))?( entera| completa)?$|^(all|everything)$|^(toda )?(mi |la )?cartera( entera| completa)?$/.test(n)) {
         const avisos: string[] = [];
         if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
           avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");

@@ -21,34 +21,39 @@ export function emparejarTraspasos(movs) {
     const salidaDe = new Map();
     const avisos = [];
     const cerca = (x, m) => Math.abs(x - m.importe) <= MARGEN_TRASPASO * m.importe;
-    movs.forEach((m) => {
-        if (m.tipo !== "Traspaso salida")
-            return;
-        // también las del mismo día que vengan antes en la hoja
-        const candidatas = movs.filter((e) => e.tipo === "Traspaso entrada" &&
-            e.isin !== m.isin &&
-            !salidaDe.has(e.fila) &&
-            diasEntre(m.fecha, e.fecha) >= -DIAS_ANTES &&
-            diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO);
-        // a igual importe, mejor la que llega después de la salida y, luego, la más cercana en fecha
-        const dif = (es) => Math.abs(suma(es.map((e) => e.importe)) - m.importe) + 1e-6 * suma(es.map((e) => (e.fecha < m.fecha ? 100 : 0) + Math.abs(diasEntre(m.fecha, e.fecha))));
-        // La de importe más parecido (el valor se mueve unos días).
-        let elegidas = candidatas
-            .filter((e) => cerca(e.importe, m))
-            .map((e) => [e])
-            .reduce((mejor, es) => (!mejor || dif(es) < dif(mejor) ? es : mejor), undefined);
-        if (!elegidas) {
-            const pares = candidatas.flatMap((a, k) => candidatas.slice(k + 1).filter((b) => b.isin !== a.isin).map((b) => [a, b]));
-            elegidas = pares.filter((es) => cerca(suma(es.map((e) => e.importe)), m)).reduce((mejor, es) => (!mejor || dif(es) < dif(mejor) ? es : mejor), undefined);
-        }
-        if (elegidas) {
-            const total = suma(elegidas.map((e) => e.importe));
-            for (const e of elegidas)
-                salidaDe.set(e.fila, { fila: m.fila, parte: total > 0 ? e.importe / total : 1 / elegidas.length });
-            return;
+    const salidas = movs.filter((m) => m.tipo === "Traspaso salida");
+    const candidatas = (m) => movs.filter((e) => e.tipo === "Traspaso entrada" &&
+        e.isin !== m.isin &&
+        !salidaDe.has(e.fila) &&
+        diasEntre(m.fecha, e.fecha) >= -DIAS_ANTES &&
+        diasEntre(m.fecha, e.fecha) <= DIAS_TRASPASO);
+    // a igual importe, mejor la que llega después de la salida y, luego, la más cercana en fecha
+    const dif = (m, es) => Math.abs(suma(es.map((e) => e.importe)) - m.importe) + 1e-6 * suma(es.map((e) => (e.fecha < m.fecha ? 100 : 0) + Math.abs(diasEntre(m.fecha, e.fecha))));
+    const mejor = (m, opciones) => opciones.filter((es) => cerca(suma(es.map((e) => e.importe)), m)).reduce((b, es) => (!b || dif(m, es) < dif(m, b) ? es : b), undefined);
+    const emparejar = (m, es) => {
+        const total = suma(es.map((e) => e.importe));
+        for (const e of es)
+            salidaDe.set(e.fila, { fila: m.fila, parte: total > 0 ? e.importe / total : 1 / es.length });
+    };
+    // Primero cada salida con una sola entrada; solo después, las que queden, con dos (un fondo repartido en dos),
+    // para que un reparto no se lleve la entrada de otro traspaso.
+    const sinPareja = [];
+    for (const m of salidas) {
+        const es = mejor(m, candidatas(m).map((e) => [e]));
+        if (es)
+            emparejar(m, es);
+        else
+            sinPareja.push(m);
+    }
+    for (const m of sinPareja) {
+        const c = candidatas(m);
+        const es = mejor(m, c.flatMap((a, k) => c.slice(k + 1).filter((b) => b.isin !== a.isin).map((b) => [a, b])));
+        if (es) {
+            emparejar(m, es);
+            continue;
         }
         avisos.push(`Fila ${m.fila}: traspaso de salida de ${m.producto} (${m.fecha}) sin entrada de importe parecido en los ${DIAS_TRASPASO} días siguientes; mientras, cuenta como traspaso en curso y, pasado ese plazo, como traspaso a otra entidad (retirada en especie).`);
-    });
+    }
     for (const m of movs) {
         if (m.tipo === "Traspaso entrada" && !salidaDe.has(m.fila)) {
             avisos.push(`Fila ${m.fila}: traspaso de entrada en ${m.producto} sin salida de origen en la hoja; se trata como un traspaso desde otra entidad: cuenta como aportación (en especie) a su valor, no como ganancia.`);
@@ -82,7 +87,8 @@ function participacionesQueSalen(m, lotes) {
     if (!m.estimadas || !m.precio)
         return q;
     const hay = suma(lotes.map((l) => l.participaciones));
-    return Math.abs(q - hay) <= 0.006 / m.precio + EPS ? hay : q;
+    // medio céntimo de redondeo en el importe, o una diezmilésima de lo que hay si las compras también se calcularon
+    return Math.abs(q - hay) <= Math.max(0.006 / m.precio, hay * 1e-4) + EPS ? hay : q;
 }
 /** Regla de la columna «Movimiento efectivo» de la hoja. */
 export function efectoEnEfectivo(m) {
@@ -273,6 +279,7 @@ export function repasar(movsTodos, hasta = null) {
                     isinOrigen: m.isin,
                     productoOrigen: m.producto,
                     isinDestino: null,
+                    isinesDestino: [],
                     productoDestino: null,
                     participacionesSalida: q,
                     participacionesEntrada: null,
@@ -306,8 +313,9 @@ export function repasar(movsTodos, hasta = null) {
                     t.filaEntrada ??= m.fila;
                     t.fechaEntrada = m.fecha;
                     t.isinDestino ??= m.isin;
+                    t.isinesDestino.push(m.isin);
                     t.productoDestino = t.productoDestino ? `${t.productoDestino} + ${m.producto}` : m.producto;
-                    t.participacionesEntrada = (t.participacionesEntrada ?? 0) + m.participaciones;
+                    t.participacionesEntrada ??= m.participaciones; // las del primer fondo de destino
                     const qSalida = suma(t.lotes.map((c) => c.participaciones));
                     const conocidas = m.participaciones * t.fraccionConocida;
                     for (const c of t.lotes) {

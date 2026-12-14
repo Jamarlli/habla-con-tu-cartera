@@ -370,6 +370,8 @@ Todas devuelven `{datos, fuentes, a_fecha, avisos}`. Las fuentes son el fichero 
 - **Fechas como objeto `Date` en hora local** (ronda 2): el lector pide a SheetJS los valores en bruto, que llegan como número de serie, no como `Date`; ese camino no se usa.
 - **Un PDF ilegible solo se avisa por la salida de errores** (ronda 2): se deja fuera y el servidor arranca; no se repite en `get_overview`.
 - **Margen de importe del ±15 % al emparejar traspasos** (ronda 4): una salida y su entrada llevan el mismo dinero (lo que se reembolsa es lo que se suscribe; si el mercado se mueve, cambian las participaciones, no el importe). Una entrada un 20 % distinta no se empareja: es más probable que sea otra operación. Una salida repartida en dos fondos sí se empareja con las dos entradas si juntas suman lo mismo; en tres o más, no.
+- **Dos salidas que llegan juntas a un solo fondo, y un reparto con la segunda parte aún sin llegar** (ronda 5, ya existían): no se emparejan; se avisa en la fila y, mientras, el patrimonio cuenta el traspaso en curso y la entrada a la vez. Son casos raros en un extracto y emparejarlos a ciegas puede heredar el coste equivocado.
+- **Entrada de traspaso fechada antes de la salida y vendida antes de que salga el origen** (ronda 5, ya existía): no se contempla; exige tres fechas incoherentes en la misma hoja.
 - **Saldo inicial con una fila fuera de orden** (ronda 3): se toma de la primera fila por fecha. Si el banco desordena una sola fila, se avisa de que el saldo final no cuadra; no se intenta adivinar cuál es la buena.
 - **Solo se lee la primera hoja con movimientos** (ronda 3): un Excel con un año por hoja no se junta. Se deja para después de la entrega.
 
