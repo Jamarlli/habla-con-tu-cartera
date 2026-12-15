@@ -17,8 +17,11 @@ const SISTEMA =
   "Eres el asistente de un cliente de banca privada que quiere entender su cartera de inversión. " +
   "Contesta en castellano, claro y breve. Tienes herramientas conectadas con sus datos.";
 
-/** Prepara una carpeta de trabajo propia (`nombre`, fuera de la del usuario) y devuelve con qué lanzar preguntas. */
-export function prepararClaude(nombre: string, datos?: string) {
+/**
+ * Prepara una carpeta de trabajo propia (`nombre`, fuera de la del usuario) y devuelve con qué lanzar preguntas.
+ * El servidor arranca con `datos` (por defecto, el reto) o, con `espacio`, vacío sobre esa carpeta de trabajo.
+ */
+export function prepararClaude(nombre: string, datos?: string, espacio?: string) {
   // En Windows el temporal está dentro de la carpeta del usuario: se usa la raíz de la unidad.
   const fuera = resolve(tmpdir()).toLowerCase().startsWith(resolve(homedir()).toLowerCase()) ? partes(resolve(tmpdir())).root : tmpdir();
   const carpeta = join(fuera, nombre);
@@ -36,7 +39,11 @@ export function prepararClaude(nombre: string, datos?: string) {
     mcp,
     JSON.stringify({
       mcpServers: {
-        cartera: { command: process.execPath, args: ["--import", pathToFileURL(join(RAIZ, "node_modules", "tsx", "dist", "loader.mjs")).href, join(RAIZ, "src", "mcp-stdio.ts"), ...(datos ? ["--datos", resolve(datos)] : [])], cwd: RAIZ },
+        cartera: { command: process.execPath, args: ["--import", pathToFileURL(join(RAIZ, "node_modules", "tsx", "dist", "loader.mjs")).href, join(RAIZ, "src", "mcp-stdio.ts"), ...(espacio ? [] : ["--datos", resolve(datos ?? join(RAIZ, "data", "reto"))])],
+          cwd: RAIZ,
+          // nunca la carpeta de trabajo ni la caché del usuario
+          env: { HABLA_CARTERA_DIR: espacio ?? join(carpeta, "espacio"), HABLA_CARTERA_CACHE: join(carpeta, "cache") },
+        },
       },
     }),
   );

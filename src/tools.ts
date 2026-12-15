@@ -270,6 +270,21 @@ export const HERRAMIENTAS: Herramienta[] = [
       REGLAS,
     esquema: {},
     ejecutar: (c) => {
+      const documentos = c.bib.info.map((d: InfoDocumento) => ({
+        id: d.id,
+        tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
+        titulo: d.titulo,
+        fecha: d.fecha,
+        paginas: d.paginas,
+        coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
+      }));
+      if (!c.movs.length)
+        return res(
+          { movimientos: 0, documentos, que_hacer: SIN_DATOS },
+          c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })),
+          null,
+          [],
+        );
       const pat = patrimonio(c.final);
       return res(
         {
@@ -292,14 +307,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           },
           productos_abiertos: [...c.final.lotes.keys()].map((isin) => ({ isin, producto: c.final.productos.get(isin) })),
           productos_cerrados: [...c.final.productos].filter(([isin]) => !c.final.lotes.has(isin)).map(([isin, producto]) => ({ isin, producto })),
-          documentos: c.bib.info.map((d: InfoDocumento) => ({
-            id: d.id,
-            tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
-            titulo: d.titulo,
-            fecha: d.fecha,
-            paginas: d.paginas,
-            coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
-          })),
+          documentos,
           cotizaciones_actuales: "Estas cifras usan el precio de la última operación de cada producto. Los precios de mercado de cualquier día están en get_price_history y get_value_history.",
         },
         [c.fuenteExcel(), ...c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id }))],
@@ -905,8 +913,11 @@ const SIN_MOVIMIENTOS = new Set(["get_overview", "search_documents", "get_bank_v
 export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unknown }) {
   if (c.movs.length) return;
   if (SIN_MOVIMIENTOS.has(nombre) && !(nombre === "get_bank_view" && args?.isin)) return;
-  throw new Error("No hay movimientos cargados. Pide al cliente sus ficheros (el Excel de movimientos y los PDF del banco, con la ruta de cada uno) o una captura de sus posiciones, o carga el ejemplo con load_example.");
+  throw new Error(`No hay movimientos cargados. ${SIN_DATOS}`);
 }
+
+const SIN_DATOS =
+  "Pide al cliente sus ficheros (el Excel de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Para probar, load_example carga una cartera de ejemplo.";
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {

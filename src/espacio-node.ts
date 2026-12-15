@@ -136,7 +136,7 @@ export class EspacioCarpeta implements Espacio {
     await rm(join(this.dir, MANIFIESTO), { force: true });
     this.propia = await this.construir(await cargarCarpeta(this.dir, true));
     return copiados.length
-      ? `Borrados ${copiados.length} ficheros de ${this.dir}: ${copiados.join(", ")}. La caché de precios se conserva.`
+      ? `Borrados ${copiados.length === 1 ? "1 fichero" : `${copiados.length} ficheros`} de ${this.dir}: ${copiados.join(", ")}. La caché de precios se conserva.`
       : "No había nada cargado.";
   }
 }

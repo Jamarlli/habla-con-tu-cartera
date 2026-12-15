@@ -1,5 +1,5 @@
 // Llama a una herramienta del MCP como lo haría el asistente del usuario e imprime la respuesta.
-//   node --import tsx scripts/llamar.ts stdio get_positions '{"fecha":"2026-04-16"}' [--datos carpeta]
+//   node --import tsx scripts/llamar.ts stdio get_positions '{"fecha":"2026-04-16"}' [--datos carpeta]   (sin --datos, el ejemplo)
 //   node --import tsx scripts/llamar.ts https://…/mcp get_bank_view '{"isin":"oro"}'
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -12,7 +12,7 @@ const [destino, nombre, json = "{}"] = args.filter((a, i) => a !== "--datos" && 
 const cliente = new Client({ name: "llamar", version: "1.0.0" });
 await cliente.connect(
   destino === "stdio"
-    ? new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", "src/mcp-stdio.ts", ...(datos ? ["--datos", datos] : [])] })
+    ? new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", "src/mcp-stdio.ts", ...(datos ? ["--datos", datos] : ["--ejemplo"])] })
     : new StreamableHTTPClientTransport(new URL(destino)),
 );
 const r = (await cliente.callTool({ name: nombre, arguments: JSON.parse(json) })) as { isError?: boolean; content: { text: string }[] };

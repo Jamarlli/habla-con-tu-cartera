@@ -1,6 +1,9 @@
 // Pasa preguntas a Claude conectado solo a este MCP y comprueba la respuesta.
 //   node --import tsx evals/correr.ts evals/propias.yaml [--solo P01,P02] [--modelo sonnet] [--datos carpeta]
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Un yaml con `carpeta_por_pregunta: true` y `preguntas:` arranca el servidor vacío, con una carpeta de trabajo nueva
+// para cada pregunta; en el texto de la pregunta, {RETO} es una copia de los ficheros del reto.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { RAIZ, prepararClaude } from "./claude.js";
@@ -15,8 +18,19 @@ const solo = opcion("--solo")?.split(",");
 const modelo = opcion("--modelo") ?? "sonnet";
 const datos = opcion("--datos");
 
-const preguntas = (parse(readFileSync(fichero, "utf8")) as Pregunta[]).filter((p) => !solo || solo.includes(p.id));
-const lanzar = prepararClaude("evals-cartera-tmp", datos);
+const yaml = parse(readFileSync(fichero, "utf8")) as Pregunta[] | { carpeta_por_pregunta?: boolean; preguntas: Pregunta[] };
+const porPregunta = !Array.isArray(yaml) && !!yaml.carpeta_por_pregunta;
+const preguntas = (Array.isArray(yaml) ? yaml : yaml.preguntas).filter((p) => !solo || solo.includes(p.id));
+const lanzarFijo = porPregunta ? null : prepararClaude("evals-cartera-tmp", datos);
+
+/** Con carpeta por pregunta: un servidor vacío sobre una carpeta nueva, y una copia del reto para cargar. */
+function lanzador(p: Pregunta) {
+  if (lanzarFijo) return { lanzar: lanzarFijo, texto: p.pregunta };
+  const base = join(tmpdir(), "evals-cartera-vacio", p.id);
+  rmSync(base, { recursive: true, force: true });
+  cpSync(join(RAIZ, "data", "reto"), join(base, "reto"), { recursive: true });
+  return { lanzar: prepararClaude(`evals-vacio-${p.id}`, undefined, join(base, "espacio")), texto: p.pregunta.replaceAll("{RETO}", join(base, "reto")) };
+}
 
 /** Números de un texto en castellano o inglés: «28.910,05», «4710.05», «17,3 %», «612,268178». */
 export function numeros(t: string): number[] {
@@ -36,9 +50,10 @@ function numerosJson(t: string): number[] {
   return [...t.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 }
 
-function correrClaude(pregunta: string): Promise<{ final: string; llamadas: { nombre: string; args: unknown }[]; salidas: string[]; error?: string }> {
+function correrClaude(p0: Pregunta): Promise<{ final: string; llamadas: { nombre: string; args: unknown }[]; salidas: string[]; error?: string }> {
   return new Promise((ok) => {
-    const p = lanzar(pregunta, { modelo });
+    const { lanzar, texto } = lanzador(p0);
+    const p = lanzar(texto, { modelo });
     let buf = "";
     let err = "";
     p.stdout.on("data", (d) => (buf += d));
@@ -109,7 +124,7 @@ const resultados = [];
 let bien = 0;
 for (const p of preguntas) {
   const t = Date.now();
-  const r = await correrClaude(p.pregunta);
+  const r = await correrClaude(p);
   const sinMcp = !r.llamadas.length && /no tengo acceso a ninguna herramienta|no tengo ninguna herramienta/i.test(r.final);
   const e = r.error || sinMcp
     ? { fallos: [`error del ejecutor: ${r.error ?? "el servidor MCP no llegó a conectar"}`], sospechosas: [], citasMalas: [] }
