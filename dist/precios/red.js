@@ -1,0 +1,64 @@
+/** Peticiones a las fuentes: como mucho 4 a la vez, 8 s cada una y un plazo total por llamada a herramienta. */
+export const NAVEGADOR = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36",
+    Accept: "application/json, text/plain, */*",
+    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+};
+export class Red {
+    f;
+    opciones;
+    inicio;
+    activas = 0;
+    cola = [];
+    limite;
+    peticiones = 0;
+    constructor(f, opciones = {}, inicio = Date.now()) {
+        this.f = f;
+        this.opciones = opciones;
+        this.inicio = inicio;
+        this.limite = opciones.aLaVez ?? 4;
+    }
+    /** Un plazo nuevo (se llama al empezar cada herramienta). */
+    reiniciar() {
+        this.inicio = Date.now();
+        this.peticiones = 0;
+    }
+    quedaTiempo() {
+        return Date.now() - this.inicio < (this.opciones.plazoMs ?? 25_000);
+    }
+    async turno() {
+        if (this.activas < this.limite) {
+            this.activas++;
+            return;
+        }
+        await new Promise((r) => this.cola.push(r));
+        this.activas++;
+    }
+    soltar() {
+        this.activas--;
+        this.cola.shift()?.();
+    }
+    async texto(url, init = {}) {
+        if (!this.quedaTiempo())
+            throw new Error("se acabó el tiempo de esta consulta");
+        if (this.opciones.maxPeticiones !== undefined && this.peticiones >= this.opciones.maxPeticiones)
+            throw new Error("demasiadas peticiones en una consulta");
+        this.peticiones++;
+        await this.turno();
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), this.opciones.porPeticionMs ?? 8_000);
+        try {
+            const r = await this.f(url, { ...init, headers: { ...NAVEGADOR, ...init.headers }, signal: ctl.signal });
+            if (!r.ok)
+                throw new Error(`HTTP ${r.status}`);
+            return await r.text();
+        }
+        finally {
+            clearTimeout(t);
+            this.soltar();
+        }
+    }
+    async json(url, init = {}) {
+        return JSON.parse(await this.texto(url, init));
+    }
+}

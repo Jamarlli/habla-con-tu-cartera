@@ -1,6 +1,6 @@
 # Habla con tu cartera
 
-Un servidor MCP para que un cliente pregunte por su cartera de inversión a su propio asistente (Claude, ChatGPT o el que use) y le conteste con cifras exactas y con lo que dicen los informes del banco, citando documento y página.
+Un servidor MCP para que un cliente pregunte por su cartera de inversión a su propio asistente y le conteste con cifras exactas, con precios de mercado de fuentes que dice cuáles son y con lo que dicen los informes del banco, citando documento y página.
 
 Lo hice para el reto de GPTadvisor «Habla con tu cartera». El material (un Excel de movimientos y siete PDF) es ficticio y está en `data/reto`.
 
@@ -15,15 +15,17 @@ https://habla-con-tu-cartera.jamarlli.workers.dev/mcp
 - **Claude** (web o escritorio): Ajustes → Conectores → Añadir conector personalizado → pega la URL.
 - **Claude Code**: `claude mcp add --transport http cartera https://habla-con-tu-cartera.jamarlli.workers.dev/mcp`
 
-**Con otros datos**, en local (Node 20 o posterior). Pon en una carpeta el Excel de movimientos y los PDF que quieras, y conecta tu asistente a:
+**Con tus datos**, en local (Node 20 o posterior). Conecta tu asistente a:
 
 ```
-npx -y github:Jamarlli/habla-con-tu-cartera --datos <carpeta>
+npx -y github:Jamarlli/habla-con-tu-cartera
 ```
 
-En Claude Code: `claude mcp add cartera -- npx -y github:Jamarlli/habla-con-tu-cartera --datos <carpeta>`. Sin `--datos` usa el material del reto.
+En Claude Code: `claude mcp add cartera -- npx -y github:Jamarlli/habla-con-tu-cartera`.
 
-La URL pública solo sirve el material del reto. Para probar con otro Excel hay que usar el comando local; el código es el mismo.
+Arranca vacío y el asistente te pide tus datos: la ruta del Excel de movimientos y de los PDF del banco, o lo que ves en una captura de tu app (producto, valor y, si salen, participaciones y ganancia). Los guarda en tu ordenador, en `~/.habla-con-tu-cartera/datos/` (o en `HABLA_CARTERA_DIR`), y la caché de precios en `~/.habla-con-tu-cartera/cache/` (o en `HABLA_CARTERA_CACHE`). Con `--ejemplo` arranca con el material del reto, y con `--datos <carpeta>`, con los ficheros de esa carpeta; en los dos casos no se carga ni se borra nada.
+
+La URL pública solo sirve el material del reto. Para usar tus datos hay que usar el comando local; el código es el mismo.
 
 Preguntas para empezar:
 
@@ -32,6 +34,8 @@ Preguntas para empezar:
 - ¿Cuánto gané o perdí con el oro?
 - ¿Qué opina el banco del fondo de semiconductores que tengo?
 - ¿Cuánto vale mi cartera el 16 de abril?
+- Hazme un gráfico de cómo ha evolucionado mi cartera.
+- ¿Hice bien en vender el oro en octubre?
 
 ## Cómo funciona
 
@@ -50,16 +54,41 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `search_documents` | Buscar en los informes, con documento y página |
 | `get_bank_view` | Qué dice el banco de un producto o tema, y la posición del cliente en él |
 | `simulate_sale` | Qué pasaría al vender un producto o toda la cartera: lotes FIFO, ganancia y retención estimadas al último precio o a uno supuesto |
+| `get_price_history` | Precios de cierre de un producto (de la cartera o cualquier ISIN) entre dos fechas, con su fuente |
+| `get_value_history` | El valor de la cartera cada día con precios de mercado, lo aportado, la ganancia y un índice de rentabilidad que no se mueve con las aportaciones |
+| `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
+| `load_files` | Cargar el Excel y los PDF del cliente por su ruta (solo en local) |
+| `load_positions` | Cargar lo que había en una cuenta, leído de una captura (solo en local) |
+| `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
+| `clear_data` | Borrar lo cargado (solo en local) |
 
 ### Reglas de cálculo
 
 - **Coste fiscal FIFO** por lotes. La comisión de compra va al coste; la de venta resta del importe.
 - **Traspasos entre fondos**: no tributan. El fondo destino hereda los lotes del origen con su fecha y su coste. Mientras el dinero está en camino, cuenta en el patrimonio como «traspaso en curso».
 - **Retenciones**: son impuesto adelantado, no pérdida. Restan del efectivo pero no de la ganancia.
-- **Precios**: no hay cotizaciones actuales, así que cada producto se valora con el precio de su última operación y se dice de qué fecha es. Si ese precio tiene más de 30 días, la herramienta avisa.
+- **Precios**: las once primeras herramientas valoran cada producto con el precio de su última operación y dicen de qué fecha es (si tiene más de 30 días, avisan). Las de precios de mercado usan los de la sección siguiente.
+- **Evolución diaria**: las participaciones y el efectivo de cada día salen del mismo cálculo que el resto; solo cambia el precio. El índice de rentabilidad es TWR: encadena la variación de cada día descontando lo que entra o sale, así que una aportación no lo mueve. Con los movimientos del reto, el valor del 30-10-2026 con precios de mercado da los mismos 28.910,05 € que con el precio de las operaciones.
+- **Decisiones**: se juzgan con lo que pasó después, con un margen de ±2 % para «neutro». Una compra sale «a favor» si lo comprado vale más; una venta, si lo vendido vale menos; un traspaso, si lo que llegó al destino vale más que lo que salió; una retirada, si la cartera bajó después. No es un consejo.
 - **Rentabilidad**: ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas). Se da sobre lo aportado y como TIR (pondera cuánto dinero estuvo y cuánto tiempo). Un periodo de menos de un año no se anualiza.
 - **Redondeo**: como el ROUND de Excel, para que las cifras cuadren con las del extracto.
 - **Saldo**: el efectivo se recalcula fila a fila y se compara con la columna Saldo del Excel. Si no cuadra, se avisa.
+
+### Precios de mercado
+
+Para cada producto se prueba primero la fuente más oficial y se usa la primera cuya serie cuadra con los precios de las operaciones del Excel (en un fondo, al céntimo; en un cotizado, dentro del mínimo y el máximo del día):
+
+- **Fondos**: la gestora (Vanguard) y, si no, Morningstar.
+- **Acciones**: la bolsa (BME en Madrid; Euronext en París, Ámsterdam, Bruselas y Lisboa) y, si no, Yahoo Finance, Boursorama y Morningstar.
+- **ETF y ETC**: Yahoo Finance, Boursorama y Morningstar.
+- **Acciones y ETF de EE. UU.**: Nasdaq y, si no, los anteriores.
+- **Divisas**: el cambio de referencia del BCE.
+
+Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra con las operaciones. Si ninguna fuente tiene un producto, se valora con el precio de su última operación y se avisa. Son fuentes públicas que se usan aquí para uso personal y sin ánimo comercial. `scripts/precios-vivo.ts` comprueba la cadena contra la red con precios conocidos.
+
+### Capturas
+
+Con `load_positions`, cada posición de una captura entra como si se hubiera aportado ese día a su valor: la rentabilidad se cuenta desde la captura y la ganancia anterior se guarda aparte. Su coste es su valor en la captura, no el coste fiscal real, y las herramientas lo dicen. Un producto no puede estar a la vez en el Excel y en una captura.
 
 ### Los informes
 
@@ -75,16 +104,17 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 118 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros.
-- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a todas las herramientas.
-- `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir.
+- `npm test`: 142 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 18 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
+- `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
+- `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
 
 ## Desarrollo
 
 ```
 npm install
 npm test
-npm run mcp                      # servidor por stdio con data/reto
+npm run mcp -- --ejemplo         # servidor por stdio con data/reto
 npm run empaquetar && npm run dev  # Worker en local (Cloudflare)
 npm run build                    # dist/, que se versiona para que funcione npx
 npm run panel                    # panel de pruebas en http://127.0.0.1:4321

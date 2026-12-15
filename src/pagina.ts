@@ -36,7 +36,7 @@ export function pagina(origen: string, herramientas: { nombre: string; titulo: s
 </head>
 <body>
 <h1>Habla con tu cartera</h1>
-<p class="gris">Servidor MCP para que un cliente pregunte por su cartera de inversión a su propio asistente (Claude, ChatGPT…) y reciba cifras exactas y citas de los informes del banco.</p>
+<p class="gris">Servidor MCP para que un cliente pregunte por su cartera de inversión a su propio asistente y reciba cifras exactas, precios de mercado con su fuente y citas de los informes del banco.</p>
 
 <h2>Conectarlo</h2>
 <code class="url">${esc(mcp)}</code>

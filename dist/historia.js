@@ -1,0 +1,371 @@
+/** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
+import { DIAS_TRASPASO, EPS, valorEnCurso } from "./core/ledger.js";
+import { claseDe, ultimaHasta } from "./precios/index.js";
+const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
+const masDias = (f, n) => dia(Date.parse(f) + n * 86400_000);
+const eur = (x) => Math.round(x * 100) / 100;
+const pct = (x) => (x === null || !Number.isFinite(x) ? null : Math.round(x * 10000) / 100);
+const suma = (xs) => xs.reduce((a, b) => a + b, 0);
+const esHabil = (f) => {
+    const d = new Date(f + "T00:00:00Z").getUTCDay();
+    return d !== 0 && d !== 6;
+};
+/** Fecha + n meses; si ese día no existe (31 de abril), el último del mes. */
+export function masMeses(f, n) {
+    const [y, m, d] = f.split("-").map(Number);
+    const total = y * 12 + (m - 1) + n;
+    const yy = Math.floor(total / 12);
+    const mm = (total % 12) + 1;
+    const ultimo = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    return `${yy}-${String(mm).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
+}
+export function instrumento(c, isin) {
+    const f = c.ficha(isin);
+    return { isin, clase: claseDe(c.tipo(isin)), mercado: f?.mercado, ticker: f?.ticker, vanguard: f?.vanguard };
+}
+/** Precios de las operaciones del Excel (no de las capturas), para comprobar la fuente. */
+export function operaciones(c, isin) {
+    return c.movs
+        .filter((m) => m.isin === isin && !m.origen && m.precio !== null && m.precio > 0 && ["Compra", "Venta", "Traspaso salida", "Traspaso entrada"].includes(m.tipo))
+        .map((m) => ({ fecha: m.fecha, precio: m.precio, divisa: m.divisa }));
+}
+/** Series de mercado de varios productos a la vez (lo que falle queda en `errores`). */
+export async function mercado(c, precios, isins, desde, hasta) {
+    const m = { series: new Map(), fechas: new Map(), errores: new Map() };
+    await Promise.all(isins.map(async (isin) => {
+        try {
+            const s = await precios.serie(instrumento(c, isin), desde, hasta, operaciones(c, isin));
+            m.series.set(isin, s);
+            m.fechas.set(isin, s.puntos.map((p) => p.fecha));
+        }
+        catch (e) {
+            m.errores.set(isin, e.message);
+        }
+    }));
+    return m;
+}
+/** Último precio de mercado en o antes de `f` (en euros), o null. */
+export function precioEn(m, isin, f) {
+    const fs = m.fechas.get(isin);
+    if (!fs)
+        return null;
+    const k = ultimaHasta(fs, f);
+    if (!k)
+        return null;
+    const p = m.series.get(isin).puntos[fs.indexOf(k)];
+    return { fecha: k, precio: p.precio_eur };
+}
+function resumenFuentes(c, m) {
+    const out = {};
+    for (const [isin, s] of m.series) {
+        out[isin] = { producto: c.final.productos.get(isin) ?? isin, fuente: s.fuente, web: s.web, oficial: s.oficial, marca: s.marca, tramos: s.tramos, comprobacion: s.comprobacion, avisos: s.avisos };
+    }
+    for (const [isin, e] of m.errores) {
+        out[isin] = { producto: c.final.productos.get(isin) ?? isin, marca: "ultima_operacion", motivo: e };
+    }
+    return out;
+}
+function foto(e) {
+    const q = new Map();
+    for (const [isin, l] of e.lotes) {
+        const n = suma(l.map((x) => x.participaciones));
+        if (n > EPS)
+            q.set(isin, n);
+    }
+    return {
+        q,
+        precioHoja: new Map([...e.precios].map(([k, v]) => [k, v.precio])),
+        efectivo: e.efectivo,
+        enCurso: suma(e.enTransito.map(valorEnCurso)),
+        entra: e.aportaciones - e.retiradas - e.retenciones,
+    };
+}
+/**
+ * Valor de la cartera cada día hábil de [desde, hasta] con precios de mercado.
+ * Participaciones, efectivo y traspasos en curso salen del motor (repasar) en cada fecha en que algo cambia.
+ */
+export async function historia(c, precios, desde, hasta) {
+    const avisos = [];
+    const base = masDias(desde, -1); // como get_performance: el patrimonio al cierre del día anterior
+    // fechas en que cambia algo: movimientos, traspasos que se dan por idos y el día base
+    const cambios = new Set([base]);
+    for (const m of c.movs)
+        if (m.fecha >= desde && m.fecha <= hasta)
+            cambios.add(m.fecha);
+    for (const r of c.final.retiradasEspecie)
+        if (r.fecha >= desde && r.fecha <= hasta)
+            cambios.add(r.fecha);
+    for (const t of c.final.enTransito) {
+        const f = masDias(t.fechaSalida, DIAS_TRASPASO + 1);
+        if (f >= desde && f <= hasta)
+            cambios.add(f);
+    }
+    const fechasCambio = [...cambios].sort();
+    const fotos = new Map(fechasCambio.map((f) => [f, foto(c.estado(f))]));
+    const isins = [...new Set([...fotos.values()].flatMap((f) => [...f.q.keys()]))];
+    const m = await mercado(c, precios, isins, masDias(desde, -10), hasta);
+    for (const [isin, e] of m.errores)
+        avisos.push(`${c.final.productos.get(isin) ?? isin}: ${e} Se valora con el precio de su última operación.`);
+    const dias = [];
+    for (let f = desde; f <= hasta; f = masDias(f, 1))
+        if (esHabil(f) || f === hasta)
+            dias.push(f);
+    const valorar = (f, fo) => {
+        let invertido = 0;
+        const sin = [];
+        for (const [isin, q] of fo.q) {
+            const p = precioEn(m, isin, f);
+            if (p)
+                invertido += q * p.precio;
+            else {
+                invertido += q * (fo.precioHoja.get(isin) ?? 0);
+                sin.push(isin);
+            }
+        }
+        return { invertido, sin, total: invertido + fo.efectivo + fo.enCurso };
+    };
+    const f0 = fotos.get(base);
+    const v0 = valorar(base, f0).total;
+    let vPrev = v0;
+    let entraPrev = f0.entra;
+    let indice = 100;
+    const diarios = [];
+    for (const f of dias) {
+        const fo = fotos.get(ultimaHasta(fechasCambio, f));
+        const v = valorar(f, fo);
+        const flujo = fo.entra - entraPrev; // lo que entró (o salió) desde el día anterior, fines de semana incluidos
+        if (vPrev + flujo > EPS)
+            indice *= v.total / (vPrev + flujo);
+        diarios.push({
+            fecha: f,
+            valor_eur: eur(v.total),
+            invertido_eur: eur(v.invertido),
+            efectivo_eur: eur(fo.efectivo),
+            traspasos_en_curso_eur: eur(fo.enCurso),
+            aportado_neto_eur: eur(fo.entra - f0.entra),
+            ganancia_eur: eur(v.total - v0 - (fo.entra - f0.entra)),
+            indice_twr: Math.round(indice * 100) / 100,
+            ...(v.sin.length ? { sin_mercado: v.sin } : {}),
+        });
+        vPrev = v.total;
+        entraPrev = fo.entra;
+    }
+    if (hasta > c.corte && c.corte)
+        avisos.push(`Los movimientos llegan hasta el ${c.corte}: a partir de ahí se supone que la cartera no cambió (mismas participaciones y efectivo).`);
+    return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos };
+}
+/** Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último. */
+export function muestrear(ps, max = 400) {
+    if (ps.length <= max)
+        return { puntos: ps, frecuencia: "diaria" };
+    const ultimoDe = (clave) => ps.filter((p, i) => i === ps.length - 1 || clave(ps[i + 1].fecha) !== clave(p.fecha));
+    const semana = (f) => {
+        const d = new Date(f + "T00:00:00Z");
+        return dia(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400_000); // lunes de su semana
+    };
+    const sem = ultimoDe(semana);
+    if (sem.length <= max)
+        return { puntos: sem, frecuencia: "semanal" };
+    return { puntos: ultimoDe((f) => f.slice(0, 7)), frecuencia: "mensual" };
+}
+export function valorHistorico(c, h) {
+    const { puntos, frecuencia } = muestrear(h.diarios);
+    const ds = h.diarios;
+    const max = ds.reduce((a, p) => (p.valor_eur > a.valor_eur ? p : a), ds[0]);
+    const min = ds.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), ds[0]);
+    const ult = ds[ds.length - 1];
+    const eventos = c.movs
+        .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.tipo !== "Traspaso entrada")
+        .slice(0, 200)
+        .map((m) => {
+        const t = m.tipo === "Traspaso salida" ? c.final.traspasos.find((x) => x.filaSalida === m.fila) : null;
+        return {
+            fecha: m.fecha,
+            tipo: m.tipo === "Traspaso salida" ? "Traspaso" : m.tipo,
+            producto: t ? `${m.producto} → ${t.productoDestino ?? "en curso"}` : m.producto || null,
+            importe_eur: eur(m.importe),
+        };
+    });
+    return {
+        desde: h.desde,
+        hasta: h.hasta,
+        frecuencia,
+        resumen: ult
+            ? {
+                valor_inicial_eur: h.inicial,
+                valor_final_eur: ult.valor_eur,
+                aportado_neto_en_el_periodo_eur: ult.aportado_neto_eur,
+                ganancia_en_el_periodo_eur: ult.ganancia_eur,
+                rentabilidad_twr_pct: pct(ult.indice_twr / 100 - 1),
+                maximo: { fecha: max.fecha, valor_eur: max.valor_eur },
+                minimo: { fecha: min.fecha, valor_eur: min.valor_eur },
+            }
+            : null,
+        puntos,
+        precios: resumenFuentes(c, h.mercado),
+        eventos,
+    };
+}
+const UMBRAL = 0.02;
+const HORIZONTES = [1, 3, 6, 12];
+/** Qué pasó después de cada decisión: compras, ventas, traspasos y retiradas. */
+export async function evaluarDecisiones(c, precios, o) {
+    const avisos = [];
+    const tipos = new Set(o.tipos?.length ? o.tipos : ["compra", "venta", "traspaso", "retirada"]);
+    if (o.producto)
+        tipos.delete("retirada");
+    const dentro = (f) => (!o.desde || f >= o.desde) && (!o.hasta || f <= o.hasta) && (!o.fecha_final || f <= o.fecha_final);
+    const delProducto = (...isins) => !o.producto || isins.includes(o.producto);
+    const ds = [];
+    const hoy = precios.hoy();
+    const finalPedido = o.fecha_final ?? masDias(hoy, -1);
+    for (const mv of c.movs) {
+        if (mv.origen || !mv.isin || !dentro(mv.fecha))
+            continue;
+        if (mv.tipo === "Compra" && tipos.has("compra") && delProducto(mv.isin))
+            ds.push({ fecha: mv.fecha, tipo: "compra", isins: [mv.isin], hacer: () => compraOVenta(mv.fecha, "compra", mv.isin, mv.producto, mv.participaciones, mv.importe + mv.comision, mv.precio, [mv.fila]) });
+    }
+    for (const v of c.final.ventas) {
+        if (tipos.has("venta") && dentro(v.fecha) && delProducto(v.isin))
+            ds.push({ fecha: v.fecha, tipo: "venta", isins: [v.isin], hacer: () => compraOVenta(v.fecha, "venta", v.isin, v.producto, v.participaciones, v.importe - v.comision, Math.round((v.importe / v.participaciones) * 1e6) / 1e6 || null, [v.fila], { ganancia_de_la_venta_eur: eur(v.ganancia) }) });
+    }
+    for (const t of c.final.traspasos) {
+        if (tipos.has("traspaso") && dentro(t.fechaSalida) && delProducto(t.isinOrigen, ...t.isinesDestino))
+            ds.push({ fecha: t.fechaSalida, tipo: "traspaso", isins: [t.isinOrigen, ...t.isinesDestino], hacer: () => traspaso(t) });
+    }
+    const retiradas = tipos.has("retirada") ? c.movs.filter((mv) => mv.tipo === "Retirada" && !mv.origen && dentro(mv.fecha)) : [];
+    for (const r of retiradas)
+        ds.push({ fecha: r.fecha, tipo: "retirada", isins: [], hacer: () => retirada(r.fecha, r.importe, r.fila) });
+    ds.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    const TOPE = 100;
+    const elegidas = ds.length > TOPE ? ds.slice(-TOPE) : ds;
+    if (ds.length > TOPE)
+        avisos.push(`Hay ${ds.length} decisiones; se muestran las ${TOPE} más recientes. Filtra por fechas, producto o tipo para ver las demás.`);
+    if (!elegidas.length)
+        return { datos: { decisiones: [], resumen: null }, avisos: ["No hay decisiones con esos filtros."], filas: [], precios: {} };
+    const isins = [...new Set(elegidas.flatMap((d) => d.isins))];
+    const primera = elegidas[0].fecha;
+    const m = await mercado(c, precios, isins, masDias(primera, -31), finalPedido);
+    const ultimas = [...m.series.values()].map((s) => s.puntos[s.puntos.length - 1]?.fecha).filter(Boolean).sort();
+    const fechaFinal = o.fecha_final ?? ultimas[ultimas.length - 1] ?? finalPedido;
+    let hist = null;
+    if (retiradas.length && elegidas.some((d) => d.tipo === "retirada"))
+        hist = await historia(c, precios, primera, fechaFinal);
+    const filas = [];
+    const P = (isin, f) => precioEn(m, isin, f);
+    const veredicto = (x, buenoSiSube) => (x === null ? "sin juzgar" : x > UMBRAL ? (buenoSiSube ? "a favor" : "en contra") : x < -UMBRAL ? (buenoSiSube ? "en contra" : "a favor") : "neutro");
+    const horizontes = (f, medir) => Object.fromEntries(HORIZONTES.map((n) => {
+        const h = masMeses(f, n);
+        return [`${n}m`, h > fechaFinal ? null : pct(medir(h))];
+    }));
+    const rango = (isin, f) => {
+        const s = m.series.get(isin);
+        if (!s)
+            return null;
+        const [a, b] = [masDias(f, -30), masDias(f, 30)];
+        const ps = s.puntos.filter((p) => p.fecha >= a && p.fecha <= b && p.fecha <= fechaFinal);
+        if (!ps.length)
+            return null;
+        const lo = ps.reduce((a, p) => (p.precio_eur < a.precio_eur ? p : a));
+        const hi = ps.reduce((a, p) => (p.precio_eur > a.precio_eur ? p : a));
+        return { minimo: { fecha: lo.fecha, precio_eur: lo.precio_eur }, maximo: { fecha: hi.fecha, precio_eur: hi.precio_eur } };
+    };
+    const sinMercado = (isin) => `Sin precios de mercado de ${c.final.productos.get(isin) ?? isin}${m.errores.has(isin) ? ` (${m.errores.get(isin)})` : ""}.`;
+    function compraOVenta(fecha, tipo, isin, producto, q, importe, precio, fs, extra = {}) {
+        filas.push(...fs);
+        const fin = P(isin, fechaFinal);
+        const base = { fecha, tipo, isin, producto, participaciones: Math.round(q * 1e6) / 1e6, importe_eur: eur(importe), precio_operacion: precio, ...extra };
+        if (!fin || !precio)
+            return { ...base, veredicto: "sin juzgar", motivo: sinMercado(isin) };
+        const valorFinal = q * fin.precio;
+        const dif = valorFinal / importe - 1;
+        return {
+            ...base,
+            fecha_final: fin.fecha,
+            precio_final_eur: fin.precio,
+            valor_final_de_esas_participaciones_eur: eur(valorFinal),
+            diferencia_pct: pct(dif),
+            veredicto: veredicto(dif, tipo === "compra"),
+            motivo: tipo === "compra"
+                ? `Lo comprado por ${eur(importe)} € valdría ${eur(valorFinal)} € el ${fin.fecha}.`
+                : `Lo vendido por ${eur(importe)} € valdría ${eur(valorFinal)} € el ${fin.fecha} si no se hubiera vendido.`,
+            precio_despues_pct: horizontes(fecha, (h) => {
+                const p = P(isin, h);
+                return p ? p.precio / precio - 1 : null;
+            }),
+            rango_30_dias: rango(isin, fecha),
+        };
+    }
+    function traspaso(t) {
+        filas.push(t.filaSalida, ...t.destinos.map((d) => d.fila));
+        const base = { fecha: t.fechaSalida, tipo: "traspaso", isin: t.isinOrigen, producto: `${t.productoOrigen} → ${t.productoDestino ?? "en curso"}`, importe_eur: eur(t.valorSalida) };
+        if (!t.destinos.length || t.pendiente > EPS)
+            return { ...base, veredicto: "sin juzgar", motivo: "El traspaso no ha llegado entero a su destino (en curso o a otra entidad)." };
+        const desdeF = t.destinos.map((d) => d.fecha).sort().pop();
+        const relacion = (f) => {
+            const po = P(t.isinOrigen, f);
+            const pd = t.destinos.map((d) => ({ d, p: P(d.isin, f) }));
+            if (!po || pd.some((x) => !x.p))
+                return null;
+            return suma(pd.map((x) => x.d.participaciones * x.p.precio)) / (t.participacionesSalida * t.fraccionConocida * po.precio);
+        };
+        const r = relacion(fechaFinal);
+        const faltan = [t.isinOrigen, ...t.isinesDestino].filter((i) => !m.series.has(i));
+        if (r === null)
+            return { ...base, veredicto: "sin juzgar", motivo: faltan.map(sinMercado).join(" ") || "Faltan precios en esas fechas." };
+        return {
+            ...base,
+            fecha_final: fechaFinal,
+            diferencia_pct: pct(r - 1),
+            veredicto: veredicto(r - 1, true),
+            motivo: `El ${fechaFinal}, lo que llegó al destino vale un ${pct(r - 1)} % ${r >= 1 ? "más" : "menos"} que lo que valdrían las participaciones que salieron si se hubieran quedado.`,
+            despues_pct: horizontes(desdeF, (h) => {
+                const x = relacion(h);
+                return x === null ? null : x - 1;
+            }),
+        };
+    }
+    function retirada(fecha, importe, fila) {
+        filas.push(fila);
+        const base = { fecha, tipo: "retirada", importe_eur: eur(importe) };
+        const ds2 = hist?.diarios ?? [];
+        const fs2 = ds2.map((d) => d.fecha);
+        const idx = (f) => {
+            const k = ultimaHasta(fs2, f);
+            return k ? ds2[fs2.indexOf(k)] : null;
+        };
+        const a = idx(fecha);
+        const b = idx(fechaFinal);
+        if (!a || !b)
+            return { ...base, veredicto: "sin juzgar", motivo: "No hay serie de la cartera en esas fechas." };
+        if (ds2.some((d) => d.fecha >= fecha && d.sin_mercado?.length))
+            return { ...base, veredicto: "sin juzgar", motivo: "Algún producto de la cartera no tiene precios de mercado en ese tramo." };
+        const r = b.indice_twr / a.indice_twr - 1;
+        return {
+            ...base,
+            fecha_final: b.fecha,
+            rentabilidad_de_la_cartera_despues_pct: pct(r),
+            veredicto: veredicto(r, false),
+            motivo: `Desde la retirada, la cartera rindió un ${pct(r)} % (TWR): ese dinero, dentro, ${r >= 0 ? "habría ganado" : "habría perdido"} unos ${eur(Math.abs(importe * r))} €.`,
+            despues_pct: horizontes(fecha, (h) => {
+                const x = idx(h);
+                return x ? x.indice_twr / a.indice_twr - 1 : null;
+            }),
+        };
+    }
+    const decisiones = elegidas.map((d) => d.hacer());
+    const cuenta = (v) => decisiones.filter((d) => d.veredicto === v).length;
+    if (hist)
+        avisos.push(...hist.avisos);
+    avisos.push(`Se juzga con lo que pasó después (hasta el ${fechaFinal}), no con lo que se sabía al decidir. «a favor» y «en contra» usan un margen de ±${UMBRAL * 100} %. No es un consejo de inversión.`);
+    return {
+        datos: {
+            fecha_final: fechaFinal,
+            resumen: { decisiones: decisiones.length, a_favor: cuenta("a favor"), en_contra: cuenta("en contra"), neutro: cuenta("neutro"), sin_juzgar: cuenta("sin juzgar") },
+            decisiones,
+        },
+        avisos,
+        filas,
+        precios: resumenFuentes(c, m),
+    };
+}

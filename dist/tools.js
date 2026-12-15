@@ -5,18 +5,22 @@ import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca } from "./core/documentos.js";
 import { coherencia } from "./core/coherencia.js";
 import { puntuar, tipoPorNombre } from "./core/catalogo.js";
+import { movimientosDeCapturas } from "./core/capturas.js";
 import { TIPOS } from "./core/types.js";
 const eur = redondear2;
 const pct = (x) => (x === null ? null : Math.round(x * 10000) / 100);
 const q6 = (x) => Math.round(x * 1e6) / 1e6;
 const fmt = (f) => f.split("-").reverse().join("-");
-export const REGLAS = "Reglas: toda cifra que des debe salir de una herramienta (no sumes ni calcules tú: pide el dato). " +
-    "Di siempre la fecha de los precios: no hay cotizaciones de hoy. " +
+export const REGLAS = "Reglas: toda cifra que des debe salir de una herramienta (no sumes, restes ni calcules tú, tampoco entre cifras de dos herramientas: pide el dato). " +
+    "Di siempre la fecha de los precios. get_positions, get_performance y las demás valoran con el precio de la última operación de cada producto (a la fecha de los datos); para precios de mercado de otro día o de hoy usa get_price_history o get_value_history, y di de qué fuente salen y si es oficial. " +
     "Si ninguna herramienta da un dato, di que no lo tienes. " +
     "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
 Tienes herramientas que leen sus movimientos (Excel) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
+Si no hay datos, pide al cliente sus ficheros (la ruta del Excel de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
+Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado del último día de get_value_history, diciendo la fecha de cada una.
 Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
 ${REGLAS}
 Responde en el idioma del cliente, claro y breve, con las cifras redondeadas como las da la herramienta y diciendo de dónde salen.`;
@@ -28,21 +32,29 @@ export class Cartera {
     cuenta;
     bib;
     cat;
+    /** Fecha del último y del primer movimiento («» si la cartera está vacía). */
     corte;
     primera;
+    /** El Excel de movimientos («» si no hay). */
     fichero;
+    /** Fichero de cada fila que no es del Excel (las de las capturas). */
+    origenDeFila = new Map();
     coherencias;
     final;
     constructor(datos, cat) {
-        const lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera);
-        if (!lectura.movimientos.length)
+        const lectura = datos.movimientos ? leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera) : { movimientos: [], avisos: [] };
+        if (datos.movimientos && !lectura.movimientos.length)
             throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
-        this.movs = lectura.movimientos;
-        this.fichero = datos.movimientos.fichero;
+        const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
+        for (const m of deCapturas)
+            this.origenDeFila.set(m.fila, m.origen);
+        // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
+        this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
+        this.fichero = datos.movimientos?.fichero ?? "";
         this.cuenta = datos.cuenta;
         this.cat = cat;
-        this.primera = this.movs[0].fecha;
-        this.corte = this.movs[this.movs.length - 1].fecha;
+        this.primera = this.movs[0]?.fecha ?? "";
+        this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
         const r = repasar(this.movs);
         this.final = r.estado;
         this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos])];
@@ -91,7 +103,7 @@ export class Cartera {
         const out = [];
         if (fechas.length) {
             const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
-            out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.`);
+            out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores. Para precios de mercado, usa get_price_history o get_value_history.`);
         }
         for (const p of ps) {
             if (p.fechaPrecio) {
@@ -105,10 +117,10 @@ export class Cartera {
         return out;
     }
 }
-function res(datos, fuentes, a_fecha, avisos = []) {
+export function res(datos, fuentes, a_fecha, avisos = []) {
     return { datos, fuentes, a_fecha, avisos: [...new Set(avisos)] };
 }
-const fecha = z
+export const fecha = z
     .string()
     .describe("Fecha en formato aaaa-mm-dd (también vale dd/mm/aaaa)")
     .transform((s, ctx) => {
@@ -128,7 +140,7 @@ function resolver(c, texto) {
     return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
 }
 /** ISIN de un producto que el cliente ha tenido, a partir de su ISIN o de cómo lo nombra. */
-function idProducto(c, texto) {
+export function idProducto(c, texto) {
     const t = texto.trim().toUpperCase();
     if (c.final.productos.has(t))
         return t;
@@ -245,6 +257,16 @@ export const HERRAMIENTAS = [
             REGLAS,
         esquema: {},
         ejecutar: (c) => {
+            const documentos = c.bib.info.map((d) => ({
+                id: d.id,
+                tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
+                titulo: d.titulo,
+                fecha: d.fecha,
+                paginas: d.paginas,
+                coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
+            }));
+            if (!c.movs.length)
+                return res({ movimientos: 0, documentos, que_hacer: SIN_DATOS }, c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })), null, []);
             const pat = patrimonio(c.final);
             return res({
                 titular: c.campo("titular", "cliente"),
@@ -266,15 +288,8 @@ export const HERRAMIENTAS = [
                 },
                 productos_abiertos: [...c.final.lotes.keys()].map((isin) => ({ isin, producto: c.final.productos.get(isin) })),
                 productos_cerrados: [...c.final.productos].filter(([isin]) => !c.final.lotes.has(isin)).map(([isin, producto]) => ({ isin, producto })),
-                documentos: c.bib.info.map((d) => ({
-                    id: d.id,
-                    tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
-                    titulo: d.titulo,
-                    fecha: d.fecha,
-                    paginas: d.paginas,
-                    coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
-                })),
-                cotizaciones_actuales: false,
+                documentos,
+                cotizaciones_actuales: "Estas cifras usan el precio de la última operación de cada producto. Los precios de mercado de cualquier día están en get_price_history y get_value_history.",
             }, [c.fuenteExcel(), ...c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id }))], c.corte, [...c.avisosCarga, ...c.avisoPrecios(c.final, c.corte)]);
         },
     },
@@ -815,8 +830,50 @@ export function retencionFondos(texto) {
     }
     return mejor?.tasa ?? null;
 }
+/** Las filas de las capturas se citan con su fichero, no con el del Excel. */
+function separarFuentes(c, fuentes) {
+    if (!c.origenDeFila.size)
+        return fuentes;
+    const out = [];
+    for (const f of fuentes) {
+        if (f.fichero !== c.fichero || f.documento) {
+            out.push(f);
+            continue;
+        }
+        if (!f.filas) {
+            if (c.fichero)
+                out.push(f);
+            for (const o of new Set(c.origenDeFila.values()))
+                out.push({ fichero: o });
+            continue;
+        }
+        const excel = f.filas.filter((x) => !c.origenDeFila.has(x));
+        if (excel.length)
+            out.push({ fichero: c.fichero, filas: excel });
+        const porOrigen = new Map();
+        for (const x of f.filas) {
+            const o = c.origenDeFila.get(x);
+            if (o)
+                porOrigen.set(o, [...(porOrigen.get(o) ?? []), x]);
+        }
+        for (const [o, filas] of porOrigen)
+            out.push({ fichero: o, filas });
+    }
+    return out;
+}
+/** Lo que se puede hacer sin movimientos: el resumen y buscar en los PDF. */
+const SIN_MOVIMIENTOS = new Set(["get_overview", "search_documents", "get_bank_view"]);
+export function exigirMovimientos(c, nombre, args) {
+    if (c.movs.length)
+        return;
+    if (SIN_MOVIMIENTOS.has(nombre) && !(nombre === "get_bank_view" && args?.isin))
+        return;
+    throw new Error(`No hay movimientos cargados. ${SIN_DATOS}`);
+}
+const SIN_DATOS = "Pide al cliente sus ficheros (el Excel de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Para probar, load_example carga una cartera de ejemplo.";
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
-function conAvisos(c, nombre, r) {
+export function conAvisos(c, nombre, r0) {
+    const r = { ...r0, fuentes: separarFuentes(c, r0.fuentes) };
     if (nombre === "get_overview" || !c.avisosDatos.length)
         return r;
     const extra = c.avisosDatos.slice(0, 5);
@@ -830,19 +887,7 @@ export function ejecutar(c, nombre, args) {
     if (!h)
         throw new Error(`Herramienta desconocida: ${nombre}`);
     const parsed = z.object(h.esquema).parse(args ?? {});
+    exigirMovimientos(c, nombre, parsed);
     return conAvisos(c, nombre, h.ejecutar(c, parsed));
-}
-export function registrar(server, c) {
-    for (const h of HERRAMIENTAS) {
-        server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } }, async (args) => {
-            try {
-                const r = conAvisos(c, h.nombre, h.ejecutar(c, args));
-                return { content: [{ type: "text", text: JSON.stringify(r, null, 1) }] };
-            }
-            catch (err) {
-                return { isError: true, content: [{ type: "text", text: `Error: ${err.message}` }] };
-            }
-        });
-    }
 }
 export { normalizar, EPS };

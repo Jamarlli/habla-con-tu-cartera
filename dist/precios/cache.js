@@ -1,0 +1,87 @@
+const DOCE_HORAS = 12 * 3600_000;
+const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
+const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
+const menosDias = (f, n) => dia(Date.parse(f) - n * 86400_000);
+/** Hasta qué fecha se da por cerrado un tramo: lo de los últimos 5 días antes de pedirlo puede cambiar (un VL que llega tarde). */
+export function cerradoHasta(e, ahora) {
+    const limite = ahora - e.pedido > DOCE_HORAS ? menosDias(dia(e.pedido), 5) : e.hasta;
+    return e.hasta < limite ? e.hasta : limite;
+}
+export class Cache {
+    almacen;
+    memoria = new Map();
+    constructor(almacen = null) {
+        this.almacen = almacen;
+    }
+    async leer(clave) {
+        const m = this.memoria.get(clave);
+        if (m)
+            return m;
+        const t = await this.almacen?.leer(clave).catch(() => null);
+        if (!t)
+            return null;
+        try {
+            const e = JSON.parse(t);
+            this.memoria.set(clave, e);
+            return e;
+        }
+        catch {
+            return null;
+        }
+    }
+    /** Un dato suelto (p. ej. la ficha de Morningstar de un ISIN). */
+    async dato(clave) {
+        return (await this.almacen?.leer(clave).catch(() => null)) ?? null;
+    }
+    async guardarDato(clave, valor) {
+        await this.almacen?.escribir(clave, valor).catch(() => undefined);
+    }
+    async escribir(clave, e) {
+        this.memoria.set(clave, e);
+        await this.almacen?.escribir(clave, JSON.stringify(e)).catch(() => undefined);
+    }
+    /**
+     * La serie de [desde, hasta]: lo que ya está en caché más lo que falte por delante o por detrás.
+     * `pedir` descarga un tramo; los puntos nuevos sustituyen a los viejos en las mismas fechas.
+     */
+    async tramo(clave, desde, hasta, ahora, pedir) {
+        const e = await this.leer(clave);
+        if (!e) {
+            const b = await pedir(desde, hasta);
+            b.puntos.sort(porFecha);
+            await this.escribir(clave, { ...b, desde, hasta, pedido: ahora });
+            return b;
+        }
+        // Un trozo corto puede caer en días sin cotización y la fuente lo da como error: se sigue con lo que hay.
+        const trozo = (d, h) => pedir(d, h).catch(() => null);
+        const piezas = [];
+        let { desde: d0, hasta: h0, pedido } = e;
+        if (desde < e.desde) {
+            const b = await trozo(desde, menosDias(e.desde, 1));
+            if (b) {
+                piezas.push(b);
+                d0 = desde;
+            }
+        }
+        const cerrado = cerradoHasta(e, ahora);
+        if (hasta > cerrado) {
+            const b = await trozo(cerrado, hasta);
+            if (b) {
+                piezas.push(b);
+                h0 = hasta > e.hasta ? hasta : e.hasta;
+                if (hasta >= e.hasta)
+                    pedido = ahora;
+            }
+        }
+        if (!piezas.length)
+            return e;
+        const enFecha = new Map(e.puntos.map((p) => [p.fecha, p]));
+        for (const b of piezas)
+            for (const p of b.puntos)
+                enFecha.set(p.fecha, p);
+        const puntos = [...enFecha.values()].sort(porFecha);
+        const nueva = { divisa: e.divisa, puntos, desde: d0, hasta: h0, pedido };
+        await this.escribir(clave, nueva);
+        return nueva;
+    }
+}
