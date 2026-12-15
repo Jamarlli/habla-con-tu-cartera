@@ -1,3 +1,5 @@
+import type { Captura } from "./capturas.js";
+
 export type Tipo =
   | "Ingreso"
   | "Retirada"
@@ -7,7 +9,10 @@ export type Tipo =
   | "Traspaso entrada"
   | "Dividendo"
   | "Gasto"
-  | "Retención";
+  | "Retención"
+  // solo de las capturas (nunca de un Excel): lo que había en una cuenta el día de la captura
+  | "Posición inicial"
+  | "Efectivo inicial";
 
 export const TIPOS: Tipo[] = ["Ingreso", "Retirada", "Compra", "Venta", "Traspaso salida", "Traspaso entrada", "Dividendo", "Gasto", "Retención"];
 
@@ -26,6 +31,7 @@ export interface Movimiento {
   retencion: number;
   saldoHoja: number | null; // columna «Saldo efectivo», si viene
   estimadas?: boolean; // participaciones calculadas como importe / precio (con el importe redondeado a céntimos)
+  origen?: string; // fichero del que sale si no es el Excel (p. ej. capturas/MyInvestor.json)
 }
 
 export interface Fuente {
@@ -45,7 +51,9 @@ export interface Resultado<T> {
 
 /** Datos ya leídos de una carpeta: es lo que se empaqueta para el Worker. */
 export interface Datos {
-  movimientos: { fichero: string; hoja: string; filas: Record<string, unknown>[]; filaCabecera: number };
+  /** Puede faltar si la cartera sale solo de capturas (o aún no hay nada cargado). */
+  movimientos?: { fichero: string; hoja: string; filas: Record<string, unknown>[]; filaCabecera: number };
+  capturas?: Captura[];
   cuenta: Record<string, string> | null;
   documentos: DocumentoPdf[];
   manifiesto?: { informeCartera?: string[]; estrategia?: string[] };

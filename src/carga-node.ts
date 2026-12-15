@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
 import { FILA, esCabecera, leerCuenta } from "./core/movimientos.js";
 import type { Datos, DocumentoPdf } from "./core/types.js";
+import type { Captura } from "./core/capturas.js";
 
 function listar(dir: string): string[] {
   const out: string[] = [];
@@ -30,7 +31,7 @@ function hojaMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: num
   throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
 }
 
-export function leerExcel(buf: Buffer | Uint8Array, fichero: string): Pick<Datos, "movimientos" | "cuenta"> {
+export function leerExcel(buf: Buffer | Uint8Array, fichero: string): { movimientos: NonNullable<Datos["movimientos"]>; cuenta: Datos["cuenta"] } {
   const wb = XLSX.read(buf, { type: "buffer" });
   const { nombre, filaCabecera } = hojaMovimientos(wb);
   const ws = wb.Sheets[nombre];
@@ -50,19 +51,29 @@ export async function leerPdf(buf: Uint8Array, fichero: string): Promise<Documen
   return { fichero, paginas: text as string[] };
 }
 
-/** Lee una carpeta de datos: exactamente un .xlsx y cualquier número de .pdf (en subcarpetas también). */
-export async function cargarCarpeta(dir: string): Promise<Datos> {
-  if (!existsSync(dir)) throw new Error(`No existe la carpeta de datos: ${dir}`);
+/**
+ * Lee una carpeta de datos: exactamente un .xlsx y cualquier número de .pdf (en subcarpetas también).
+ * Con `espacio` (la carpeta de trabajo del usuario) el Excel puede faltar, la carpeta puede no existir aún
+ * y se leen también las capturas (capturas/*.json).
+ */
+export async function cargarCarpeta(dir: string, espacio = false): Promise<Datos> {
+  if (!existsSync(dir)) {
+    if (espacio) return { cuenta: null, documentos: [], capturas: [] };
+    throw new Error(`No existe la carpeta de datos: ${dir}`);
+  }
   const ficheros = listar(dir);
   const xlsx = ficheros.filter((f) => /\.xlsx?$/i.test(f) && !/^~\$/.test(f.split(sep).pop()!));
-  if (xlsx.length !== 1) {
+  const capturas = espacio
+    ? ficheros.filter((f) => rel(dir, f).startsWith("capturas/") && f.endsWith(".json")).map((f) => JSON.parse(readFileSync(f, "utf8")) as Captura)
+    : [];
+  if (xlsx.length !== 1 && !(espacio && xlsx.length === 0)) {
     throw new Error(
       xlsx.length === 0
         ? `No hay ningún Excel de movimientos en ${dir}.`
         : `Hay ${xlsx.length} Excel en ${dir} (${xlsx.map((f) => rel(dir, f)).join(", ")}); debe haber uno solo.`,
     );
   }
-  const base = leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0]));
+  const base = xlsx.length ? leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0])) : { cuenta: null };
   const documentos: DocumentoPdf[] = [];
   for (const f of ficheros.filter((f) => /\.pdf$/i.test(f)).sort()) {
     try {
@@ -74,5 +85,5 @@ export async function cargarCarpeta(dir: string): Promise<Datos> {
   let manifiesto: Datos["manifiesto"];
   const m = join(dir, "cartera.json");
   if (existsSync(m)) manifiesto = JSON.parse(readFileSync(m, "utf8"));
-  return { ...base, documentos, manifiesto };
+  return { ...base, documentos, manifiesto, ...(espacio ? { capturas } : {}) };
 }

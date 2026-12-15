@@ -12,6 +12,7 @@ export interface Lote {
   coste: number;
   filaOrigen: number; // fila de la compra original
   filaTraspaso?: number; // fila de la entrada, si el lote llegó por traspaso
+  captura?: string; // cuenta de la captura de la que sale (su coste es el valor en la captura, no el fiscal)
 }
 
 export interface Consumo {
@@ -45,6 +46,8 @@ export interface Traspaso {
   isinDestino: string | null;
   /** Todos los fondos de destino (dos si llegó repartida). */
   isinesDestino: string[];
+  /** Cada entrada que le llega: fondo, participaciones, fecha y fila. */
+  destinos: { isin: string; participaciones: number; fecha: string; fila: number }[];
   productoDestino: string | null;
   participacionesSalida: number;
   participacionesEntrada: number | null;
@@ -196,6 +199,7 @@ function participacionesQueSalen(m: Movimiento, lotes: Lote[]): number {
 export function efectoEnEfectivo(m: Movimiento): number {
   switch (m.tipo) {
     case "Ingreso":
+    case "Efectivo inicial":
       return m.importe;
     case "Retirada":
       return -m.importe;
@@ -226,7 +230,9 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
     );
   }
   const enEur = movsTodos.filter((m) => m.divisa === "EUR");
-  const { salidaDe, avisos: avisosPareja } = emparejarTraspasos(enEur);
+  // Las comprobaciones de la hoja (orden, saldos, traspasos) solo miran el Excel, no las capturas.
+  const hoja = enEur.filter((m) => !m.origen);
+  const { salidaDe, avisos: avisosPareja } = emparejarTraspasos(hoja);
   avisos.push(...avisosPareja);
   // Si la entrada de un traspaso va en la hoja antes que su salida (mismo día), se aplica después de la salida.
   const movs = enEur.filter((m) => !(m.tipo === "Traspaso entrada" && salidaDe.has(m.fila)));
@@ -268,18 +274,18 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
   // La hoja va en orden (de arriba abajo o de abajo arriba) si sus filas siguen el orden de las fechas.
   // (se mira antes de recolocar los traspasos del mismo día)
   const ordenHoja =
-    enEur.every((m, i) => i === 0 || m.fila > enEur[i - 1].fila) || enEur.every((m, i) => i === 0 || m.fila < enEur[i - 1].fila);
+    hoja.every((m, i) => i === 0 || m.fila > hoja[i - 1].fila) || hoja.every((m, i) => i === 0 || m.fila < hoja[i - 1].fila);
   // Si la primera fila trae saldo y no cuadra con su movimiento, la hoja es un extracto con saldo inicial.
-  if (ordenHoja && enEur[0] && enEur[0].saldoHoja !== null) {
-    const inicial = enEur[0].saldoHoja - efectoEnEfectivo(enEur[0]);
+  if (ordenHoja && hoja[0] && hoja[0].saldoHoja !== null) {
+    const inicial = hoja[0].saldoHoja - efectoEnEfectivo(hoja[0]);
     if (Math.abs(inicial) > 0.01) {
       e.efectivo = inicial;
       avisos.push(`La hoja empieza con un saldo de efectivo previo de ${inicial.toFixed(2)} €; se toma como saldo inicial (cuenta como patrimonio al empezar, no como aportación ni como ganancia).`);
     }
   }
 
-  const sinCuentaDeEfectivo = !movs.some((m) => m.tipo === "Ingreso" || m.tipo === "Retirada") && !movs.some((m) => m.saldoHoja !== null);
-  if (sinCuentaDeEfectivo && movs.some((m) => m.tipo === "Compra")) {
+  const sinCuentaDeEfectivo = !hoja.some((m) => m.tipo === "Ingreso" || m.tipo === "Retirada") && !hoja.some((m) => m.saldoHoja !== null);
+  if (sinCuentaDeEfectivo && hoja.some((m) => m.tipo === "Compra")) {
     avisos.push("La hoja no trae ingresos ni retiradas: se entiende que el dinero de cada compra viene de fuera de la cuenta (cuenta como aportación).");
   }
   let avisadoNegativo = false;
@@ -296,6 +302,18 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
       if (precio !== null && precio > 0) e.precios.set(m.isin, { precio, fecha: m.fecha, fila: m.fila });
     }
     switch (m.tipo) {
+      // De una captura: entran a su valor, como dinero que llega de fuera (en especie), no como ganancia.
+      case "Posición inicial":
+        lotesDe(m.isin!).push({ isin: m.isin!, fechaCompra: m.fecha, participaciones: m.participaciones!, coste: m.importe, filaOrigen: m.fila, captura: m.origen });
+        ordenarLotes(lotesDe(m.isin!));
+        e.aportaciones += m.importe;
+        e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe, motivo: `posición de la captura (${m.origen})` });
+        break;
+      case "Efectivo inicial":
+        e.efectivo += m.importe;
+        e.aportaciones += m.importe;
+        e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe, motivo: `efectivo de la captura (${m.origen})` });
+        break;
       case "Ingreso":
         e.efectivo += m.importe;
         e.aportaciones += m.importe;
@@ -383,6 +401,7 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
           productoOrigen: m.producto,
           isinDestino: null,
           isinesDestino: [],
+          destinos: [],
           productoDestino: null,
           participacionesSalida: q,
           participacionesEntrada: null,
@@ -415,6 +434,7 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
           t.fechaEntrada = m.fecha;
           t.isinDestino ??= m.isin!;
           t.isinesDestino.push(m.isin!);
+          t.destinos.push({ isin: m.isin!, participaciones: m.participaciones!, fecha: m.fecha, fila: m.fila });
           t.productoDestino = t.productoDestino ? `${t.productoDestino} + ${m.producto}` : m.producto;
           t.participacionesEntrada ??= m.participaciones!; // las del primer fondo de destino
           const qSalida = suma(t.lotes.map((c) => c.participaciones));
@@ -452,14 +472,14 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
         avisos.push(`Fila ${m.fila}: el efectivo queda en negativo (${e.efectivo.toFixed(2)} €) el ${m.fecha}; puede faltar algún ingreso en la hoja.`);
       }
     }
-    if (ordenHoja && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - e.efectivo) > 0.01) {
+    if (ordenHoja && !m.origen && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - e.efectivo) > 0.01) {
       avisos.push(
         `Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`,
       );
     }
   }
   if (!ordenHoja && !hasta) {
-    const ultima = enEur[enEur.length - 1];
+    const ultima = hoja[hoja.length - 1];
     if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja! - e.efectivo) > 0.01) {
       avisos.push(
         `El saldo final de la hoja (${ultima.saldoHoja!.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`,

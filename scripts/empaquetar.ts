@@ -6,4 +6,4 @@ const dir = process.argv[2] ?? "data/reto";
 const datos = await cargarCarpeta(dir);
 mkdirSync("src/generated", { recursive: true });
 writeFileSync("src/generated/datos.json", JSON.stringify(datos));
-console.log(`src/generated/datos.json: ${datos.movimientos.filas.length} filas, ${datos.documentos.length} PDF`);
+console.log(`src/generated/datos.json: ${datos.movimientos!.filas.length} filas, ${datos.documentos.length} PDF`);

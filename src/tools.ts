@@ -6,6 +6,7 @@ import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
 import { puntuar, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
+import { movimientosDeCapturas } from "./core/capturas.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
 
 const eur = redondear2;
@@ -34,21 +35,28 @@ export class Cartera {
   cuenta: Record<string, string> | null;
   bib: Biblioteca;
   cat: Catalogo;
+  /** Fecha del último y del primer movimiento («» si la cartera está vacía). */
   corte: string;
   primera: string;
+  /** El Excel de movimientos («» si no hay). */
   fichero: string;
+  /** Fichero de cada fila que no es del Excel (las de las capturas). */
+  origenDeFila = new Map<number, string>();
   coherencias: Coherencia[];
   final: Estado;
 
   constructor(datos: Datos, cat: Catalogo) {
-    const lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera);
-    if (!lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
-    this.movs = lectura.movimientos;
-    this.fichero = datos.movimientos.fichero;
+    const lectura = datos.movimientos ? leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera) : { movimientos: [], avisos: [] };
+    if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
+    const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
+    for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
+    // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
+    this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
+    this.fichero = datos.movimientos?.fichero ?? "";
     this.cuenta = datos.cuenta;
     this.cat = cat;
-    this.primera = this.movs[0].fecha;
-    this.corte = this.movs[this.movs.length - 1].fecha;
+    this.primera = this.movs[0]?.fecha ?? "";
+    this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
     const r = repasar(this.movs);
     this.final = r.estado;
     this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos])];
@@ -863,8 +871,44 @@ export function retencionFondos(texto: string): number | null {
   return mejor?.tasa ?? null;
 }
 
+/** Las filas de las capturas se citan con su fichero, no con el del Excel. */
+function separarFuentes(c: Cartera, fuentes: Fuente[]): Fuente[] {
+  if (!c.origenDeFila.size) return fuentes;
+  const out: Fuente[] = [];
+  for (const f of fuentes) {
+    if (f.fichero !== c.fichero || f.documento) {
+      out.push(f);
+      continue;
+    }
+    if (!f.filas) {
+      if (c.fichero) out.push(f);
+      for (const o of new Set(c.origenDeFila.values())) out.push({ fichero: o });
+      continue;
+    }
+    const excel = f.filas.filter((x) => !c.origenDeFila.has(x));
+    if (excel.length) out.push({ fichero: c.fichero, filas: excel });
+    const porOrigen = new Map<string, number[]>();
+    for (const x of f.filas) {
+      const o = c.origenDeFila.get(x);
+      if (o) porOrigen.set(o, [...(porOrigen.get(o) ?? []), x]);
+    }
+    for (const [o, filas] of porOrigen) out.push({ fichero: o, filas });
+  }
+  return out;
+}
+
+/** Lo que se puede hacer sin movimientos: el resumen y buscar en los PDF. */
+const SIN_MOVIMIENTOS = new Set(["get_overview", "search_documents", "get_bank_view"]);
+
+export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unknown }) {
+  if (c.movs.length) return;
+  if (SIN_MOVIMIENTOS.has(nombre) && !(nombre === "get_bank_view" && args?.isin)) return;
+  throw new Error("No hay movimientos cargados. Pide al cliente sus ficheros (el Excel de movimientos y los PDF del banco, con la ruta de cada uno) o una captura de sus posiciones, o carga el ejemplo con load_example.");
+}
+
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
-function conAvisos(c: Cartera, nombre: string, r: Resultado<unknown>): Resultado<unknown> {
+function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {
+  const r = { ...r0, fuentes: separarFuentes(c, r0.fuentes) };
   if (nombre === "get_overview" || !c.avisosDatos.length) return r;
   const extra = c.avisosDatos.slice(0, 5);
   if (c.avisosDatos.length > 5) extra.push(`Y ${c.avisosDatos.length - 5} avisos más sobre los datos en get_overview.`);
@@ -876,6 +920,7 @@ export function ejecutar(c: Cartera, nombre: string, args: unknown): Resultado<u
   const h = HERRAMIENTAS.find((x) => x.nombre === nombre);
   if (!h) throw new Error(`Herramienta desconocida: ${nombre}`);
   const parsed = z.object(h.esquema).parse(args ?? {});
+  exigirMovimientos(c, nombre, parsed);
   return conAvisos(c, nombre, h.ejecutar(c, parsed));
 }
 
