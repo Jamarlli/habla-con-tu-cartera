@@ -1,0 +1,208 @@
+// Precios de mercado sin red: las fuentes responden con textos de la forma de los reales.
+import { describe, expect, it } from "vitest";
+import { Red, type Fetch } from "../src/precios/red.js";
+import * as F from "../src/precios/fuentes.js";
+import { Cache, cerradoHasta } from "../src/precios/cache.js";
+import { Precios, comprobar } from "../src/precios/index.js";
+import { evaluarDecisiones, historia, valorHistorico } from "../src/historia.js";
+import { cartera, excel, llamar } from "./ayuda.js";
+
+const responder = (cuerpo: (url: string) => string | null): Fetch => async (url) => {
+  const t = cuerpo(url);
+  return new Response(t ?? "", { status: t === null ? 404 : 200 });
+};
+const red = (cuerpo: string) => new Red(responder(() => cuerpo));
+
+describe("lectores de las fuentes", () => {
+  it("Vanguard: valores liquidativos, ordenados al guardarse", async () => {
+    const b = await F.vanguard(
+      red(JSON.stringify({ data: { funds: [{ pricingDetails: { navPrices: { items: [{ price: 42.56, asOfDate: "2026-12-14", currencyCode: "EUR" }, { price: 42.1, asOfDate: "2026-12-11", currencyCode: "EUR" }] } } }] } })),
+      "9922",
+      "2026-12-01",
+      "2026-12-14",
+    );
+    expect(b.divisa).toBe("EUR");
+    const c = new Cache();
+    const e = await c.tramo("v", "2026-12-01", "2026-12-14", Date.now(), async () => b);
+    expect(e.puntos.map((p) => p.fecha)).toEqual(["2026-12-11", "2026-12-14"]);
+  });
+
+  it("BME: cierre, mínimo y máximo con fechas aaaammdd", async () => {
+    const b = await F.bme(red(JSON.stringify({ data: [{ date: "20261201", close: 10.946, high: 11.05, low: 10.88 }] })), "ES0113900J37", "2026-12-01", "2026-12-05");
+    expect(b.puntos).toEqual([{ fecha: "2026-12-01", cierre: 10.946, min: 10.88, max: 11.05 }]);
+  });
+
+  it("Euronext: CSV con «;» y fechas dd/mm/aaaa", async () => {
+    const csv = '"Historical Data"\n"From 2026-12-01 to 2026-12-05"\nFR0000120073\nDate;Open;High;Low;Last;Close;"Number of Shares"\n04/12/2026;196.00;196.20;194.26;194.26;194.26;1157581\n01/12/2026;192.20;193.38;190.70;192.04;192.04;856306\n';
+    const b = await F.euronext(red(csv), "FR0000120073", "XPAR", "2026-12-01", "2026-12-05");
+    const ps = [...b.puntos].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    expect(ps[0]).toMatchObject({ fecha: "2026-12-01", cierre: 192.04 });
+    expect(ps[1]).toMatchObject({ fecha: "2026-12-04", cierre: 194.26, min: 194.26, max: 196.2 });
+  });
+
+  it("Morningstar: serie en euros", async () => {
+    const b = await F.morningstar(
+      red('{ "TimeSeries": { "Security": [ { "HistoryDetail": [ {"EndDate": "2026-10-28", "Value": "83.243" }, {"EndDate": "2026-10-29", "Value": "82.8147" } ] } ] }}'),
+      { secId: "F0GBR04G0F", universo: "FOESP$$ALL", ticker: null, bolsa: null, nombre: "", isin: "IE0032620787" },
+      true,
+      "2026-10-28",
+      "2026-10-29",
+    );
+    expect(b.puntos.map((p) => p.cierre)).toEqual([83.243, 82.8147]);
+  });
+
+  it("Yahoo: deshace los desdoblamientos y pasa peniques a libras", async () => {
+    const t1 = Date.parse("2024-06-03T13:30:00Z") / 1000;
+    const t2 = Date.parse("2024-06-12T13:30:00Z") / 1000;
+    const usd = JSON.stringify({
+      chart: { result: [{ meta: { currency: "USD", gmtoffset: -14400 }, timestamp: [t1, t2], events: { splits: { a: { date: Date.parse("2024-06-10T13:30:00Z") / 1000, numerator: 10, denominator: 1 } } }, indicators: { quote: [{ close: [115.000001, 125], low: [114, 124], high: [116, 126] }] } }] },
+    });
+    const b = await F.yahoo(red(usd), "NVDA", "2024-06-01", "2024-06-30");
+    expect(b.puntos.map((p) => [p.fecha, p.cierre])).toEqual([
+      ["2024-06-03", 1150],
+      ["2024-06-12", 125],
+    ]);
+    expect(b.desdoblamientos).toEqual(["2024-06-10"]);
+    const gbp = JSON.stringify({ chart: { result: [{ meta: { currency: "GBp", gmtoffset: 0 }, timestamp: [t1], indicators: { quote: [{ close: [5091], low: [5073], high: [5148] }] } }] } });
+    const l = await F.yahoo(red(gbp), "ULVR.L", "2024-06-01", "2024-06-30");
+    expect(l.divisa).toBe("GBP");
+    expect(l.puntos[0].cierre).toBe(50.91);
+  });
+
+  it("Boursorama: días desde 1970", async () => {
+    const b = await F.boursorama(red(JSON.stringify({ d: { QuoteTab: [{ d: 20773, o: 80.78, h: 80.78, l: 78.4, c: 79.89 }] } })), "1zVVSM", "EUR", "2026-01-01", "2026-12-31", "2026-12-15");
+    expect(b.puntos).toEqual([{ fecha: "2026-11-16", cierre: 79.89, min: 78.4, max: 80.78 }]);
+  });
+
+  it("BCE: unidades de la divisa por euro", async () => {
+    const csv = 'KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,TITLE\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-10-28,1.1133,"ECB reference exchange rate, US dollar/Euro"\n';
+    const m = await F.bce(red(csv), "USD", "2026-10-28", "2026-10-28");
+    expect(m.get("2026-10-28")).toBe(1.1133);
+  });
+
+  it("una respuesta vacía es un error, para pasar a la fuente siguiente", async () => {
+    await expect(F.bme(red(JSON.stringify({ data: [] })), "ES0000000000", "2026-12-01", "2026-12-05")).rejects.toThrow();
+  });
+});
+
+describe("caché", () => {
+  const b = (fechas: string[]): F.Bruto => ({ divisa: "EUR", puntos: fechas.map((fecha) => ({ fecha, cierre: 1 })) });
+
+  it("pide solo lo que falta, por delante y por detrás", async () => {
+    const c = new Cache();
+    const pedidos: string[] = [];
+    const pedir = async (d: string, h: string) => (pedidos.push(`${d}..${h}`), b([d, h]));
+    const t0 = Date.parse("2026-06-01T12:00:00Z");
+    await c.tramo("k", "2026-03-01", "2026-04-30", t0, pedir);
+    await c.tramo("k", "2026-02-01", "2026-04-30", t0, pedir);
+    expect(pedidos).toEqual(["2026-03-01..2026-04-30", "2026-02-01..2026-02-28"]);
+  });
+
+  it("un trozo que cae en fin de semana (la fuente da error) no tira la serie", async () => {
+    const c = new Cache();
+    const t0 = Date.parse("2026-06-01T12:00:00Z");
+    await c.tramo("k", "2026-03-02", "2026-04-30", t0, async () => b(["2026-03-02", "2026-04-30"]));
+    const e = await c.tramo("k", "2026-02-28", "2026-04-30", t0, async () => {
+      throw new Error("sin datos");
+    });
+    expect(e.puntos).toHaveLength(2);
+  });
+
+  it("lo de los últimos 5 días antes de pedirlo caduca a las 12 horas", () => {
+    const pedido = Date.parse("2026-06-10T12:00:00Z");
+    const e = { divisa: "EUR", puntos: [], desde: "2026-01-01", hasta: "2026-06-09", pedido };
+    expect(cerradoHasta(e, pedido + 3600_000)).toBe("2026-06-09");
+    expect(cerradoHasta(e, pedido + 13 * 3600_000)).toBe("2026-06-05");
+  });
+});
+
+describe("comprobación con las operaciones", () => {
+  it("un fondo cuadra al 0,05 % o al céntimo; un cotizado, dentro del mínimo y el máximo", () => {
+    const ops = [{ fecha: "2026-01-05", precio: 10, divisa: "EUR" }];
+    expect(comprobar([{ fecha: "2026-01-05", eur: 10.004 }], ops, true).ok).toBe(true);
+    expect(comprobar([{ fecha: "2026-01-05", eur: 10.1 }], ops, true).ok).toBe(false);
+    expect(comprobar([{ fecha: "2026-01-05", eur: 10.3, min: 9.9, max: 10.4 }], ops, false).cuadran).toBe(1);
+  });
+});
+
+// --- Cartera inventada con dos fondos del catálogo y precios conocidos (Morningstar simulado) ---
+const A = "IE00BYX5NX33";
+const B = "FR0010149120";
+const habiles = (d: string, h: string) => {
+  const out: string[] = [];
+  for (let t = Date.parse(d); t <= Date.parse(h); t += 86400_000) {
+    const x = new Date(t);
+    if (x.getUTCDay() % 6) out.push(x.toISOString().slice(0, 10));
+  }
+  return out;
+};
+/** A vale 10 hasta el 31-01 y 12 después; B vale 20 hasta el 28-02 y 18 después. */
+const precio = (isin: string, f: string) => (isin === A ? (f <= "2026-01-31" ? 10 : 12) : f <= "2026-02-28" ? 20 : 18);
+const morningstarFalso = responder((url) => {
+  const u = new URL(url);
+  if (u.pathname.includes("/screener")) {
+    const isin = u.searchParams.get("term")!;
+    return JSON.stringify({ rows: [{ SecId: `MS${isin}`, Name: isin, Isin: isin, Universe: "FOESP$$ALL" }] });
+  }
+  if (u.pathname.includes("timeseries_price")) {
+    const isin = u.searchParams.get("id")!.split("]")[0].slice(2);
+    const fechas = habiles(u.searchParams.get("startDate")!, u.searchParams.get("endDate")!);
+    return JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: fechas.map((f) => ({ EndDate: f, Value: String(precio(isin, f)) })) }] } });
+  }
+  return null;
+});
+const precios = () => new Precios({ fetch: morningstarFalso, ahora: () => Date.parse("2026-06-01T12:00:00Z") });
+
+const filas = [
+  ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+  ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+  ["2026-01-05", "Compra", B, "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+  ["2026-02-07", "Ingreso", "", "Aportación en sábado", "", "", "EUR", 500, 0, 0],
+  ["2026-03-02", "Traspaso salida", A, "Fondo A", 50, 12, "EUR", 600, 0, 0],
+  ["2026-03-04", "Traspaso entrada", B, "Fondo B", 600 / 18, 18, "EUR", 600, 0, 0],
+  ["2026-03-31", "Compra", A, "Fondo A", 10, 12, "EUR", 120, 0, 0],
+];
+
+describe("evolución del valor (get_value_history)", () => {
+  it("cuadra con get_performance, y una aportación no mueve el índice", async () => {
+    const c = cartera(excel(filas));
+    const h = await historia(c, precios(), "2026-01-02", "2026-03-31");
+    const v = valorHistorico(c, h);
+    const perf = llamar(c, "get_performance").datos;
+    const ult = h.diarios[h.diarios.length - 1];
+    // el 31-03 el mercado da el mismo precio que la última operación de cada fondo
+    expect(ult.valor_eur).toBe(perf.patrimonio_final_eur);
+    expect(ult.ganancia_eur).toBe(perf.ganancia_eur);
+    expect(v.resumen!.valor_inicial_eur).toBe(0);
+    const dia = (f: string) => h.diarios.find((d) => d.fecha === f)!;
+    // la aportación del sábado 07-02 entra el lunes 09-02 sin mover el índice
+    expect(dia("2026-02-09").aportado_neto_eur).toBe(3500);
+    expect(dia("2026-02-09").indice_twr).toBe(dia("2026-02-06").indice_twr);
+    // A pasa de 10 a 12 el 02-02: 100 participaciones ganan 200 € sobre 3000 €
+    expect(dia("2026-02-02").ganancia_eur).toBe(200);
+  });
+
+  it("con el traspaso en camino, su valor cuenta como «en curso»", async () => {
+    const c = cartera(excel(filas));
+    const h = await historia(c, precios(), "2026-03-02", "2026-03-05");
+    const dia = (f: string) => h.diarios.find((d) => d.fecha === f)!;
+    expect(dia("2026-03-03").traspasos_en_curso_eur).toBe(600);
+    expect(dia("2026-03-05").traspasos_en_curso_eur).toBe(0);
+  });
+});
+
+describe("decisiones (evaluate_decisions)", () => {
+  it("juzga compras y traspasos con el precio de después", async () => {
+    const c = cartera(excel(filas));
+    const r = await evaluarDecisiones(c, precios(), { fecha_final: "2026-05-29" });
+    const d = r.datos.decisiones as any[];
+    const compraA = d.find((x) => x.tipo === "compra" && x.isin === A && x.fecha === "2026-01-05");
+    expect(compraA).toMatchObject({ valor_final_de_esas_participaciones_eur: 1200, diferencia_pct: 20, veredicto: "a favor" });
+    expect(compraA.precio_despues_pct["1m"]).toBe(20);
+    const compraB = d.find((x) => x.tipo === "compra" && x.isin === B);
+    expect(compraB).toMatchObject({ diferencia_pct: -10, veredicto: "en contra" });
+    // 50 A (12 €) → 33,33 B (18 €): mismo valor el día del traspaso y después, porque ninguno cambia: neutro
+    const t = d.find((x) => x.tipo === "traspaso");
+    expect(t).toMatchObject({ diferencia_pct: 0, veredicto: "neutro" });
+  });
+});
