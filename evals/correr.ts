@@ -120,7 +120,7 @@ for (const p of preguntas) {
   for (const f of e.fallos) console.log(`        ${f}`);
   if (e.sospechosas.length) console.log(`        cifras que no salen de ninguna herramienta: ${e.sospechosas.join(", ")}`);
   if (e.citasMalas.length) console.log(`        citas que no salen de ninguna herramienta: ${e.citasMalas.join(", ")}`);
-  resultados.push({ ...p, respuesta: r.final, llamadas: r.llamadas, ...e, ok });
+  resultados.push({ ...p, modelo, datos: datos ?? null, respuesta: r.final, llamadas: r.llamadas, ...e, ok });
 }
 mkdirSync(join(RAIZ, "evals", "resultados"), { recursive: true });
 const salida = join(RAIZ, "evals", "resultados", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);

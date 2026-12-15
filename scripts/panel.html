@@ -142,15 +142,18 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   b.classList.add("activa"); $(b.dataset.tab).classList.add("activa");
 });
 
-marked.use({
+if (typeof marked === "undefined") document.addEventListener("DOMContentLoaded", () => document.body.insertAdjacentHTML("afterbegin", '<div class="aviso" style="margin:8px 24px">No se pudo cargar marked: las respuestas salen sin formato. Ejecuta <code>npm install</code> y reinicia el panel.</div>'));
+else marked.use({
   gfm: true, breaks: false,
+  tokenizer: { html: () => undefined, tag: () => undefined },
   renderer: {
     html: (t) => esc(t.text),
+    text(t) { return t.tokens ? this.parser.parseInline(t.tokens) : esc(t.text); },
     link({ href, tokens }) { const texto = this.parser.parseInline(tokens); return /^https?:\/\//i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener">${texto}</a>` : texto; },
     image: ({ text }) => esc(text),
   },
 });
-const md = (s) => marked.parse(s ?? "");
+const md = (s) => typeof marked === "undefined" ? `<p style="white-space:pre-wrap">${esc(s)}</p>` : marked.parse(s ?? "");
 
 let INICIO;
 (async () => {
@@ -218,7 +221,7 @@ async function preguntar(texto, caso) {
           div.innerHTML = e.error ? `<p style="color:var(--rojo)">${esc(e.texto || "Error")}</p>` : md(e.texto);
           el.insertBefore(div, estado);
           estado.className = "pie";
-          estado.textContent = `${Math.round((Date.now() - t0) / 1000)} s · ${modelo} · ${Object.keys(llamadas).length} llamadas a herramientas`;
+          estado.textContent = `${Math.round((Date.now() - t0) / 1000)} s · ${modelo} · ${Object.keys(llamadas).length} ${Object.keys(llamadas).length === 1 ? "llamada" : "llamadas"} a herramientas`;
           if (caso?.esperado) el.insertAdjacentHTML("beforeend", `<div class="esperado"><b>Se esperaba:</b> ${esc(caso.esperado)}</div>`);
         }
         abajo();
@@ -306,8 +309,8 @@ $("llamar").onclick = async () => {
 // ---- Respuestas guardadas
 function pintaGuardadas() {
   const cs = INICIO.preguntas.filter((p) => p.guardada);
-  $("guardadas").innerHTML = (cs.length ? `<p><b>${cs.filter((c) => c.guardada.ok).length} de ${cs.length}</b> pasaron las comprobaciones.</p>` : "<p>Aún no se han pasado las preguntas de prueba.</p>") + cs.map((c) => `
-    <details class="caso"><summary><span class="etq ${c.guardada.ok ? "ok" : "ko"}">${c.guardada.ok ? "bien" : "mal"}</span> <b>${esc(c.pregunta)}</b> <span class="etq">${esc(c.id)} · ${esc(c.tipo)}</span></summary>
+  $("guardadas").innerHTML = (cs.length ? `<p><b>${cs.filter((c) => c.guardada.ok).length} de ${cs.length}</b> pasaron las comprobaciones.</p>` : INICIO.preguntas.some((p) => p.esperado) ? "<p>Aún no se han pasado las preguntas de prueba.</p>" : "<p>Las respuestas guardadas son del material del reto y ahora hay otros datos cargados.</p>") + cs.map((c) => `
+    <details class="caso"><summary><span class="etq ${c.guardada.ok ? "ok" : "ko"}">${c.guardada.ok ? "bien" : "mal"}</span> <b>${esc(c.pregunta)}</b> <span class="etq">${esc(c.id)} · ${esc(c.tipo)} · ${esc(c.guardada.modelo)}</span></summary>
       <div class="dentro">
         ${(c.guardada.llamadas || []).map((l) => `<code style="display:inline-block;margin:2px 4px 2px 0">${esc(l.nombre)}(${esc(JSON.stringify(l.args))})</code>`).join("")}
         <div class="texto" style="background:var(--fondo);border-radius:10px;padding:12px 16px;margin-top:8px">${md(c.guardada.respuesta || "")}</div>

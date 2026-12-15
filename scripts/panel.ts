@@ -22,23 +22,23 @@ const catalogoBase = JSON.parse(readFileSync(join(RAIZ, "data", "catalogo.json")
 const extra = join(dir, "catalogo.json");
 const cartera = new Cartera(await cargarCarpeta(dir), { ...catalogoBase, ...(existsSync(extra) ? JSON.parse(readFileSync(extra, "utf8")) : {}) });
 // Una carpeta por puerto: dos paneles a la vez no se pisan la configuración.
-const lanzar = prepararClaude(`panel-cartera-${puerto}`, dir);
+let lanzar: ReturnType<typeof prepararClaude> | undefined;
 
 const listar = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? listar(join(d, n)) : [join(d, n)]));
 const ficheros = listar(dir).filter((f) => /\.(xlsx?|pdf)$/i.test(f) && !/(^|[\\/])~\$[^\\/]*$/.test(f)).map((f) => relative(dir, f).replace(/\\/g, "/"));
 
 // Preguntas de prueba. Lo esperado y la última respuesta guardada son del material del reto: con otros datos no se enseñan.
-type Caso = { id: string; pregunta: string; tipo: string; esperado: string; respuesta?: string; llamadas?: unknown[]; ok?: boolean };
-const esReto = dir === resolve(reto);
+type Caso = { id: string; pregunta: string; tipo: string; esperado: string; respuesta?: string; llamadas?: unknown[]; ok?: boolean; modelo?: string; datos?: string | null };
+const esReto = process.platform === "win32" ? dir.toLowerCase() === reto.toLowerCase() : dir === reto;
 const guardadas = new Map<string, Caso>();
 const resultados = join(RAIZ, "evals", "resultados");
 if (esReto && existsSync(resultados))
   for (const f of readdirSync(resultados).filter((f) => f.endsWith(".json")).sort())
-    for (const c of JSON.parse(readFileSync(join(resultados, f), "utf8")) as Caso[]) guardadas.set(c.id, c);
+    for (const c of JSON.parse(readFileSync(join(resultados, f), "utf8")) as Caso[]) if (!c.datos) guardadas.set(c.id, c);
 const preguntas = ["propias", "reservadas"].flatMap((t) =>
   (parse(readFileSync(join(RAIZ, "evals", `${t}.yaml`), "utf8")) as Caso[]).map((p) => {
     const g = guardadas.get(p.id);
-    return { id: p.id, tanda: t, pregunta: p.pregunta, tipo: p.tipo, esperado: esReto ? p.esperado : null, guardada: g && g.pregunta === p.pregunta ? { respuesta: g.respuesta, llamadas: g.llamadas, ok: g.ok } : null };
+    return { id: p.id, tanda: t, pregunta: p.pregunta, tipo: p.tipo, esperado: esReto ? p.esperado : null, guardada: g && g.pregunta === p.pregunta ? { respuesta: g.respuesta, llamadas: g.llamadas, ok: g.ok, modelo: g.modelo ?? "sonnet" } : null };
   }),
 );
 const herramientas = HERRAMIENTAS.map((h) => ({ nombre: h.nombre, titulo: h.titulo, descripcion: h.descripcion, esquema: z.toJSONSchema(z.object(h.esquema), { io: "input", unrepresentable: "any" }) }));
@@ -51,15 +51,20 @@ function json(res: ServerResponse, estado: number, cuerpo: unknown) {
 class PeticionMala extends Error {}
 const leerCuerpo = (req: IncomingMessage) =>
   new Promise<Record<string, unknown>>((ok, mal) => {
-    let s = "";
+    let s = "", grande = false;
     req.setEncoding("utf8");
     req.on("data", (d: string) => {
+      if (grande) return;
       s += d;
-      if (s.length > 100_000) { mal(new PeticionMala("petición demasiado grande")); req.destroy(); }
+      if (s.length > 100_000) { grande = true; mal(new PeticionMala("petición demasiado grande")); }
     });
     req.on("error", mal);
     req.on("end", () => {
-      try { ok(s ? JSON.parse(s) : {}); } catch { mal(new PeticionMala("JSON no válido")); }
+      if (grande) return;
+      let v: unknown;
+      try { v = s ? JSON.parse(s) : {}; } catch { return mal(new PeticionMala("JSON no válido")); }
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return mal(new PeticionMala("se esperaba un objeto JSON"));
+      ok(v as Record<string, unknown>);
     });
   });
 
@@ -77,10 +82,17 @@ function traducir(ev: any): object[] {
 }
 
 function preguntar(res: ServerResponse, pregunta: string, modelo: string, sesion?: string) {
-  const p = lanzar(pregunta, { modelo, sesion, guardarSesion: true });
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache" });
   const escribir = (e: object) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(e) + "\n"); };
   let buf = "", err = "", fin = false, cerrado = false;
+  let p;
+  try {
+    lanzar ??= prepararClaude(`panel-cartera-${puerto}`, dir);
+    p = lanzar(pregunta, { modelo, sesion, guardarSesion: true });
+  } catch (e) {
+    escribir({ tipo: "fin", error: true, texto: `No se pudo preparar claude: ${(e as Error).message}` });
+    return res.end();
+  }
   const linea = (l: string) => {
     let ev; try { ev = JSON.parse(l); } catch { return; }
     for (const e of traducir(ev)) { if ((e as { tipo: string }).tipo === "fin") fin = true; escribir(e); }
@@ -116,12 +128,15 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
   try {
     if (req.method === "GET" && url.pathname === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(readFileSync(join(RAIZ, "scripts", "panel.html")));
+      const html = readFileSync(join(RAIZ, "scripts", "panel.html"));
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" });
+      return res.end(html);
     }
     if (req.method === "GET" && url.pathname === "/marked.js") {
+      const js = join(RAIZ, "node_modules", "marked", "lib", "marked.umd.js");
+      if (!existsSync(js)) return json(res, 404, { error: "Falta la librería marked: ejecuta npm install." });
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      return res.end(readFileSync(join(RAIZ, "node_modules", "marked", "lib", "marked.umd.js")));
+      return res.end(readFileSync(js));
     }
     if (req.method === "GET" && url.pathname === "/api/inicio") return json(res, 200, { carpeta: dir, ficheros, preguntas, herramientas });
     if (req.method === "POST" && url.pathname === "/api/herramienta") {
@@ -132,11 +147,12 @@ createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/preguntar") {
       const { pregunta, sesion, modelo } = await leerCuerpo(req);
       if (typeof pregunta !== "string" || !pregunta.trim()) return json(res, 400, { error: "falta la pregunta" });
-      if (sesion != null && !(typeof sesion === "string" && /^[0-9a-f-]{36}$/i.test(sesion))) return json(res, 400, { error: "sesión no válida" });
+      if (sesion != null && !(typeof sesion === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sesion))) return json(res, 400, { error: "sesión no válida" });
       return preguntar(res, pregunta, ["haiku", "sonnet", "opus"].includes(modelo as string) ? (modelo as string) : "sonnet", (sesion as string) ?? undefined);
     }
     json(res, 404, { error: "no encontrado" });
   } catch (e) {
+    if (res.headersSent) return res.end();
     json(res, e instanceof PeticionMala ? 400 : 500, { error: (e as Error).message });
   }
 }).listen(puerto, "127.0.0.1", () => {
