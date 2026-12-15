@@ -12,6 +12,9 @@ export interface Ficha {
   alias: string[]; // cómo lo llama un cliente en castellano
   palabras_clave: string[]; // para buscar en los informes del banco
   fuente: string | null; // URL de la ficha pública
+  mercado?: string; // MIC de la bolsa donde se opera (XETR, XMAD…), para los cotizados
+  ticker?: string; // símbolo en esa bolsa
+  vanguard?: string; // portId en vanguard.co.uk, para pedir el valor liquidativo a la gestora
 }
 
 export type Catalogo = Record<string, Ficha>;
