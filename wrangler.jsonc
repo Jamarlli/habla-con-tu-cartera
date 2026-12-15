@@ -3,5 +3,7 @@
   "name": "habla-con-tu-cartera",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"]
+  "compatibility_flags": ["nodejs_compat"],
+  // caché de precios de mercado
+  "kv_namespaces": [{ "binding": "PRECIOS", "id": "da97f5a6edbf413998a0b8f6250c06e9" }]
 }

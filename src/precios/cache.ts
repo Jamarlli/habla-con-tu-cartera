@@ -13,6 +13,7 @@ export interface Entrada extends Bruto {
 }
 
 const DOCE_HORAS = 12 * 3600_000;
+const porFecha = (a: { fecha: string }, b: { fecha: string }) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const menosDias = (f: string, n: number) => dia(Date.parse(f) - n * 86400_000);
 
@@ -62,25 +63,34 @@ export class Cache {
     const e = await this.leer(clave);
     if (!e) {
       const b = await pedir(desde, hasta);
+      b.puntos.sort(porFecha);
       await this.escribir(clave, { ...b, desde, hasta, pedido: ahora });
       return b;
     }
+    // Un trozo corto puede caer en días sin cotización y la fuente lo da como error: se sigue con lo que hay.
+    const trozo = (d: string, h: string) => pedir(d, h).catch(() => null);
     const piezas: Bruto[] = [];
     let { desde: d0, hasta: h0, pedido } = e;
     if (desde < e.desde) {
-      piezas.push(await pedir(desde, menosDias(e.desde, 1)));
-      d0 = desde;
+      const b = await trozo(desde, menosDias(e.desde, 1));
+      if (b) {
+        piezas.push(b);
+        d0 = desde;
+      }
     }
     const cerrado = cerradoHasta(e, ahora);
     if (hasta > cerrado) {
-      piezas.push(await pedir(cerrado, hasta));
-      h0 = hasta > e.hasta ? hasta : e.hasta;
-      if (hasta >= e.hasta) pedido = ahora;
+      const b = await trozo(cerrado, hasta);
+      if (b) {
+        piezas.push(b);
+        h0 = hasta > e.hasta ? hasta : e.hasta;
+        if (hasta >= e.hasta) pedido = ahora;
+      }
     }
     if (!piezas.length) return e;
-    const porFecha = new Map(e.puntos.map((p) => [p.fecha, p]));
-    for (const b of piezas) for (const p of b.puntos) porFecha.set(p.fecha, p);
-    const puntos = [...porFecha.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    const enFecha = new Map(e.puntos.map((p) => [p.fecha, p]));
+    for (const b of piezas) for (const p of b.puntos) enFecha.set(p.fecha, p);
+    const puntos = [...enFecha.values()].sort(porFecha);
     const nueva: Entrada = { divisa: e.divisa, puntos, desde: d0, hasta: h0, pedido };
     await this.escribir(clave, nueva);
     return nueva;

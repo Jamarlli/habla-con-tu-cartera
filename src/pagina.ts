@@ -1,4 +1,4 @@
-import type { Cartera, Herramienta } from "./tools.js";
+import type { Cartera } from "./tools.js";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -11,9 +11,13 @@ const PREGUNTAS = [
   "¿Qué opina el banco del fondo de semiconductores que tengo?",
   "¿Cuánto he pagado en comisiones?",
   "¿Cuánto vale hoy mi cartera?",
+  "Hazme un gráfico de cómo ha evolucionado el valor de mi cartera.",
+  "¿Hice bien en traspasar el fondo en abril?",
 ];
 
-export function pagina(origen: string, herramientas: Herramienta[], c: Cartera): string {
+const CARGA = new Set(["load_files", "load_positions", "load_example", "clear_data"]);
+
+export function pagina(origen: string, herramientas: { nombre: string; titulo: string }[], c: Cartera): string {
   const mcp = `${origen}/mcp`;
   return `<!doctype html>
 <html lang="es">
@@ -39,16 +43,17 @@ export function pagina(origen: string, herramientas: Herramienta[], c: Cartera):
 <ul>
   <li><b>Claude</b> (web o escritorio): Ajustes → Conectores → Añadir conector personalizado → pega la URL.</li>
   <li><b>Claude Code</b>: <code>claude mcp add --transport http cartera ${esc(mcp)}</code></li>
-  <li><b>Con tus propios datos, en local</b>: <code>npx -y github:Jamarlli/habla-con-tu-cartera --datos &lt;carpeta&gt;</code> (una carpeta con el Excel de movimientos y los PDF).</li>
+  <li><b>Con tus propios datos, en local</b>: <code>npx -y github:Jamarlli/habla-con-tu-cartera</code>. Arranca vacío y el asistente te pide tus ficheros (el Excel de movimientos y los PDF) o una captura de tus posiciones. Lo guarda en tu ordenador, en <code>~/.habla-con-tu-cartera/</code>.</li>
 </ul>
-<p>Este servidor público usa el material del reto: ${c.movs.length} movimientos de ${esc(c.campo("titular", "cliente") ?? "la cartera")} entre el ${c.primera} y el ${c.corte}, y ${c.bib.info.length} informes PDF. Es de solo lectura.</p>
+<p>Este servidor público usa el material del reto: ${c.movs.length} movimientos de ${esc(c.campo("titular", "cliente") ?? "la cartera")} entre el ${c.primera} y el ${c.corte}, y ${c.bib.info.length} informes PDF. Es de solo lectura: aquí no se pueden cargar datos.</p>
+<p><b>Precios de mercado.</b> Para la evolución diaria y para juzgar decisiones, el servidor consulta fuentes públicas: primero la gestora o la bolsa (Vanguard, BME, Euronext, Nasdaq) y, si no, Morningstar, Yahoo Finance o Boursorama; el cambio de divisa, del BCE. Cada respuesta dice de qué fuente sale y si es oficial. Es una demo para uso personal, sin ánimo comercial.</p>
 
 <h2>Preguntas para probar</h2>
 <ul>${PREGUNTAS.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
 
 <h2>Herramientas</h2>
-<ul>${herramientas.map((h) => `<li><code>${h.nombre}</code>: ${esc(h.titulo)}</li>`).join("")}</ul>
-<p>El modelo no calcula nada: cada cifra sale de una herramienta determinista, con su fuente y su fecha. Si un dato no está (por ejemplo, el precio de hoy), lo dice.</p>
+<ul>${herramientas.map((h) => `<li><code>${h.nombre}</code>: ${esc(h.titulo)}${CARGA.has(h.nombre) ? ' <span class="gris">(solo en local)</span>' : ""}</li>`).join("")}</ul>
+<p>El modelo no calcula nada: cada cifra sale de una herramienta determinista, con su fuente y su fecha. Si un dato no está, lo dice.</p>
 
 <p class="gris">Código y explicación: <a href="${REPO}">${REPO}</a></p>
 </body>

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
@@ -16,13 +15,16 @@ const fmt = (f: string) => f.split("-").reverse().join("-");
 
 export const REGLAS =
   "Reglas: toda cifra que des debe salir de una herramienta (no sumes ni calcules tú: pide el dato). " +
-  "Di siempre la fecha de los precios: no hay cotizaciones de hoy. " +
+  "Di siempre la fecha de los precios. get_positions, get_performance y las demás valoran con el precio de la última operación de cada producto (a la fecha de los datos); para precios de mercado de otro día o de hoy usa get_price_history o get_value_history, y di de qué fuente salen y si es oficial. " +
   "Si ninguna herramienta da un dato, di que no lo tienes. " +
   "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
 Tienes herramientas que leen sus movimientos (Excel) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
+Si no hay datos, pide al cliente sus ficheros (la ruta del Excel de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
+Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado del último día de get_value_history, diciendo la fecha de cada una.
 Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
 ${REGLAS}
 Responde en el idioma del cliente, claro y breve, con las cifras redondeadas como las da la herramienta y diciendo de dónde salen.`;
@@ -110,7 +112,7 @@ export class Cartera {
     const out: string[] = [];
     if (fechas.length) {
       const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
-      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.`);
+      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores. Para precios de mercado, usa get_price_history o get_value_history.`);
     }
     for (const p of ps) {
       if (p.fechaPrecio) {
@@ -122,11 +124,11 @@ export class Cartera {
   }
 }
 
-function res<T>(datos: T, fuentes: Fuente[], a_fecha: string | null, avisos: string[] = []): Resultado<T> {
+export function res<T>(datos: T, fuentes: Fuente[], a_fecha: string | null, avisos: string[] = []): Resultado<T> {
   return { datos, fuentes, a_fecha, avisos: [...new Set(avisos)] };
 }
 
-const fecha = z
+export const fecha = z
   .string()
   .describe("Fecha en formato aaaa-mm-dd (también vale dd/mm/aaaa)")
   .transform((s, ctx) => {
@@ -156,7 +158,7 @@ function resolver(c: Cartera, texto: string) {
 }
 
 /** ISIN de un producto que el cliente ha tenido, a partir de su ISIN o de cómo lo nombra. */
-function idProducto(c: Cartera, texto: string): string {
+export function idProducto(c: Cartera, texto: string): string {
   const t = texto.trim().toUpperCase();
   if (c.final.productos.has(t)) return t;
   const cands = resolver(c, texto).filter((x) => x.puntuacion >= 0.5);
@@ -298,7 +300,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             paginas: d.paginas,
             coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
           })),
-          cotizaciones_actuales: false,
+          cotizaciones_actuales: "Estas cifras usan el precio de la última operación de cada producto. Los precios de mercado de cualquier día están en get_price_history y get_value_history.",
         },
         [c.fuenteExcel(), ...c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id }))],
         c.corte,
@@ -907,7 +909,7 @@ export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unk
 }
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
-function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {
+export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {
   const r = { ...r0, fuentes: separarFuentes(c, r0.fuentes) };
   if (nombre === "get_overview" || !c.avisosDatos.length) return r;
   const extra = c.avisosDatos.slice(0, 5);
@@ -922,23 +924,6 @@ export function ejecutar(c: Cartera, nombre: string, args: unknown): Resultado<u
   const parsed = z.object(h.esquema).parse(args ?? {});
   exigirMovimientos(c, nombre, parsed);
   return conAvisos(c, nombre, h.ejecutar(c, parsed));
-}
-
-export function registrar(server: McpServer, c: Cartera) {
-  for (const h of HERRAMIENTAS) {
-    server.registerTool(
-      h.nombre,
-      { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } },
-      async (args: unknown) => {
-        try {
-          const r = conAvisos(c, h.nombre, h.ejecutar(c, args));
-          return { content: [{ type: "text" as const, text: JSON.stringify(r, null, 1) }] };
-        } catch (err) {
-          return { isError: true, content: [{ type: "text" as const, text: `Error: ${(err as Error).message}` }] };
-        }
-      },
-    );
-  }
 }
 
 export { normalizar, EPS };
