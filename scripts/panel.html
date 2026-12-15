@@ -41,7 +41,7 @@
   details.llamada{font:12.5px ui-monospace,Consolas,monospace;background:#eef2fb;border-radius:7px;margin:4px 0;max-width:860px}
   details.llamada summary{cursor:pointer;padding:5px 10px;word-break:break-all}
   details.llamada pre{margin:0;padding:8px 10px;max-height:360px;overflow:auto;background:#0f1729;color:#dfe6f3;border-radius:0 0 7px 7px;white-space:pre-wrap}
-  .texto pre{background:#0f1729;color:#dfe6f3;border-radius:8px;padding:10px;overflow:auto} .texto blockquote{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--linea);color:var(--gris)}
+  .texto pre{background:#0f1729;color:#dfe6f3;border-radius:8px;padding:10px;overflow:auto} .texto pre code{background:none;color:inherit;padding:0} .texto blockquote{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--linea);color:var(--gris)}
   body.ocupado .preg,body.ocupado #nueva{opacity:.5;cursor:wait}
   .pie{font-size:12px;color:var(--gris);margin-top:4px}
   .esperado{font-size:13px;border-left:3px solid var(--verde);padding:4px 10px;margin-top:8px;color:#2d4a3a;background:#f2f9f5}
@@ -144,7 +144,7 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
 
 if (typeof marked === "undefined") document.addEventListener("DOMContentLoaded", () => document.body.insertAdjacentHTML("afterbegin", '<div class="aviso" style="margin:8px 24px">No se pudo cargar marked: las respuestas salen sin formato. Ejecuta <code>npm install</code> y reinicia el panel.</div>'));
 else marked.use({
-  gfm: true, breaks: false,
+  gfm: true, breaks: true,
   tokenizer: { html: () => undefined, tag: () => undefined },
   renderer: {
     html: (t) => esc(t.text),
@@ -216,7 +216,8 @@ async function preguntar(texto, caso) {
         }
         if (e.tipo === "fin") {
           clearInterval(reloj); terminado = true;
-          if (e.sesion) sesion = e.sesion;
+          // si claude falla (por ejemplo, una sesión que ya no existe), la siguiente pregunta empieza de cero
+          sesion = e.error ? null : e.sesion ?? sesion;
           const div = document.createElement("div"); div.className = "texto";
           div.innerHTML = e.error ? `<p style="color:var(--rojo)">${esc(e.texto || "Error")}</p>` : md(e.texto);
           el.insertBefore(div, estado);
@@ -244,7 +245,7 @@ async function pintaCartera() {
   try {
     const [ov, rend, pos, rep] = await Promise.all(["get_overview", "get_performance", "get_positions", "get_allocation"].map((n) => herramienta(n)));
     const o = ov.datos, r = rend.datos, p = pos.datos, a = rep.datos, t = o.totales_desde_el_inicio;
-    const avisos = [...new Set([...(ov.avisos || []), ...(pos.avisos || [])])];
+    const avisos = [...new Set([...(ov.avisos || []), ...(rend.avisos || []), ...(pos.avisos || [])])];
     el.innerHTML = `
       <p class="gris">Lo que devuelven <code>get_overview</code>, <code>get_performance</code>, <code>get_positions</code> y <code>get_allocation</code>, sin pasar por Claude. Ninguna cifra se calcula en esta página.</p>
       <p><b>${esc(o.titular || "Titular sin nombre")}</b> ${o.cuenta?.Entidad ? "· " + esc(o.cuenta.Entidad) : ""} · datos del ${fecha(o.primer_movimiento)} al ${fecha(o.fecha_corte)} · ${o.movimientos} movimientos</p>
@@ -267,13 +268,13 @@ async function pintaCartera() {
         <td class="n">${x.precio == null ? "sin precio" : x.precio.toLocaleString("es-ES", { maximumFractionDigits: 4 })}<br><span class="gris" style="font-size:12px">${fecha(x.fecha_precio)}</span></td>
         <td class="n">${eur(x.valor_eur)}</td><td class="n ${signo(x.plusvalia_latente_eur)}">${eur(x.plusvalia_latente_eur)}<br><span style="font-size:12px">${pct(x.plusvalia_latente_pct)}</span></td><td class="n">${pct(x.peso_pct)}</td></tr>`).join("")}
       </table>
-      <h3>De dónde sale la ganancia</h3>
+      ${r.ganancia_desglose ? `<h3>De dónde sale la ganancia</h3>
       <table class="t" style="max-width:520px">
         <tr><td>Plusvalía latente (lo que aún tienes)</td><td class="n">${eur(r.ganancia_desglose.plusvalia_latente_eur)}</td></tr>
         <tr><td>Ganancia realizada en ventas</td><td class="n">${eur(r.ganancia_desglose.ganancia_realizada_en_ventas_eur)}</td></tr>
         <tr><td>Resto (dividendos, gastos, redondeos)</td><td class="n">${eur(r.ganancia_desglose.resto_eur)}</td></tr>
         <tr><td><b>Total</b></td><td class="n"><b>${eur(r.ganancia_eur)}</b></td></tr>
-      </table>`;
+      </table>` : ""}`;
   } catch (e) { el.textContent = "No se pudo leer la cartera: " + e.message; }
 }
 

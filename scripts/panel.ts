@@ -71,7 +71,7 @@ const leerCuerpo = (req: IncomingMessage) =>
 /** Pasa la salida stream-json de claude a eventos simples, uno por línea. */
 function traducir(ev: any): object[] {
   if (ev.type === "system" && ev.subtype === "init") return [{ tipo: "inicio", sesion: ev.session_id }];
-  if (ev.type === "result") return [{ tipo: "fin", texto: ev.result ?? "", sesion: ev.session_id, error: ev.is_error }];
+  if (ev.type === "result") return [{ tipo: "fin", texto: ev.result || (ev.errors ?? []).join("; "), sesion: ev.session_id, error: ev.is_error }];
   const out: object[] = [];
   for (const c of ev.message?.content ?? []) {
     if (c.type === "tool_use") out.push({ tipo: "llamada", id: c.id, nombre: String(c.name).replace(/^mcp__cartera__/, ""), args: c.input });
@@ -125,26 +125,27 @@ createServer(async (req, res) => {
   // Origin: otra web abierta en el navegador no puede lanzar preguntas ni herramientas.
   if (!permitidos.includes(req.headers.host ?? "")) return json(res, 403, { error: "host no permitido" });
   if (req.method === "POST" && !permitidos.some((h) => req.headers.origin === `http://${h}`)) return json(res, 403, { error: "origen no permitido" });
-  const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+  // Solo la ruta: con new URL, una ruta como «//a:b:c/» se leería como otro servidor y lanzaría un error.
+  const ruta = (req.url ?? "/").split("?")[0];
   try {
-    if (req.method === "GET" && url.pathname === "/") {
+    if (req.method === "GET" && ruta === "/") {
       const html = readFileSync(join(RAIZ, "scripts", "panel.html"));
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" });
       return res.end(html);
     }
-    if (req.method === "GET" && url.pathname === "/marked.js") {
+    if (req.method === "GET" && ruta === "/marked.js") {
       const js = join(RAIZ, "node_modules", "marked", "lib", "marked.umd.js");
       if (!existsSync(js)) return json(res, 404, { error: "Falta la librería marked: ejecuta npm install." });
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
       return res.end(readFileSync(js));
     }
-    if (req.method === "GET" && url.pathname === "/api/inicio") return json(res, 200, { carpeta: dir, ficheros, preguntas, herramientas });
-    if (req.method === "POST" && url.pathname === "/api/herramienta") {
+    if (req.method === "GET" && ruta === "/api/inicio") return json(res, 200, { carpeta: dir, ficheros, preguntas, herramientas });
+    if (req.method === "POST" && ruta === "/api/herramienta") {
       const { nombre, args } = await leerCuerpo(req);
       try { return json(res, 200, { ok: true, resultado: ejecutar(cartera, String(nombre), args) }); }
       catch (e) { return json(res, 200, { ok: false, error: (e as Error).message }); }
     }
-    if (req.method === "POST" && url.pathname === "/api/preguntar") {
+    if (req.method === "POST" && ruta === "/api/preguntar") {
       const { pregunta, sesion, modelo } = await leerCuerpo(req);
       if (typeof pregunta !== "string" || !pregunta.trim()) return json(res, 400, { error: "falta la pregunta" });
       if (sesion != null && !(typeof sesion === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sesion))) return json(res, 400, { error: "sesión no válida" });
