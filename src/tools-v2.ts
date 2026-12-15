@@ -1,7 +1,7 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { evaluarDecisiones, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { clasesDe, evaluarDecisiones, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
@@ -118,8 +118,9 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const ops = enCartera ? operaciones(c, isin) : [];
       const h = hasta ?? masDias(p.hoy(), -1);
       const d = desde ?? (ops.length ? ops.map((o) => o.fecha).sort()[0] : masDias(h, -365));
+      if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const base = instrumento(c, isin);
-      const clases: Clase[] = tipo ? [tipo] : enCartera || c.ficha(isin) ? [base.clase] : ["fondo", "etf", "accion"];
+      const clases: Clase[] = tipo ? [tipo] : clasesDe(c, isin);
       let s: Serie | null = null;
       const errores: string[] = [];
       for (const clase of clases) {
@@ -134,8 +135,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       if (!s && enCartera && ultima)
         // sin ninguna fuente, el precio de la última operación, dicho así
         return res(
-          { isin, producto: c.final.productos.get(isin) ?? null, fuente: "Excel de movimientos", oficial: false, marca: "ultima_operacion", puntos: [{ fecha: ultima.fecha, precio_eur: ultima.precio }] },
-          c.fichero ? [c.fuenteExcel([ultima.fila])] : [],
+          { isin, producto: c.final.productos.get(isin) ?? null, fuente: c.origenDeFila.get(ultima.fila) ?? "Excel de movimientos", oficial: false, marca: "ultima_operacion", puntos: [{ fecha: ultima.fecha, precio_eur: ultima.precio }] },
+          [c.fuenteExcel([ultima.fila])],
           ultima.fecha,
           [`No hay precios de mercado (${errores[errores.length - 1] ?? "ninguna fuente responde"}): solo el de la última operación.`],
         );
@@ -277,13 +278,15 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         if (q) precio = x.valor_eur / q;
         else {
           const ins = instrumento(c, isin);
-          // sin ficha ni tipo, no se sabe si es fondo, ETF o acción: se prueban las tres
-          const clases: Clase[] = clase ? [clase] : c.final.productos.has(isin) || c.ficha(isin) ? [ins.clase] : ["fondo", "etf", "accion"];
+          const clases: Clase[] = clase ? [clase] : clasesDe(c, isin);
           let s: Serie | null = null;
           let error = "";
           for (const k of clases) {
-            s = await p.serie({ ...ins, clase: k, mercado: x.mercado ?? ins.mercado }, masDias(a.fecha, -7), a.fecha).catch((e: Error) => ((error = e.message), null));
-            if (s?.puntos.length) break;
+            s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(a.fecha, -7), a.fecha).catch((e: Error) => ((error = e.message), null));
+            if (s?.puntos.length) {
+              if (!c.tipo(isin)) clase = k;
+              break;
+            }
           }
           if (!s) throw new Error(error);
           const ult = s.puntos[s.puntos.length - 1];
@@ -303,6 +306,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           valor_eur: x.valor_eur,
           ganancia_previa_eur: x.ganancia_eur ?? (x.coste_eur !== undefined ? Math.round((x.valor_eur - x.coste_eur) * 100) / 100 : null),
           participaciones_estimadas: !x.participaciones,
+          ...(clase ? { tipo: clase } : {}),
+          ...(x.mercado ? { mercado: x.mercado.toUpperCase() } : {}),
         });
       }
       const suma = posiciones.reduce((s, x) => s + x.valor_eur, 0) + (a.efectivo_eur ?? 0);

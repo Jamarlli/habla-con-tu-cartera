@@ -139,6 +139,22 @@ describe("capturas (load_positions)", () => {
     expect(ejecutar(ctx.cartera(), "get_overview", {}).avisos.join(" ")).not.toMatch(/no coincide/);
   });
 
+  it("el tipo de una captura se guarda y sirve para buscar sus precios", async () => {
+    ctx.precios = new Precios({
+      fetch: async (url) => {
+        const u = new URL(String(url));
+        if (u.pathname.includes("/screener"))
+          return new Response(u.searchParams.get("universeIds")!.startsWith("FO") ? JSON.stringify({ rows: [{ SecId: "MSX", Name: "Global Stock", Isin: "IE00B03HCZ61", Universe: "FOESP$$ALL" }] }) : JSON.stringify({ rows: [] }));
+        if (u.pathname.includes("timeseries_price")) return new Response(JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: [{ EndDate: "2026-10-01", Value: "50" }, { EndDate: "2026-10-30", Value: "51" }] }] } }));
+        return new Response("", { status: 404 });
+      },
+    });
+    await ejecutarV2(ctx, "load_positions", { cuenta: "Banco", fecha: "2026-11-30", posiciones: [{ isin: "IE00B03HCZ61", nombre: "Global Stock", tipo: "fondo", participaciones: 60, valor_eur: 3000 }] });
+    expect(ctx.cartera().tipo("IE00B03HCZ61")).toBe("fondo");
+    const r = (await ejecutarV2(ctx, "get_price_history", { producto: "IE00B03HCZ61", desde: "2026-10-01", hasta: "2026-10-30" })) as any;
+    expect(r.datos.fuente).toBe("Morningstar");
+  });
+
   it("sin ninguna fuente de precios, get_price_history da el de la última operación", async () => {
     await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
     const r = (await ejecutarV2(ctx, "get_price_history", { producto: "IE00BYX5NX33" })) as any;

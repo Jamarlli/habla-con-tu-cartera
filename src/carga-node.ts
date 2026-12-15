@@ -66,7 +66,7 @@ export async function cargarCarpeta(dir: string, espacio = false): Promise<Datos
   const ficheros = listar(dir);
   const xlsx = ficheros.filter((f) => /\.xlsx?$/i.test(f) && !/^~\$/.test(f.split(sep).pop()!));
   const capturas = espacio
-    ? ficheros.filter((f) => rel(dir, f).startsWith("capturas/") && f.endsWith(".json")).map((f) => JSON.parse(readFileSync(f, "utf8")) as Captura)
+    ? ficheros.filter((f) => rel(dir, f).startsWith("capturas/") && f.toLowerCase().endsWith(".json")).map((f) => JSON.parse(readFileSync(f, "utf8")) as Captura)
     : [];
   if (xlsx.length !== 1 && !(espacio && xlsx.length === 0)) {
     throw new Error(

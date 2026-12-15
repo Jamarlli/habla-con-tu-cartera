@@ -44,6 +44,8 @@ export class Cartera {
   fichero: string;
   /** Fichero de cada fila que no es del Excel (las de las capturas). */
   origenDeFila = new Map<number, string>();
+  /** Tipo y bolsa que dio la captura, para lo que no está en el catálogo. */
+  deCaptura = new Map<string, { tipo?: string; mercado?: string }>();
   /** Qué productos vienen de una captura, con su ganancia anterior. */
   avisosCapturas: string[] = [];
   coherencias: Coherencia[];
@@ -55,11 +57,13 @@ export class Cartera {
     const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
     for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
     for (const k of datos.capturas ?? [])
-      for (const p of k.posiciones)
+      for (const p of k.posiciones) {
+        this.deCaptura.set(p.isin, { tipo: p.tipo && { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" }[p.tipo], mercado: p.mercado });
         this.avisosCapturas.push(
           `${p.producto} (${p.isin}) viene de la captura de ${k.cuenta} del ${k.fecha}: su coste es su valor ese día (${p.valor_eur} €), no el coste fiscal real, así que la ganancia y la retención de una venta no son las fiscales.` +
             (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${p.ganancia_previa_eur} €.` : ""),
         );
+      }
     // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
     this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
     this.fichero = datos.movimientos?.fichero ?? "";
@@ -91,7 +95,7 @@ export class Cartera {
 
   /** Tipo de producto: el del catálogo o, si no hay ficha, el que se deduce del nombre. */
   tipo(isin: string): string | null {
-    return this.ficha(isin)?.tipo ?? tipoPorNombre(this.final.productos.get(isin) ?? isin);
+    return this.ficha(isin)?.tipo ?? this.deCaptura.get(isin)?.tipo ?? tipoPorNombre(this.final.productos.get(isin) ?? isin);
   }
 
   estado(fecha?: string): Estado {

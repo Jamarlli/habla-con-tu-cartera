@@ -368,7 +368,7 @@ export function repasar(movsTodos, hasta = null) {
             }
             else if (!avisadoNegativo) {
                 avisadoNegativo = true;
-                avisos.push(`Fila ${m.fila}: el efectivo queda en negativo (${e.efectivo.toFixed(2)} €) el ${m.fecha}; puede faltar algún ingreso en la hoja.`);
+                avisos.push(`Fila ${m.fila}: el efectivo queda en negativo (${(e.efectivo - efectivoCapturas).toFixed(2)} €) el ${m.fecha}; puede faltar algún ingreso en la hoja.`);
             }
         }
         if (ordenHoja && !m.origen && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {

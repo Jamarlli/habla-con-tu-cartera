@@ -32,6 +32,9 @@ const compacta = (f: string) => f.replaceAll("-", "");
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 /** Yahoo guarda los precios en coma flotante de 32 bits (86.19000244…): se redondean a 4 decimales. */
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+/** La fuente respondió, pero no tiene precios en esas fechas (no es un fallo de red). */
+export class SinDatos extends Error {}
+
 const num = (s: string) => Number(s.replace(/[$,\s]/g, ""));
 /** Mínimo o máximo del día: si viene vacío o raro, no se usa. */
 const lim = (x: number) => (Number.isFinite(x) && x > 0 ? x : undefined);
@@ -45,7 +48,7 @@ export async function vanguard(red: Red, portId: string, desde: string, hasta: s
     body: JSON.stringify({ query }),
   });
   const items: { price: number; asOfDate: string; currencyCode: string }[] = r?.data?.funds?.[0]?.pricingDetails?.navPrices?.items ?? [];
-  if (!items.length) throw new Error("Vanguard no devuelve precios");
+  if (!items.length) throw new SinDatos("Vanguard no devuelve precios");
   return { divisa: items[0].currencyCode, puntos: items.map((i) => ({ fecha: i.asOfDate, cierre: i.price })).filter((p) => enRango(p, desde, hasta)) };
 }
 
@@ -54,7 +57,7 @@ export async function bme(red: Red, isin: string, desde: string, hasta: string):
     `https://apiweb.bolsasymercados.es/Market/v1/EQ/HistoricalSharesPrices?type=V&isin=${isin}&from=${compacta(desde)}&to=${compacta(hasta)}&page=0&pageSize=0`,
   );
   const data: { date: string; close: number; high: number; low: number }[] = r?.data ?? [];
-  if (!data.length) throw new Error("BME no tiene datos de ese ISIN");
+  if (!data.length) throw new SinDatos("BME no tiene datos de ese ISIN");
   const puntos = data.map((d) => ({ fecha: `${d.date.slice(0, 4)}-${d.date.slice(4, 6)}-${d.date.slice(6, 8)}`, cierre: d.close, min: lim(d.low), max: lim(d.high) }));
   return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)) };
 }
@@ -76,7 +79,7 @@ export async function euronext(red: Red, isin: string, mic: string, desde: strin
     if (!m) continue;
     puntos.push({ fecha: `${m[3]}-${m[2]}-${m[1]}`, cierre: Number(c[ci]), min: lim(Number(c[li])), max: lim(Number(c[hi])) });
   }
-  if (!puntos.length) throw new Error("Euronext no tiene datos de ese ISIN");
+  if (!puntos.length) throw new SinDatos("Euronext no tiene datos de ese ISIN");
   return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha)) };
 }
 
@@ -88,7 +91,7 @@ export async function nasdaq(red: Red, ticker: string, clase: "stocks" | "etf", 
     { headers: { Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" } },
   );
   const rows: { date: string; close: string; high: string; low: string }[] = r?.data?.tradesTable?.rows ?? [];
-  if (!rows.length) throw new Error("Nasdaq no tiene datos de ese valor");
+  if (!rows.length) throw new SinDatos("Nasdaq no tiene datos de ese valor");
   const puntos = rows.map((x) => {
     const [m, d, y] = x.date.split("/");
     return { fecha: `${y}-${m}-${d}`, cierre: num(x.close), min: lim(num(x.low)), max: lim(num(x.high)) };
@@ -120,7 +123,7 @@ export async function morningstar(red: Red, f: FichaMs, fondo: boolean, desde: s
     `${MS}/timeseries_price/${MS_CLAVE}?id=${encodeURIComponent(id)}&idtype=Morningstar&currencyId=EUR&frequency=daily&startDate=${desde}&endDate=${hasta}&outputType=JSON&decPlaces=6`,
   );
   const h: { EndDate: string; Value: string }[] = r?.TimeSeries?.Security?.[0]?.HistoryDetail ?? [];
-  if (!h.length) throw new Error("Morningstar no devuelve precios");
+  if (!h.length) throw new SinDatos("Morningstar no devuelve precios");
   return { divisa: "EUR", puntos: h.map((x) => ({ fecha: x.EndDate, cierre: Number(x.Value) })).filter((p) => enRango(p, desde, hasta)) };
 }
 
@@ -131,7 +134,7 @@ export async function yahoo(red: Red, simbolo: string, desde: string, hasta: str
   const p2 = Math.floor(Date.now() / 1000) + 86400;
   const r = await red.json(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(simbolo)}?period1=${p1}&period2=${p2}&interval=1d&events=split`);
   const x = r?.chart?.result?.[0];
-  if (!x?.timestamp?.length) throw new Error("Yahoo no tiene datos de ese símbolo");
+  if (!x?.timestamp?.length) throw new SinDatos("Yahoo no tiene datos de ese símbolo");
   const q = x.indicators.quote[0];
   const off = (x.meta.gmtoffset ?? 0) as number;
   const splits: { date: number; numerator: number; denominator: number }[] = Object.values(x.events?.splits ?? {});
@@ -157,7 +160,7 @@ export async function boursorama(red: Red, simbolo: string, divisa: string, desd
     headers: { "X-Requested-With": "XMLHttpRequest" },
   });
   const tab: { d: number; c: number; h: number; l: number }[] = (r?.d?.QuoteTab ?? []).filter((t: { d: number }) => t.d > 0);
-  if (!tab.length) throw new Error("Boursorama no tiene datos de ese símbolo");
+  if (!tab.length) throw new SinDatos("Boursorama no tiene datos de ese símbolo");
   const puntos = tab.map((t) => ({ fecha: iso(new Date(t.d * 86400_000)), cierre: t.c, min: lim(t.l), max: lim(t.h) }));
   return { divisa, puntos: puntos.filter((p) => enRango(p, desde, hasta)) };
 }
@@ -173,6 +176,6 @@ export async function bce(red: Red, divisa: string, desde: string, hasta: string
     const c = f.split(",");
     if (c[vi]) out.set(c[fi], Number(c[vi]));
   }
-  if (!out.size) throw new Error(`El BCE no tiene el cambio de ${divisa}`);
+  if (!out.size) throw new SinDatos(`El BCE no tiene el cambio de ${divisa}`);
   return out;
 }

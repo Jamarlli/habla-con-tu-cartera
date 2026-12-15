@@ -1,6 +1,6 @@
 /** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
 import { DIAS_TRASPASO, EPS, valorEnCurso, type Estado } from "./core/ledger.js";
-import { claseDe, ultimaHasta, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
+import { claseDe, ultimaHasta, type Clase, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
 import type { Cartera } from "./tools.js";
 
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -25,7 +25,13 @@ export function masMeses(f: string, n: number): string {
 
 export function instrumento(c: Cartera, isin: string): Instrumento {
   const f = c.ficha(isin);
-  return { isin, clase: claseDe(c.tipo(isin)), mercado: f?.mercado, ticker: f?.ticker, vanguard: f?.vanguard };
+  return { isin, clase: claseDe(c.tipo(isin)), mercado: f?.mercado ?? c.deCaptura.get(isin)?.mercado, ticker: f?.ticker, vanguard: f?.vanguard };
+}
+
+/** Sin ficha ni tipo no se sabe si es fondo, ETF o acción: se prueban las tres. */
+export function clasesDe(c: Cartera, isin: string): Clase[] {
+  const t = c.tipo(isin);
+  return t ? [claseDe(t)] : ["fondo", "etf", "accion"];
 }
 
 /** Precios de las operaciones del Excel (no de las capturas), para comprobar la fuente. */
@@ -46,13 +52,16 @@ export async function mercado(c: Cartera, precios: Precios, isins: string[], des
   const m: Mercado = { series: new Map(), fechas: new Map(), errores: new Map() };
   await Promise.all(
     isins.map(async (isin) => {
-      try {
-        const s = await precios.serie(instrumento(c, isin), desde, hasta, operaciones(c, isin));
-        m.series.set(isin, s);
-        m.fechas.set(isin, s.puntos.map((p) => p.fecha));
-      } catch (e) {
-        m.errores.set(isin, (e as Error).message);
-      }
+      for (const clase of clasesDe(c, isin))
+        try {
+          const s = await precios.serie({ ...instrumento(c, isin), clase }, desde, hasta, operaciones(c, isin));
+          m.series.set(isin, s);
+          m.fechas.set(isin, s.puntos.map((p) => p.fecha));
+          m.errores.delete(isin);
+          break;
+        } catch (e) {
+          m.errores.set(isin, (e as Error).message);
+        }
     }),
   );
   return m;
@@ -352,6 +361,7 @@ export async function evaluarDecisiones(
     const base = { fecha: t.fechaSalida, tipo: "traspaso", isin: t.isinOrigen, producto: `${t.productoOrigen} → ${t.productoDestino ?? "en curso"}`, importe_eur: eur(t.valorSalida) };
     if (!t.destinos.length || t.pendiente > EPS) return { ...base, veredicto: "sin juzgar" as Veredicto, motivo: "El traspaso no ha llegado entero a su destino (en curso o a otra entidad)." };
     const desdeF = t.destinos.map((d) => d.fecha).sort().pop()!;
+    if (desdeF > finalPedido) return { ...base, veredicto: "sin juzgar" as Veredicto, motivo: `El ${finalPedido} el traspaso aún no había llegado a su destino (llegó el ${desdeF}).` };
     const relacion = (f: string, Q = P) => {
       const po = Q(t.isinOrigen, f);
       const pd = t.destinos.map((d) => ({ d, p: Q(d.isin, f) }));

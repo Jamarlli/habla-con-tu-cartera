@@ -54,8 +54,9 @@ export class EspacioCarpeta {
     async escribir(rel, contenido) {
         const destino = join(this.dir, rel);
         await mkdir(join(destino, ".."), { recursive: true });
-        await writeFile(destino + ".tmp", contenido);
-        await rename(destino + ".tmp", destino);
+        const tmp = `${destino}.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`; // dos escrituras a la vez no comparten temporal
+        await writeFile(tmp, contenido);
+        await rename(tmp, destino);
     }
     async cargarFicheros(rutas, reemplazar) {
         for (const r of rutas) {

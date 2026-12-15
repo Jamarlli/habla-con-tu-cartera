@@ -1,3 +1,5 @@
+/** Caché de series: en memoria y, debajo, un almacén (ficheros en local, KV en el Worker). */
+import { SinDatos } from "./fuentes.js";
 const DOCE_HORAS = 12 * 3600_000;
 const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -53,8 +55,11 @@ export class Cache {
             return b;
         }
         // Un trozo corto puede caer en días sin cotización y la fuente lo da como error: se sigue con lo que hay.
-        // Un fallo en un trozo largo sí es un error: la serie pasa a la fuente siguiente.
+        // Si la fuente no tiene datos en el trozo, se apunta como pedido y vacío (no se vuelve a pedir).
+        // Un fallo de red en un trozo corto (puede caer en días sin sesión) se ignora; en uno largo es un error.
         const trozo = (d, h) => pedir(d, h).catch((err) => {
+            if (err instanceof SinDatos)
+                return { divisa: e.divisa, puntos: [] };
             if (Date.parse(h) - Date.parse(d) <= 7 * 86400_000)
                 return null;
             throw err;

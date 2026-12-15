@@ -371,3 +371,40 @@ describe("arreglos de la segunda revisión (Neón)", () => {
     ).rejects.toThrow(/500/);
   });
 });
+
+describe("arreglos de la tercera revisión", () => {
+  it("caché: un trozo largo sin datos no tira la fuente, y no se vuelve a pedir", async () => {
+    const c = new Cache();
+    const t0 = Date.parse("2026-12-01T12:00:00Z");
+    const pedidos: string[] = [];
+    await c.tramo("k", "2026-03-16", "2026-05-29", t0, async () => ({ divisa: "EUR", puntos: [{ fecha: "2026-03-16", cierre: 1 }] }));
+    const vacio = async (d: string, h: string) => {
+      pedidos.push(`${d}..${h}`);
+      throw new F.SinDatos("Euronext no tiene datos de ese ISIN");
+    };
+    const e = await c.tramo("k", "2026-01-05", "2026-05-29", t0, vacio);
+    expect(e.puntos).toHaveLength(1);
+    await c.tramo("k", "2026-01-05", "2026-05-29", t0, vacio);
+    expect(pedidos).toEqual(["2026-01-05..2026-03-15"]);
+  });
+
+  it("si una fuente no enlaza con la elegida, el principio se busca en la siguiente", async () => {
+    const dias = habiles("2026-01-02", "2026-03-31");
+    const f = responder((url) => {
+      const u = new URL(url);
+      if (u.host === "live.euronext.com")
+        return '"Historical Data"\n"x"\nFR0000120073\nDate;Open;High;Low;Last;Close;"Number of Shares"\n' +
+          dias.filter((x) => x >= "2026-03-02").map((x) => `${x.slice(8)}/${x.slice(5, 7)}/${x.slice(0, 4)};1;101;99;100;100;1`).join("\n");
+      if (u.host.includes("yahoo")) {
+        const ts = dias.map((x) => Date.parse(x + "T16:30:00Z") / 1000);
+        return JSON.stringify({ chart: { result: [{ meta: { currency: "EUR", gmtoffset: 3600 }, timestamp: ts, indicators: { quote: [{ close: ts.map(() => 200), low: ts.map(() => 199), high: ts.map(() => 201) }] } }] } });
+      }
+      if (u.host.includes("boursorama")) return JSON.stringify({ d: { QuoteTab: dias.map((x) => ({ d: Date.parse(x) / 86400_000, o: 100, h: 101, l: 99, c: 100 })) } });
+      return null;
+    });
+    const p = new Precios({ fetch: f, ahora: () => Date.parse("2026-06-01T12:00:00Z") });
+    const s = await p.serie({ isin: "FR0000120073", clase: "accion", mercado: "XPAR", ticker: "AI" }, "2026-01-05", "2026-03-31");
+    expect(s.puntos[0].fecha).toBe("2026-01-05");
+    expect(s.tramos.map((t) => t.fuente)).toEqual(["Boursorama", "Euronext"]);
+  });
+});

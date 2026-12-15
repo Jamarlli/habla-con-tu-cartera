@@ -13,6 +13,8 @@ export interface Captura {
     valor_eur: number;
     ganancia_previa_eur: number | null; // la que enseñaba la captura; no entra en los cálculos
     participaciones_estimadas: boolean;
+    tipo?: "fondo" | "etf" | "etc" | "accion"; // si se sabe (de la captura o de la fuente que dio el precio)
+    mercado?: string; // MIC de la bolsa, si la captura lo dice
   }[];
   efectivo_eur: number | null;
   total_eur: number | null;

@@ -200,9 +200,15 @@ export class Precios {
         }
         // la primera que cuadra; si ninguna, la de menor desviación
         const elegida = probadas.find((p) => p.comp.ok) ?? [...probadas].sort((a, b) => a.comp.peor - b.comp.peor)[0];
-        // si la elegida empieza tarde, se busca el principio en las demás fuentes de la cadena
-        const inicio = elegida.pts.find((p) => p.fecha >= desde)?.fecha;
-        if (inicio && masDias(desde, 7) < inicio && !probadas.some((p) => p !== elegida && p.pts.some((x) => x.fecha >= desde && x.fecha < inicio))) {
+        // si la elegida empieza tarde, el principio sale de otra fuente que cuadre (o que no se pueda comprobar)
+        // y que enlace con la elegida sin escalón
+        const ini = elegida.pts.find((p) => p.fecha >= desde && p.fecha <= hasta);
+        const inicio = ini?.fecha;
+        const sirve = (p) => {
+            const a = p.pts.filter((x) => x.fecha >= desde && x.fecha < inicio).pop();
+            return p !== elegida && (p.comp.ok || !p.comp.n) && !!a && Math.abs(ini.eur / a.eur - 1) <= 0.05;
+        };
+        if (inicio && masDias(desde, 7) < inicio && !probadas.some(sirve)) {
             for (const c of cadena.filter((x) => !probadas.some((p) => p.c === x))) {
                 if (!this.red.quedaTiempo())
                     break;
@@ -210,8 +216,10 @@ export class Precios {
                     const b = await this.cache.tramo(`${c.fuente}:${c.id}`, desde, masDias(inicio, -1), this.ahora(), c.pedir);
                     const pts = (await this.aEur(b, desde, inicio)).filter((p) => p.fecha >= desde && p.fecha < inicio);
                     if (pts.length) {
-                        probadas.push({ c, pts, divisa: b.divisa, comp: comprobar(pts, ops, i.clase === "fondo") });
-                        break;
+                        const p = { c, pts, divisa: b.divisa, comp: comprobar(pts, ops, i.clase === "fondo") };
+                        probadas.push(p);
+                        if (sirve(p))
+                            break;
                     }
                 }
                 catch {
@@ -227,14 +235,9 @@ export class Precios {
         const primero = puntos[0]?.fecha;
         if (primero)
             tramos.push({ desde: primero, hasta: puntos[puntos.length - 1].fecha, fuente: meta.nombre, oficial: meta.oficial, marca: meta.marca });
-        // si la fuente no llega hasta `desde`, se completa con la siguiente que tenga datos
+        // si la fuente no llega hasta `desde`, se completa con la que sirva
         if (primero && masDias(desde, 7) < primero) {
-            // solo una fuente que cuadre (o que no se pueda comprobar) y que enlace con la elegida sin escalón
-            const enlaza = (p) => {
-                const a = p.pts.filter((x) => x.fecha < primero).pop();
-                return !!a && Math.abs(puntos[0].eur / a.eur - 1) <= 0.05;
-            };
-            const otra = probadas.find((p) => p !== elegida && (p.comp.ok || !p.comp.n) && p.pts.some((x) => x.fecha >= desde && x.fecha < primero) && enlaza(p));
+            const otra = probadas.find(sirve);
             if (otra) {
                 const antes = otra.pts.filter((x) => x.fecha >= desde && x.fecha < primero);
                 const m2 = F.FUENTES[otra.c.fuente];
@@ -268,7 +271,7 @@ export class Precios {
                 fecha: p.fecha,
                 precio_eur: r4(p.eur),
                 ...(elegida.divisa !== "EUR" ? { precio_origen: r4(p.origen) } : {}),
-                ...(p.min !== undefined ? { min: r4(p.min), max: r4(p.max) } : {}),
+                ...(p.min !== undefined && p.max !== undefined ? { min: r4(p.min), max: r4(p.max) } : {}),
             })),
             comprobacion: ops.length ? { operaciones: elegida.comp.n, cuadran: elegida.comp.cuadran, peor_desviacion_pct: elegida.comp.n ? Math.round(elegida.comp.peor * 10000) / 100 : null, detalle: elegida.comp.detalle } : null,
             avisos: [...avisos, ...(previas.length ? [`Fuentes que no respondieron o no cuadraron antes: ${previas.join("; ")}.`] : [])],
