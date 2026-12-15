@@ -1,19 +1,13 @@
 // Pasa preguntas a Claude conectado solo a este MCP y comprueba la respuesta.
 //   node --import tsx evals/correr.ts evals/propias.yaml [--solo P01,P02] [--modelo sonnet] [--datos carpeta]
-// Usa el `claude` instalado con CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), sin herramientas integradas
-// y sin nada del usuario: Claude Code lee los CLAUDE.md de las carpetas superiores y de su carpeta de
-// configuración, así que se lanza desde una carpeta fuera de la del usuario y con configuración propia.
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, parse as partes, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parse } from "yaml";
+import { RAIZ, prepararClaude } from "./claude.js";
 
 type Cifra = { valor: number; tolerancia: number; descripcion: string };
 type Pregunta = { id: string; pregunta: string; tipo: string; esperado: string; cifras?: Cifra[]; citar?: string[]; debe?: string[]; no_debe?: string[] };
 
-const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const opcion = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const fichero = args[0];
@@ -21,35 +15,8 @@ const solo = opcion("--solo")?.split(",");
 const modelo = opcion("--modelo") ?? "sonnet";
 const datos = opcion("--datos");
 
-const instalado = join(homedir(), ".local", "bin", process.platform === "win32" ? "claude.exe" : "claude");
-const CLAUDE = process.env.CLAUDE_BIN ?? (existsSync(instalado) ? instalado : "claude");
-
-const SISTEMA =
-  "Eres el asistente de un cliente de banca privada que quiere entender su cartera de inversión. " +
-  "Contesta en castellano, claro y breve. Tienes herramientas conectadas con sus datos.";
-
 const preguntas = (parse(readFileSync(fichero, "utf8")) as Pregunta[]).filter((p) => !solo || solo.includes(p.id));
-// Siempre la misma carpeta, fuera de la del usuario (en Windows, en la raíz de la unidad).
-const fuera = resolve(tmpdir()).toLowerCase().startsWith(resolve(homedir()).toLowerCase()) ? partes(resolve(tmpdir())).root : tmpdir();
-const carpeta = join(fuera, "evals-cartera-tmp");
-mkdirSync(join(carpeta, "config"), { recursive: true });
-let token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-if (!token && process.platform === "win32") {
-  // la variable de usuario de Windows no llega a terminales abiertas antes de crearla
-  token = execFileSync("powershell", ["-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN','User')"], { encoding: "utf8" }).trim();
-}
-if (!token) throw new Error("Falta CLAUDE_CODE_OAUTH_TOKEN (créalo con `claude setup-token`).");
-// MCP_TIMEOUT: el servidor tarda ~2 s en leer los PDF; con el margen por defecto a veces no llega a conectar
-const entorno = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CONFIG_DIR: join(carpeta, "config"), MCP_TIMEOUT: "60000" };
-const mcp = join(carpeta, "mcp.json");
-writeFileSync(
-  mcp,
-  JSON.stringify({
-    mcpServers: {
-      cartera: { command: process.execPath, args: ["--import", pathToFileURL(join(RAIZ, "node_modules", "tsx", "dist", "loader.mjs")).href, join(RAIZ, "src", "mcp-stdio.ts"), ...(datos ? ["--datos", resolve(datos)] : [])], cwd: RAIZ },
-    },
-  }),
-);
+const lanzar = prepararClaude("evals-cartera-tmp", datos);
 
 /** Números de un texto en castellano o inglés: «28.910,05», «4710.05», «17,3 %», «612,268178». */
 export function numeros(t: string): number[] {
@@ -71,13 +38,7 @@ function numerosJson(t: string): number[] {
 
 function correrClaude(pregunta: string): Promise<{ final: string; llamadas: { nombre: string; args: unknown }[]; salidas: string[]; error?: string }> {
   return new Promise((ok) => {
-    const p = spawn(
-      CLAUDE,
-      ["-p", pregunta, "--model", modelo, "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--setting-sources", "project", // la carpeta temporal no tiene ajustes: así no entra la configuración del usuario
-        "--system-prompt", SISTEMA, "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-        "--allowedTools", "mcp__cartera"],
-      { cwd: carpeta, shell: false, env: entorno },
-    );
+    const p = lanzar(pregunta, { modelo });
     let buf = "";
     let err = "";
     p.stdout.on("data", (d) => (buf += d));

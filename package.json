@@ -21,7 +21,8 @@
     "mcp": "tsx src/mcp-stdio.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "empaquetar": "tsx scripts/empaquetar.ts data/reto"
+    "empaquetar": "tsx scripts/empaquetar.ts data/reto",
+    "panel": "tsx scripts/panel.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habla con tu cartera · panel</title>
+<style>
+  :root{--fg:#1d1d1f;--gris:#6b6b70;--linea:#e4e4e8;--fondo:#f6f6f8;--azul:#2457d6;--verde:#1a7f4b;--rojo:#c0392b}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--fg);margin:0;display:flex;flex-direction:column}
+  header{padding:14px 24px 0;border-bottom:1px solid var(--linea)}
+  .fila{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  h1{font-size:20px;margin:0}
+  .gris{color:var(--gris)} code{font:12.5px ui-monospace,Consolas,monospace;background:var(--fondo);padding:1px 5px;border-radius:5px}
+  .fich{font-size:12.5px;background:var(--fondo);border-radius:20px;padding:2px 10px;white-space:nowrap}
+  nav{display:flex;gap:4px;margin-top:10px}
+  nav button{border:0;background:none;padding:8px 12px;font:inherit;color:var(--gris);cursor:pointer;border-bottom:2px solid transparent}
+  nav button.activa{color:var(--fg);border-color:var(--azul);font-weight:600}
+  main{flex:1;min-height:0}
+  section{display:none;height:100%} section.activa{display:flex}
+  .scroll{overflow:auto}
+  select,input,textarea{font:inherit;padding:7px 10px;border:1px solid var(--linea);border-radius:8px;background:#fff}
+  .boton{background:var(--azul);color:#fff;border:0;border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer}
+  .boton:disabled{opacity:.5;cursor:default} .sec{background:#fff;color:var(--fg);border:1px solid var(--linea)}
+  /* Chat */
+  #lado{width:340px;border-right:1px solid var(--linea);display:flex;flex-direction:column;min-height:0}
+  #lado .cab{padding:12px 14px;border-bottom:1px solid var(--linea)}
+  #lista{flex:1;padding:6px 8px 20px}
+  .grupo{font-size:12px;color:var(--gris);text-transform:uppercase;letter-spacing:.03em;margin:12px 6px 4px}
+  .preg{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 8px;border-radius:7px;cursor:pointer;font:inherit;font-size:14px;line-height:1.35}
+  .preg:hover{background:var(--fondo)} .preg small{color:var(--gris);font-size:11.5px}
+  #chat{flex:1;display:flex;flex-direction:column;min-width:0}
+  #mensajes{flex:1;padding:20px 28px}
+  .vacio{max-width:620px;margin:40px auto;color:var(--gris)}
+  .yo{margin:18px 0 8px auto;max-width:75%;background:var(--azul);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 14px;width:fit-content}
+  .el{max-width:860px;margin:8px 0 18px}
+  .el .texto{background:var(--fondo);border-radius:14px 14px 14px 4px;padding:12px 16px}
+  .texto p{margin:0 0 8px} .texto ul,.texto ol{margin:0 0 8px;padding-left:22px} .texto table{border-collapse:collapse;margin:6px 0 10px;font-size:13.5px}
+  .texto th,.texto td{border-bottom:1px solid var(--linea);padding:4px 8px;text-align:left}
+  details.llamada{font:12.5px ui-monospace,Consolas,monospace;background:#eef2fb;border-radius:7px;margin:4px 0;max-width:860px}
+  details.llamada summary{cursor:pointer;padding:5px 10px;word-break:break-all}
+  details.llamada pre{margin:0;padding:8px 10px;max-height:360px;overflow:auto;background:#0f1729;color:#dfe6f3;border-radius:0 0 7px 7px;white-space:pre-wrap}
+  .pie{font-size:12px;color:var(--gris);margin-top:4px}
+  .esperado{font-size:13px;border-left:3px solid var(--verde);padding:4px 10px;margin-top:8px;color:#2d4a3a;background:#f2f9f5}
+  .pensando{color:var(--gris);font-size:13.5px}
+  #escribir{border-top:1px solid var(--linea);padding:12px 28px;display:flex;gap:10px;align-items:flex-end}
+  #caja{flex:1;resize:none;min-height:44px;max-height:160px}
+  /* Cartera y herramientas */
+  .pagina{padding:20px 28px;width:100%}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+  .kpi{border:1px solid var(--linea);border-radius:10px;padding:12px 14px} .kpi b{display:block;font-size:21px;font-variant-numeric:tabular-nums} .kpi span{color:var(--gris);font-size:13px}
+  table.t{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums} .t th,.t td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--linea);vertical-align:top}
+  .t th{font-size:12px;color:var(--gris);font-weight:600} .n{text-align:right!important}
+  .pos{color:var(--verde)} .neg{color:var(--rojo)}
+  .aviso{background:#fff7e6;border:1px solid #f1d9a6;border-radius:8px;padding:8px 12px;font-size:13px;margin:6px 0}
+  .rejilla{display:grid;grid-template-columns:280px 1fr;gap:20px;width:100%}
+  .herr{display:block;width:100%;text-align:left;border:1px solid var(--linea);background:#fff;border-radius:8px;padding:7px 11px;margin-bottom:6px;cursor:pointer;font:inherit}
+  .herr.activa{border-color:var(--azul);background:#f3f6fe} .herr small{display:block;color:var(--gris)}
+  #args{width:100%;min-height:80px;font:13px ui-monospace,Consolas,monospace}
+  pre.salida{background:#0f1729;color:#dfe6f3;border-radius:10px;padding:14px;overflow:auto;max-height:60vh;font-size:12.5px}
+  .caso{border:1px solid var(--linea);border-radius:10px;margin-bottom:8px} .caso summary{cursor:pointer;padding:10px 14px}
+  .caso .dentro{padding:0 14px 14px}
+  .etq{font-size:12px;padding:1px 8px;border-radius:20px;background:var(--fondo);color:var(--gris)} .ok{background:#e6f4ec;color:var(--verde)} .ko{background:#fbe9e7;color:var(--rojo)}
+</style>
+</head>
+<body>
+<header>
+  <div class="fila">
+    <h1>Habla con tu cartera</h1>
+    <span class="gris" style="font-size:13px">Ficheros cargados:</span>
+    <span id="ficheros" class="fila" style="gap:6px"></span>
+  </div>
+  <nav>
+    <button data-tab="t-chat" class="activa">Chat</button>
+    <button data-tab="t-cartera">Cartera</button>
+    <button data-tab="t-herr">Herramientas</button>
+    <button data-tab="t-guardadas">Respuestas guardadas</button>
+  </nav>
+</header>
+<main>
+  <section id="t-chat" class="activa">
+    <div id="lado">
+      <div class="cab">
+        <div style="font-weight:600;margin-bottom:6px">Preguntas de prueba</div>
+        <div class="gris" style="font-size:12.5px;margin-bottom:8px">Pulsa una para lanzarla en el chat. Son las 45 con las que se evalúa.</div>
+        <input id="filtro" placeholder="Filtrar…" style="width:100%">
+      </div>
+      <div id="lista" class="scroll"></div>
+    </div>
+    <div id="chat">
+      <div class="fila" style="padding:10px 28px;border-bottom:1px solid var(--linea)">
+        <span class="gris" style="font-size:13px">Modelo</span>
+        <select id="modelo"><option value="haiku">Haiku (rápido)</option><option value="sonnet" selected>Sonnet</option><option value="opus">Opus</option></select>
+        <button class="boton sec" id="nueva">Nueva conversación</button>
+        <span class="gris" style="font-size:12.5px">Claude solo ve estas herramientas, no los ficheros: todas las cifras salen de ellas.</span>
+      </div>
+      <div id="mensajes" class="scroll"><div class="vacio" id="vacio">
+        <p><b>Pregunta lo que quieras sobre la cartera</b>, como lo haría el cliente. Por ejemplo: «¿Cuánto llevo ganado?», «¿Qué opina el banco de mis bonos?» o «Si vendo el MSCI World, ¿cuánto pago a Hacienda?».</p>
+        <p>Cada respuesta enseña las herramientas que usó Claude. Pulsa en una para ver qué le devolvió el servidor. Si la pregunta es de las de prueba, debajo sale lo que se esperaba.</p>
+        <p>Cada pregunta tarda entre 10 y 40 segundos y gasta de tu cuota de Claude.</p>
+      </div></div>
+      <div id="escribir">
+        <textarea id="caja" rows="1" placeholder="Escribe una pregunta y pulsa Intro"></textarea>
+        <button class="boton" id="enviar">Enviar</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-cartera"><div class="pagina scroll" id="cartera">Cargando…</div></section>
+
+  <section id="t-herr"><div class="pagina scroll"><div class="rejilla">
+    <div id="herramientas"></div>
+    <div>
+      <h2 id="h-nombre" style="margin:0 0 6px;font-size:18px"></h2>
+      <div id="h-desc" class="gris" style="font-size:13.5px;white-space:pre-wrap;max-height:200px;overflow:auto;margin-bottom:10px"></div>
+      <textarea id="args">{}</textarea>
+      <div style="margin:8px 0"><button class="boton" id="llamar">Llamar</button></div>
+      <pre class="salida" id="salida">—</pre>
+    </div>
+  </div></div></section>
+
+  <section id="t-guardadas"><div class="pagina scroll">
+    <p class="gris">La última vez que se pasaron las preguntas de prueba: la respuesta del modelo, las herramientas que usó y si pasó las comprobaciones automáticas (cifras, fechas y citas). No gasta cuota.</p>
+    <div id="guardadas"></div>
+  </div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const eur = (n) => n == null ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" }) + " €";
+const pct = (n) => n == null ? "—" : n.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + " %";
+const signo = (n) => n > 0 ? "pos" : n < 0 ? "neg" : "";
+const fecha = (f) => f ? f.split("-").reverse().join("/") : "—";
+const post = (ruta, cuerpo) => fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach((e) => e.classList.remove("activa"));
+  b.classList.add("activa"); $(b.dataset.tab).classList.add("activa");
+});
+
+function md(s) {
+  const lineas = esc(s).split("\n"); let html = "", lista = null, tabla = [];
+  const inline = (t) => t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const cierra = () => {
+    if (lista) { html += `</${lista}>`; lista = null; }
+    if (tabla.length) {
+      const filas = tabla.filter((l) => !/^\|[\s:|-]+\|$/.test(l)).map((l) => l.slice(1, -1).split("|").map((c) => inline(c.trim())));
+      html += "<table>" + filas.map((f, i) => "<tr>" + f.map((c) => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("") + "</tr>").join("") + "</table>"; tabla = [];
+    }
+  };
+  for (const l of lineas) {
+    if (/^\s*\|.*\|\s*$/.test(l)) { if (lista) cierra(); tabla.push(l.trim()); continue; }
+    const ul = /^\s*[-*] /.test(l), ol = /^\s*\d+\. /.test(l);
+    if (ul || ol) {
+      const tipo = ul ? "ul" : "ol";
+      if (tabla.length || (lista && lista !== tipo)) cierra();
+      if (!lista) { html += `<${tipo}>`; lista = tipo; }
+      html += `<li>${inline(l.replace(/^\s*([-*]|\d+\.) /, ""))}</li>`; continue;
+    }
+    cierra();
+    if (/^#+ /.test(l)) html += `<p><b>${inline(l.replace(/^#+ /, ""))}</b></p>`;
+    else if (/^-{3,}$/.test(l.trim())) html += "<hr style='border:0;border-top:1px solid var(--linea)'>";
+    else if (l.trim()) html += `<p>${inline(l)}</p>`;
+  }
+  cierra(); return html;
+}
+
+let INICIO;
+(async () => {
+  INICIO = await (await fetch("/api/inicio")).json();
+  $("ficheros").innerHTML = INICIO.ficheros.map((f) => `<span class="fich" title="${esc(INICIO.carpeta)}">${esc(f.split("/").pop())}</span>`).join("");
+  pintaLista(); pintaGuardadas(); pintaHerramientas(); pintaCartera();
+})();
+
+// ---- Chat
+let sesion = null, ocupado = false;
+const VACIO = $("vacio");
+function pintaLista() {
+  const q = $("filtro").value.toLowerCase();
+  let html = "";
+  for (const [tanda, titulo] of [["propias", "Para afinar"], ["reservadas", "Reservadas (no se usaron para afinar)"]]) {
+    const ps = INICIO.preguntas.filter((p) => p.tanda === tanda && (!q || p.pregunta.toLowerCase().includes(q)));
+    if (ps.length) html += `<div class="grupo">${titulo}</div>` + ps.map((p) => `<button class="preg" data-id="${p.id}" title="Se esperaba: ${esc(p.esperado)}">${esc(p.pregunta)} <small>${p.id} · ${esc(p.tipo)}</small></button>`).join("");
+  }
+  $("lista").innerHTML = html;
+  document.querySelectorAll(".preg").forEach((b) => b.onclick = () => preguntar(INICIO.preguntas.find((p) => p.id === b.dataset.id).pregunta, INICIO.preguntas.find((p) => p.id === b.dataset.id)));
+}
+$("filtro").oninput = pintaLista;
+$("nueva").onclick = () => { if (ocupado) return; sesion = null; $("mensajes").replaceChildren(VACIO); };
+$("enviar").onclick = () => { if (ocupado) return; const t = $("caja").value.trim(); if (t) { $("caja").value = ""; preguntar(t); } };
+$("caja").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("enviar").click(); } };
+
+async function preguntar(texto, caso) {
+  if (ocupado) return;
+  ocupado = true; $("enviar").disabled = true;
+  $("vacio")?.remove();
+  const m = $("mensajes");
+  m.insertAdjacentHTML("beforeend", `<div class="yo">${esc(texto)}</div>`);
+  const el = document.createElement("div"); el.className = "el"; m.append(el);
+  const pasos = document.createElement("div"); el.append(pasos);
+  const estado = document.createElement("div"); estado.className = "pensando"; estado.textContent = "Pensando…"; el.append(estado);
+  const abajo = () => m.scrollTop = m.scrollHeight; abajo();
+  const t0 = Date.now(), reloj = setInterval(() => estado.textContent = `Pensando… ${Math.round((Date.now() - t0) / 1000)} s`, 1000);
+  const llamadas = {};
+  try {
+    const r = await post("/api/preguntar", { pregunta: texto, sesion, modelo: $("modelo").value });
+    if (!r.ok) throw new Error((await r.json()).error);
+    const lector = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await lector.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lineas = buf.split("\n"); buf = lineas.pop();
+      for (const l of lineas) {
+        if (!l.trim()) continue;
+        const e = JSON.parse(l);
+        if (e.tipo === "inicio") sesion = e.sesion;
+        if (e.tipo === "llamada") {
+          const d = document.createElement("details"); d.className = "llamada";
+          d.innerHTML = `<summary>⚙ ${esc(e.nombre)}(${esc(JSON.stringify(e.args))})</summary><pre>esperando respuesta…</pre>`;
+          pasos.append(d); llamadas[e.id] = d;
+        }
+        if (e.tipo === "resultado" && llamadas[e.id]) {
+          let t = e.texto; try { t = JSON.stringify(JSON.parse(t), null, 1); } catch {}
+          llamadas[e.id].querySelector("pre").textContent = t;
+          if (e.error) llamadas[e.id].querySelector("summary").insertAdjacentHTML("beforeend", " <b style='color:var(--rojo)'>error</b>");
+        }
+        if (e.tipo === "fin") {
+          clearInterval(reloj);
+          if (e.sesion) sesion = e.sesion;
+          const div = document.createElement("div"); div.className = "texto";
+          div.innerHTML = e.error ? `<p style="color:var(--rojo)">${esc(e.texto || "Error")}</p>` : md(e.texto);
+          el.insertBefore(div, estado);
+          estado.className = "pie";
+          estado.textContent = `${Math.round((Date.now() - t0) / 1000)} s · ${$("modelo").value} · ${Object.keys(llamadas).length} llamadas a herramientas`;
+          if (caso) el.insertAdjacentHTML("beforeend", `<div class="esperado"><b>Se esperaba:</b> ${esc(caso.esperado)}</div>`);
+        }
+        abajo();
+      }
+    }
+  } catch (err) {
+    estado.className = "pie"; estado.innerHTML = `<span style="color:var(--rojo)">Fallo: ${esc(err.message)}</span>`;
+  } finally { clearInterval(reloj); ocupado = false; $("enviar").disabled = false; abajo(); }
+}
+
+// ---- Cartera
+async function herramienta(nombre, args = {}) {
+  const r = await (await post("/api/herramienta", { nombre, args })).json();
+  if (!r.ok) throw new Error(r.error); return r.resultado;
+}
+const COLORES = ["#2457d6", "#e07a1f", "#1a7f4b", "#8e44ad", "#c0392b", "#16a2b8", "#7f8c8d"];
+async function pintaCartera() {
+  const el = $("cartera");
+  try {
+    const [ov, rend, pos, rep] = await Promise.all(["get_overview", "get_performance", "get_positions", "get_allocation"].map((n) => herramienta(n)));
+    const o = ov.datos, r = rend.datos, p = pos.datos, a = rep.datos, t = o.totales_desde_el_inicio;
+    const avisos = [...new Set([...(ov.avisos || []), ...(pos.avisos || [])])];
+    el.innerHTML = `
+      <p class="gris">Lo que devuelven <code>get_overview</code>, <code>get_performance</code>, <code>get_positions</code> y <code>get_allocation</code>, sin pasar por Claude. Ninguna cifra se calcula en esta página.</p>
+      <p><b>${esc(o.titular || "Titular sin nombre")}</b> ${o.cuenta?.Entidad ? "· " + esc(o.cuenta.Entidad) : ""} · datos del ${fecha(o.primer_movimiento)} al ${fecha(o.fecha_corte)} · ${o.movimientos} movimientos</p>
+      <div class="kpis">
+        <div class="kpi"><span>Patrimonio a ${fecha(o.fecha_corte)}</span><b>${eur(o.patrimonio_a_fecha_corte_eur)}</b></div>
+        <div class="kpi"><span>Aportado neto</span><b>${eur(t.aportado_neto_eur)}</b></div>
+        <div class="kpi"><span>Ganancia desde el inicio</span><b class="${signo(r.ganancia_eur)}">${eur(r.ganancia_eur)}</b></div>
+        <div class="kpi"><span>Rentabilidad sobre lo aportado</span><b>${pct(r.rentabilidad_simple_sobre_aportado_pct)}</b></div>
+        <div class="kpi"><span>TIR del periodo (${r.dias} días)</span><b>${pct(r.tir_periodo_pct)}</b></div>
+        <div class="kpi"><span>Comisiones pagadas</span><b>${eur(t.comisiones_eur)}</b></div>
+      </div>
+      ${avisos.map((x) => `<div class="aviso">${esc(x)}</div>`).join("")}
+      <h3>Reparto</h3>
+      <div style="display:flex;height:24px;border-radius:6px;overflow:hidden">${a.reparto.map((g, i) => `<div title="${esc(g.grupo)}" style="width:${g.peso_pct}%;background:${COLORES[i % 7]}"></div>`).join("")}</div>
+      <div class="fila" style="font-size:13px;margin-top:6px">${a.reparto.map((g, i) => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${COLORES[i % 7]}"></i> ${esc(g.grupo)} · ${pct(g.peso_pct)} · ${eur(g.valor_eur)}</span>`).join("")}</div>
+      <h3>Posiciones</h3>
+      <table class="t"><tr><th>Producto</th><th class="n">Participaciones</th><th class="n">Coste FIFO</th><th class="n">Precio</th><th class="n">Valor</th><th class="n">Latente</th><th class="n">Peso</th></tr>
+      ${p.posiciones.map((x) => `<tr><td>${esc(x.producto)}<br><span class="gris" style="font-size:12px">${x.isin} · ${esc(x.tipo)}</span></td>
+        <td class="n">${x.participaciones.toLocaleString("es-ES", { maximumFractionDigits: 6 })}</td><td class="n">${eur(x.coste_fifo_eur)}</td>
+        <td class="n">${x.precio.toLocaleString("es-ES", { maximumFractionDigits: 4 })}<br><span class="gris" style="font-size:12px">${fecha(x.fecha_precio)}</span></td>
+        <td class="n">${eur(x.valor_eur)}</td><td class="n ${signo(x.plusvalia_latente_eur)}">${eur(x.plusvalia_latente_eur)}<br><span style="font-size:12px">${pct(x.plusvalia_latente_pct)}</span></td><td class="n">${pct(x.peso_pct)}</td></tr>`).join("")}
+      </table>
+      <h3>De dónde sale la ganancia</h3>
+      <table class="t" style="max-width:520px">
+        <tr><td>Plusvalía latente (lo que aún tienes)</td><td class="n">${eur(r.ganancia_desglose.plusvalia_latente_eur)}</td></tr>
+        <tr><td>Ganancia realizada en ventas</td><td class="n">${eur(r.ganancia_desglose.ganancia_realizada_en_ventas_eur)}</td></tr>
+        <tr><td>Resto (dividendos, gastos, redondeos)</td><td class="n">${eur(r.ganancia_desglose.resto_eur)}</td></tr>
+        <tr><td><b>Total</b></td><td class="n"><b>${eur(r.ganancia_eur)}</b></td></tr>
+      </table>`;
+  } catch (e) { el.textContent = "No se pudo leer la cartera: " + e.message; }
+}
+
+// ---- Herramientas
+const EJEMPLOS = {
+  get_overview: {}, resolve_instrument: { texto: "oro" }, get_positions: { fecha: "2026-04-16" }, get_transactions: { tipo: "Traspaso" },
+  get_cash_flows: { agrupar: "mes" }, get_realized_gains: { anio: 2026 }, get_performance: { desde: "2026-01-01" }, get_allocation: { por: "region" },
+  search_documents: { consulta: "semiconductores" }, simulate_sale: { isin: "todo" }, get_bank_view: { isin: "oro" },
+};
+let actual;
+function pintaHerramientas() {
+  $("herramientas").innerHTML = INICIO.herramientas.map((h) => `<button class="herr" data-n="${h.nombre}"><b>${h.nombre}</b><small>${esc(h.titulo)}</small></button>`).join("");
+  document.querySelectorAll(".herr").forEach((b) => b.onclick = () => elige(b.dataset.n));
+  elige(INICIO.herramientas[0].nombre);
+}
+function elige(n) {
+  actual = INICIO.herramientas.find((h) => h.nombre === n);
+  document.querySelectorAll(".herr").forEach((b) => b.classList.toggle("activa", b.dataset.n === n));
+  $("h-nombre").textContent = n;
+  const props = Object.entries(actual.esquema.properties || {}).map(([k, v]) => `• ${k}: ${v.description || v.type || ""}`).join("\n");
+  $("h-desc").textContent = actual.descripcion + (props ? "\n\nArgumentos:\n" + props : "");
+  $("args").value = JSON.stringify(EJEMPLOS[n] ?? {}, null, 1);
+  $("salida").textContent = "—";
+}
+$("llamar").onclick = async () => {
+  let args; try { args = JSON.parse($("args").value || "{}"); } catch { $("salida").textContent = "Los argumentos no son JSON válido."; return; }
+  const r = await (await post("/api/herramienta", { nombre: actual.nombre, args })).json();
+  $("salida").textContent = r.ok ? JSON.stringify(r.resultado, null, 1) : "ERROR\n" + r.error;
+};
+
+// ---- Respuestas guardadas
+function pintaGuardadas() {
+  const cs = INICIO.preguntas.filter((p) => p.guardada);
+  $("guardadas").innerHTML = (cs.length ? `<p><b>${cs.filter((c) => c.guardada.ok).length} de ${cs.length}</b> pasaron las comprobaciones.</p>` : "<p>Aún no se han pasado las preguntas de prueba.</p>") + cs.map((c) => `
+    <details class="caso"><summary><span class="etq ${c.guardada.ok ? "ok" : "ko"}">${c.guardada.ok ? "bien" : "mal"}</span> <b>${esc(c.pregunta)}</b> <span class="etq">${c.id} · ${esc(c.tipo)}</span></summary>
+      <div class="dentro">
+        ${(c.guardada.llamadas || []).map((l) => `<code style="display:inline-block;margin:2px 4px 2px 0">${esc(l.nombre)}(${esc(JSON.stringify(l.args))})</code>`).join("")}
+        <div class="texto" style="background:var(--fondo);border-radius:10px;padding:12px 16px;margin-top:8px">${md(c.guardada.respuesta || "")}</div>
+        <div class="esperado"><b>Se esperaba:</b> ${esc(c.esperado)}</div>
+      </div></details>`).join("");
+}
+</script>
+</body>
+</html>

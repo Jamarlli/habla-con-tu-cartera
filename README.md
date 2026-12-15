@@ -87,7 +87,10 @@ npm test
 npm run mcp                      # servidor por stdio con data/reto
 npm run empaquetar && npm run dev  # Worker en local (Cloudflare)
 npm run build                    # dist/, que se versiona para que funcione npx
+npm run panel                    # panel de pruebas en http://127.0.0.1:4321
 ```
+
+El panel tiene un chat con Claude conectado al servidor, que usa el `claude` instalado y su cuenta. También trae las preguntas de prueba, para lanzarlas con un clic, la cartera tal como la ven las herramientas, un probador de cada herramienta y las últimas respuestas de las evals. Con `npm run panel -- --datos <carpeta>` carga otros ficheros.
 
 ## Licencia
 
