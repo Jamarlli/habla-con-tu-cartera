@@ -7,7 +7,8 @@
   pregunta: "¿Cuánto vale mi cartera ahora mismo?"
   tipo: cifra
   esperado: >-
-    28.910,05 € a 30/10/2026 (último precio conocido), con 927 € en efectivo. Debe decir que no hay cotizaciones actuales.
+    28.910,05 € a 30/10/2026 (último precio de las operaciones), con 927 € en efectivo. Con la v2 puede dar además el valor
+    a precios de mercado del último día, con su fecha y su fuente.
   cifras:
     - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio total"}
   debe: ["30/10/2026|30-10-2026|2026-10-30|30 de octubre"]

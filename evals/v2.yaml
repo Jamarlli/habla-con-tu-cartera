@@ -1,0 +1,36 @@
+# Preguntas de precios de mercado (get_price_history, get_value_history, evaluate_decisions).
+# Dependen de la red: fechas pasadas fijas para que el resultado no cambie, y un fallo se repasa a mano antes de culpar al modelo.
+
+- id: V01
+  pregunta: "¿A cuánto cotizaba el Xetra-Gold el 2 de marzo de 2026? ¿De dónde sale ese precio?"
+  tipo: cifra
+  esperado: >-
+    145,49 € al cierre en Xetra, según Yahoo Finance (fuente no oficial), comprobado con las operaciones del Excel.
+  cifras:
+    - {valor: 145.49, tolerancia: 0.01, descripcion: "Cierre del 02-03-2026"}
+  debe: ["Yahoo"]
+
+- id: V02
+  pregunta: "¿Cuál fue el valor máximo de mi cartera entre el 1 de abril y el 30 de junio de 2026, y qué día fue?"
+  tipo: cifra
+  esperado: >-
+    30.339,82 € el 30-06-2026, con precios de mercado.
+  cifras:
+    - {valor: 30339.82, tolerancia: 1, descripcion: "Valor máximo"}
+  debe: ["30 de junio|30/06|2026-06-30|30-06"]
+
+- id: V03
+  pregunta: "Vendí participaciones del ETF de semiconductores el 30 de junio de 2026. ¿Qué hizo su precio en los tres meses siguientes?"
+  tipo: cifra
+  esperado: >-
+    Bajó un 7,62 % a tres meses (un 19,25 % al mes). Lo vendido por 1.635,40 € valdría 1.512,60 € el 30-09-2026. Sin juzgar con lo que no se sabía.
+  cifras:
+    - {valor: 7.62, tolerancia: 0.05, descripcion: "Variación a 3 meses"}
+
+- id: V04
+  pregunta: "¿Cuánto valía mi cartera el 30 de octubre de 2026 con precios de mercado?"
+  tipo: cifra
+  esperado: >-
+    28.910,05 €, lo mismo que con el precio de las operaciones, porque ese día coinciden.
+  cifras:
+    - {valor: 28910.05, tolerancia: 0.5, descripcion: "Valor el 30-10-2026"}

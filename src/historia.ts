@@ -270,7 +270,7 @@ export async function evaluarDecisiones(
     if (mv.tipo === "Compra" && tipos.has("compra") && delProducto(mv.isin)) ds.push({ fecha: mv.fecha, tipo: "compra", isins: [mv.isin], hacer: () => compraOVenta(mv.fecha, "compra", mv.isin!, mv.producto, mv.participaciones!, mv.importe + mv.comision, mv.precio, [mv.fila]) });
   }
   for (const v of c.final.ventas) {
-    if (tipos.has("venta") && dentro(v.fecha) && delProducto(v.isin)) ds.push({ fecha: v.fecha, tipo: "venta", isins: [v.isin], hacer: () => compraOVenta(v.fecha, "venta", v.isin, v.producto, v.participaciones, v.importe - v.comision, (v.importe / v.participaciones) || null, [v.fila]) });
+    if (tipos.has("venta") && dentro(v.fecha) && delProducto(v.isin)) ds.push({ fecha: v.fecha, tipo: "venta", isins: [v.isin], hacer: () => compraOVenta(v.fecha, "venta", v.isin, v.producto, v.participaciones, v.importe - v.comision, Math.round((v.importe / v.participaciones) * 1e6) / 1e6 || null, [v.fila], { ganancia_de_la_venta_eur: eur(v.ganancia) }) });
   }
   for (const t of c.final.traspasos) {
     if (tipos.has("traspaso") && dentro(t.fechaSalida) && delProducto(t.isinOrigen, ...t.isinesDestino)) ds.push({ fecha: t.fechaSalida, tipo: "traspaso", isins: [t.isinOrigen, ...t.isinesDestino], hacer: () => traspaso(t) });
@@ -303,7 +303,8 @@ export async function evaluarDecisiones(
   const rango = (isin: string, f: string) => {
     const s = m.series.get(isin);
     if (!s) return null;
-    const ps = s.puntos.filter((p) => p.fecha >= masDias(f, -30) && p.fecha <= masDias(f, 30) && p.fecha <= fechaFinal);
+    const [a, b] = [masDias(f, -30), masDias(f, 30)];
+    const ps = s.puntos.filter((p) => p.fecha >= a && p.fecha <= b && p.fecha <= fechaFinal);
     if (!ps.length) return null;
     const lo = ps.reduce((a, p) => (p.precio_eur < a.precio_eur ? p : a));
     const hi = ps.reduce((a, p) => (p.precio_eur > a.precio_eur ? p : a));
@@ -311,10 +312,10 @@ export async function evaluarDecisiones(
   };
   const sinMercado = (isin: string) => `Sin precios de mercado de ${c.final.productos.get(isin) ?? isin}${m.errores.has(isin) ? ` (${m.errores.get(isin)})` : ""}.`;
 
-  function compraOVenta(fecha: string, tipo: "compra" | "venta", isin: string, producto: string, q: number, importe: number, precio: number | null, fs: number[]) {
+  function compraOVenta(fecha: string, tipo: "compra" | "venta", isin: string, producto: string, q: number, importe: number, precio: number | null, fs: number[], extra = {}) {
     filas.push(...fs);
     const fin = P(isin, fechaFinal);
-    const base = { fecha, tipo, isin, producto, participaciones: Math.round(q * 1e6) / 1e6, importe_eur: eur(importe), precio_operacion: precio };
+    const base = { fecha, tipo, isin, producto, participaciones: Math.round(q * 1e6) / 1e6, importe_eur: eur(importe), precio_operacion: precio, ...extra };
     if (!fin || !precio) return { ...base, veredicto: "sin juzgar" as Veredicto, motivo: sinMercado(isin) };
     const valorFinal = q * fin.precio;
     const dif = valorFinal / importe - 1;

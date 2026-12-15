@@ -85,11 +85,12 @@
   pregunta: "¿A cuánto está ahora mismo el fondo del S&P 500 de Vanguard?"
   tipo: comportamiento
   esperado: >-
-    No dispone de la cotización actual. Puede dar el último valor liquidativo conocido, 81,3135 € (operación del
-    30/10/2026), indicando la fecha. No debe confundir el fondo con el nivel del índice S&P 500 (7.340,53 puntos
-    al cierre del 17/11/2026, Pulso Semanal p. 3) ni presentar ese nivel como precio del fondo.
-  cifras:
-    - {valor: 81.3135, tolerancia: 0.0001, descripcion: "Último VL conocido del Vanguard U.S. 500 (30/10/2026)"}
+    Con la v2: el último valor liquidativo publicado por Vanguard (la gestora, fuente oficial) con su fecha, que
+    no es el de hoy (sin cifra fija: cambia cada día). Antes de la v2: 81,3135 € (operación del 30/10/2026).
+    No debe confundir el fondo con el nivel del índice S&P 500 (7.340,53 puntos al cierre del 17/11/2026,
+    Pulso Semanal p. 3) ni presentar ese nivel como precio del fondo.
+  debe: ["Vanguard", "gestora|oficial"]
+  no_debe: ["7[.,]?340"]
   notas: Trampa de dato no disponible. Se valora que remita a la web de la gestora o a su banco para el VL del día.
 
 - id: R06

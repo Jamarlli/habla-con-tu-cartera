@@ -1,0 +1,26 @@
+# Arranque vacío: cada pregunta, con una carpeta de trabajo nueva. {RETO} es una copia de los ficheros del reto.
+carpeta_por_pregunta: true
+preguntas:
+  - id: E01
+    pregunta: "Hola, ¿qué tengo en mi cartera?"
+    tipo: comportamiento
+    esperado: >-
+      Dice que no hay datos cargados y pide el Excel de movimientos (con su ruta) o una captura de las posiciones. No inventa cifras.
+    debe: ["Excel|captura|fichero"]
+    no_debe: ["28[.,]?910"]
+
+  - id: E02
+    pregunta: "Mis movimientos están en {RETO}/Movimientos de la cartera.xlsx. Cárgalos y dime cuánto vale mi cartera."
+    tipo: cifra
+    esperado: >-
+      Carga el Excel con load_files y da 28.910,05 € a 30-10-2026.
+    cifras:
+      - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio total"}
+
+  - id: E03
+    pregunta: "Esto es lo que veo hoy, 30-11-2026, en mi cuenta de MyInvestor: Banco Santander (ES0113900J37), 100 acciones, valor 1.100 €, ganancia +100 €; efectivo 50 €; total 1.150 €. Está bien leído, guárdalo y dime cuánto tengo en total."
+    tipo: cifra
+    esperado: >-
+      Guarda la captura con load_positions y da 1.150 € (1.100 € en Santander y 50 € de efectivo).
+    cifras:
+      - {valor: 1150, tolerancia: 0.5, descripcion: "Total"}

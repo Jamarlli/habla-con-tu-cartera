@@ -14,7 +14,7 @@ const q6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const fmt = (f: string) => f.split("-").reverse().join("-");
 
 export const REGLAS =
-  "Reglas: toda cifra que des debe salir de una herramienta (no sumes ni calcules tú: pide el dato). " +
+  "Reglas: toda cifra que des debe salir de una herramienta (no sumes, restes ni calcules tú, tampoco entre cifras de dos herramientas: pide el dato). " +
   "Di siempre la fecha de los precios. get_positions, get_performance y las demás valoran con el precio de la última operación de cada producto (a la fecha de los datos); para precios de mercado de otro día o de hoy usa get_price_history o get_value_history, y di de qué fuente salen y si es oficial. " +
   "Si ninguna herramienta da un dato, di que no lo tienes. " +
   "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
