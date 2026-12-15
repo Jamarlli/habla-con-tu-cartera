@@ -32,8 +32,6 @@ export function mercadoPorDefecto(i, divisaOps) {
     const pais = i.isin.slice(0, 2);
     if ((i.clase === "etf" || i.clase === "etc") && ["IE", "LU", "DE", "FR"].includes(pais) && (divisaOps ?? "EUR") === "EUR")
         return { mic: "XETR", supuesto: true };
-    if (divisaOps === "EUR" && !["ES", "FR", "NL", "IT", "BE", "PT", "DE"].includes(pais))
-        return { mic: "XETR", supuesto: true };
     const mic = POR_PAIS[pais];
     return mic ? { mic, supuesto: true } : null;
 }
@@ -45,12 +43,13 @@ export class Precios {
     sin;
     constructor(o) {
         this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs });
-        this.cache = new Cache(o.almacen ?? null);
+        this.cache = o.cache ?? new Cache(o.almacen ?? null);
         this.ahora = o.ahora ?? Date.now;
         this.sin = new Set(o.sin ?? []);
     }
+    /** Hoy en Madrid, no en UTC. */
     hoy() {
-        return dia(this.ahora());
+        return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(this.ahora());
     }
     /** Ficha de Morningstar (SecId, universo, ticker) de un ISIN, buscada una vez y guardada. */
     fichaMs(isin, clase, mic) {
@@ -62,7 +61,10 @@ export class Precios {
                     return JSON.parse(guardada);
                 const universos = clase === "fondo" ? ["FOESP$$ALL"] : mic ? [clase === "accion" ? `E0EXG$${mic}` : `ETEXG$${mic}`] : [clase === "accion" ? "E0WWE$$ALL" : "ETALL$$ALL"];
                 for (const u of universos) {
-                    const filas = await F.morningstarBuscar(this.red, isin, u).catch(() => []);
+                    const filas = await F.morningstarBuscar(this.red, isin, u).catch(() => {
+                        this.fichasMs.delete(k); // un fallo de red no se recuerda: se vuelve a buscar la próxima vez
+                        return [];
+                    });
                     const f = filas.find((x) => x.isin === isin);
                     if (f) {
                         await this.cache.guardarDato(`ms-ficha:${k}`, JSON.stringify(f));
@@ -127,7 +129,11 @@ export class Precios {
                 const m = await F.bce(this.red, divisa, d, h);
                 return { divisa, puntos: [...m].map(([fecha, cierre]) => ({ fecha, cierre })) };
             })
-                .then((b) => new Map(b.puntos.map((p) => [p.fecha, p.cierre]))));
+                .then((b) => new Map(b.puntos.map((p) => [p.fecha, p.cierre])))
+                .catch((e) => {
+                this.cambios.delete(k); // un fallo de red no se queda guardado
+                throw e;
+            }));
         }
         return this.cambios.get(k);
     }
@@ -187,6 +193,25 @@ export class Precios {
         }
         // la primera que cuadra; si ninguna, la de menor desviación
         const elegida = probadas.find((p) => p.comp.ok) ?? [...probadas].sort((a, b) => a.comp.peor - b.comp.peor)[0];
+        // si la elegida empieza tarde, se busca el principio en las demás fuentes de la cadena
+        const inicio = elegida.pts.find((p) => p.fecha >= desde)?.fecha;
+        if (inicio && masDias(desde, 7) < inicio && !probadas.some((p) => p !== elegida && p.pts.some((x) => x.fecha >= desde && x.fecha < inicio))) {
+            for (const c of cadena.filter((x) => !probadas.some((p) => p.c === x))) {
+                if (!this.red.quedaTiempo())
+                    break;
+                try {
+                    const b = await this.cache.tramo(`${c.fuente}:${c.id}`, desde, masDias(inicio, -1), this.ahora(), c.pedir);
+                    const pts = (await this.aEur(b, desde, inicio)).filter((p) => p.fecha >= desde && p.fecha < inicio);
+                    if (pts.length) {
+                        probadas.push({ c, pts, divisa: b.divisa, comp: comprobar(pts, ops, i.clase === "fondo") });
+                        break;
+                    }
+                }
+                catch {
+                    // sigue con la siguiente
+                }
+            }
+        }
         if (!elegida.comp.ok)
             avisos.push(`Ninguna fuente cuadra con todos los precios de las operaciones; se usa ${F.FUENTES[elegida.c.fuente].nombre}, la más cercana. ${elegida.comp.detalle}`);
         const meta = F.FUENTES[elegida.c.fuente];
@@ -206,6 +231,11 @@ export class Precios {
                 avisos.push(`${meta.nombre} empieza el ${primero}; lo anterior sale de ${m2.nombre}.`);
             }
         }
+        if (puntos.length && masDias(desde, 7) < puntos[0].fecha)
+            avisos.push(`No hay precios de ${i.isin} antes del ${puntos[0].fecha}.`);
+        const ultimo = puntos[puntos.length - 1]?.fecha;
+        if (ultimo && ultimo < masDias(hasta < this.hoy() ? hasta : masDias(this.hoy(), -1), -7))
+            avisos.push(`Los precios de ${i.isin} acaban el ${ultimo}: después se repite el último.`);
         for (let k = 1; k < puntos.length; k++) {
             const salto = puntos[k].eur / puntos[k - 1].eur - 1;
             if (Math.abs(salto) > 0.4)
@@ -255,10 +285,13 @@ export function comprobar(pts, ops, fondo) {
     const eurOps = ops.filter((o) => o.divisa === "EUR" && o.precio > 0);
     let n = 0, cuadran = 0, peor = 0;
     const malas = [];
+    let sinPrecio = 0;
     for (const o of eurOps) {
         const p = porFecha.get(o.fecha);
-        if (!p)
+        if (!p) {
+            sinPrecio++;
             continue;
+        }
         n++;
         const d = Math.abs(p.eur / o.precio - 1);
         peor = Math.max(peor, d);
@@ -272,13 +305,17 @@ export function comprobar(pts, ops, fondo) {
         else if (malas.length < 3)
             malas.push(`${o.fecha}: operación ${o.precio}, fuente ${Math.round(p.eur * 10000) / 10000}`);
     }
-    const ok = fondo ? cuadran === n : peor <= 0.05;
+    // si ninguna operación cae en un día con precio, la fuente no se ha podido comprobar: se prueba la siguiente
+    if (!n && sinPrecio)
+        peor = 1;
+    const ok = !n && sinPrecio ? false : fondo ? cuadran === n : peor <= 0.05;
     const detalle = !n
         ? "No hay operaciones en euros en fechas con precio para comprobar la fuente."
         : cuadran === n
             ? `Cuadra con las ${n} operaciones del Excel.`
             : `Cuadra con ${cuadran} de ${n} operaciones (no cuadran: ${malas.join("; ")}).`;
-    return { ok, n, cuadran, peor, detalle };
+    const sin = sinPrecio ? ` ${sinPrecio} operaciones caen en días sin precio en esta fuente.` : "";
+    return { ok, n, cuadran, peor, detalle: detalle + sin };
 }
 /** Clase de precio a partir del tipo del catálogo («fondo indexado», «ETF», «ETC»…). */
 export function claseDe(tipo) {

@@ -3,6 +3,7 @@ import { Cartera, HERRAMIENTAS } from "./tools.js";
 import { HERRAMIENTAS_V2, type Contexto } from "./tools-v2.js";
 import { crearServidor } from "./servidor.js";
 import { Precios } from "./precios/index.js";
+import { Cache } from "./precios/cache.js";
 import datos from "./generated/datos.json" with { type: "json" };
 import catalogo from "../data/catalogo.json" with { type: "json" };
 import type { Datos } from "./core/types.js";
@@ -20,12 +21,13 @@ interface Env {
   PRECIOS?: KV;
 }
 
-// Uno por instancia, para que la caché en memoria dure entre peticiones. Con ~50 subpeticiones por petición en el plan gratuito, 40 para las fuentes.
-let ctx: Contexto | null = null;
+// La caché en memoria se comparte entre peticiones de la misma instancia; los límites (40 subpeticiones de las ~50 del plan
+// gratuito, el plazo y las promesas en curso) son de cada petición, así que Precios es nuevo en cada una.
+let cache: Cache | null = null;
 function contexto(env: Env): Contexto {
   const kv = env.PRECIOS;
-  const almacen = kv ? { leer: (k: string) => kv.get(k), escribir: (k: string, v: string) => kv.put(k, v, { expirationTtl: 30 * 86400 }) } : null;
-  return (ctx ??= { cartera: () => cartera, precios: new Precios({ fetch: (u, i) => fetch(u, i), almacen, maxPeticiones: 40 }), espacio: null });
+  cache ??= new Cache(kv ? { leer: (k: string) => kv.get(k), escribir: (k: string, v: string) => kv.put(k, v, { expirationTtl: 30 * 86400 }) } : null);
+  return { cartera: () => cartera, precios: new Precios({ fetch: (u, i) => fetch(u, i), cache, maxPeticiones: 40 }), espacio: null };
 }
 
 const CORS = {

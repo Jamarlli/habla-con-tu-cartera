@@ -206,3 +206,90 @@ describe("decisiones (evaluate_decisions)", () => {
     expect(t).toMatchObject({ diferencia_pct: 0, veredicto: "neutro" });
   });
 });
+
+describe("arreglos de la primera revisión", () => {
+  it("Yahoo: un desdoblamiento posterior al tramo también se deshace", async () => {
+    const t1 = Date.parse("2024-06-03T13:30:00Z") / 1000;
+    const usd = JSON.stringify({
+      chart: { result: [{ meta: { currency: "USD", gmtoffset: -14400 }, timestamp: [t1], events: { splits: { a: { date: Date.parse("2024-06-10T13:30:00Z") / 1000, numerator: 10, denominator: 1 } } }, indicators: { quote: [{ close: [115], low: [114], high: [116] }] } }] },
+    });
+    let url = "";
+    const b = await F.yahoo(new Red(responder((u) => ((url = u), usd))), "NVDA", "2024-06-01", "2024-06-05");
+    expect(b.puntos[0].cierre).toBe(1150);
+    // se pide hasta hoy, para que Yahoo cuente los desdoblamientos de después
+    expect(Number(new URL(url).searchParams.get("period2")) * 1000).toBeGreaterThan(Date.now() - 86400_000);
+  });
+
+  it("Boursorama: pide una longitud que existe y quita los días a cero", async () => {
+    let url = "";
+    const t = JSON.stringify({ d: { QuoteTab: [{ d: 0, c: 1, h: 1, l: 1 }, { d: 20773, o: 80, h: 81, l: 78, c: 79 }] } });
+    const b = await F.boursorama(new Red(responder((u) => ((url = u), t))), "1rAI", "EUR", "2026-10-01", "2026-12-31", "2026-12-15");
+    expect(new URL(url).searchParams.get("length")).toBe("90");
+    expect(b.puntos).toHaveLength(1);
+  });
+
+  it("una fuente sin precio en ningún día con operación no se da por buena", () => {
+    const r = comprobar([{ fecha: "2026-06-01", eur: 10 }], [{ fecha: "2026-01-01", precio: 999, divisa: "EUR" }], true);
+    expect(r.ok).toBe(false);
+    expect(r.detalle).toMatch(/1 operaciones caen en días sin precio/);
+  });
+
+  it("si la primera fuente empieza tarde, el principio sale de la siguiente", async () => {
+    const csv = (d: string, h: string) =>
+      '"Historical Data"\n"x"\nFR0000120073\nDate;Open;High;Low;Last;Close;"Number of Shares"\n' +
+      habiles(d < "2026-03-02" ? "2026-03-02" : d, h).map((f) => `${f.slice(8)}/${f.slice(5, 7)}/${f.slice(0, 4)};1;101;99;100;100;1`).join("\n");
+    const f = responder((url) => {
+      const u = new URL(url);
+      if (u.host === "live.euronext.com") return csv(u.searchParams.get("startdate")!, u.searchParams.get("enddate")!);
+      if (u.host.includes("yahoo")) {
+        const ts = habiles("2026-01-02", "2026-03-31").map((x) => Date.parse(x + "T16:30:00Z") / 1000);
+        return JSON.stringify({ chart: { result: [{ meta: { currency: "EUR", gmtoffset: 3600 }, timestamp: ts, indicators: { quote: [{ close: ts.map(() => 100), low: ts.map(() => 99), high: ts.map(() => 101) }] } }] } });
+      }
+      return null;
+    });
+    const p = new Precios({ fetch: f, ahora: () => Date.parse("2026-06-01T12:00:00Z") });
+    const s = await p.serie({ isin: "FR0000120073", clase: "accion", mercado: "XPAR", ticker: "AI" }, "2026-01-05", "2026-03-31");
+    expect(s.puntos[0].fecha).toBe("2026-01-05");
+    expect(s.tramos.map((t) => t.fuente)).toEqual(["Yahoo Finance", "Euronext"]);
+  });
+
+  it("decisiones: venta con su ganancia, retirada en sábado y traspaso con participaciones de antes de la hoja", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-02-07", "Retirada", "", "Retirada en sábado", "", "", "EUR", 100, 0, 0],
+        ["2026-02-10", "Venta", A, "Fondo A", 20, 12, "EUR", 240, 0, 0],
+        ["2026-03-02", "Traspaso salida", A, "Fondo A", 160, 12, "EUR", 1920, 0, 0],
+        ["2026-03-04", "Traspaso entrada", B, "Fondo B", 1920 / 18, 18, "EUR", 1920, 0, 0],
+      ]),
+    );
+    const r = await evaluarDecisiones(c, precios(), { fecha_final: "2026-05-29" });
+    const d = r.datos.decisiones as any[];
+    expect(d.find((x) => x.tipo === "venta")).toMatchObject({ ganancia_de_la_venta_eur: 40, diferencia_pct: 0, veredicto: "neutro" });
+    // solo la retirada (del sábado): se juzga, y dice de dónde salen los precios de la cartera
+    const sola = await evaluarDecisiones(c, precios(), { tipos: ["retirada"], fecha_final: "2026-05-29" });
+    expect((sola.datos.decisiones as any[])[0].veredicto).not.toBe("sin juzgar");
+    expect(Object.keys(sola.precios)).toContain(A);
+    // 160 salen pero solo 80 se compraron en la hoja: el resultado no se infla por eso
+    expect(d.find((x) => x.tipo === "traspaso")).toMatchObject({ diferencia_pct: 0, veredicto: "neutro" });
+    expect(Object.keys(r.precios)).toEqual(expect.arrayContaining([A, B]));
+  });
+
+  it("evolución: las retenciones no cambian lo aportado, y un traspaso sin llegada deja de estar en curso", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-01-20", "Dividendo", A, "Fondo A", "", "", "EUR", 100, 0, 19],
+        ["2026-02-02", "Traspaso salida", A, "Fondo A", 50, 12, "EUR", 600, 0, 0],
+      ]),
+    );
+    const h = await historia(c, precios(), "2026-01-02", "2026-04-01");
+    const ult = h.diarios[h.diarios.length - 1];
+    // 3000 € de aportación; los 600 € del traspaso sin llegada cuentan como retirada pasado el plazo
+    expect(ult.aportado_neto_eur).toBe(2400);
+    expect(h.diarios.find((x) => x.fecha === "2026-01-20")!.aportado_neto_eur).toBe(3000);
+    expect(ult.traspasos_en_curso_eur).toBe(0);
+  });
+});

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 /** Almacén en una carpeta: un fichero por clave. */
 export function almacenCarpeta(dir) {
@@ -7,7 +7,8 @@ export function almacenCarpeta(dir) {
         leer: (k) => readFile(fichero(k), "utf8").catch(() => null),
         async escribir(k, v) {
             await mkdir(dir, { recursive: true });
-            await writeFile(fichero(k), v);
+            await writeFile(fichero(k) + ".tmp", v);
+            await rename(fichero(k) + ".tmp", fichero(k));
         },
     };
 }

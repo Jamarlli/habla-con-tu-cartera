@@ -267,7 +267,15 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         if (q) precio = x.valor_eur / q;
         else {
           const ins = instrumento(c, isin);
-          const s = await p.serie({ ...ins, clase: clase ?? ins.clase, mercado: x.mercado ?? ins.mercado }, masDias(a.fecha, -7), a.fecha);
+          // sin ficha ni tipo, no se sabe si es fondo, ETF o acción: se prueban las tres
+          const clases: Clase[] = clase ? [clase] : c.final.productos.has(isin) || c.ficha(isin) ? [ins.clase] : ["fondo", "etf", "accion"];
+          let s: Serie | null = null;
+          let error = "";
+          for (const k of clases) {
+            s = await p.serie({ ...ins, clase: k, mercado: x.mercado ?? ins.mercado }, masDias(a.fecha, -7), a.fecha).catch((e: Error) => ((error = e.message), null));
+            if (s?.puntos.length) break;
+          }
+          if (!s) throw new Error(error);
           const ult = s.puntos[s.puntos.length - 1];
           if (!ult) throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${a.fecha}: pide las participaciones.`);
           q = x.valor_eur / ult.precio_eur;

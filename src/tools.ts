@@ -44,6 +44,8 @@ export class Cartera {
   fichero: string;
   /** Fichero de cada fila que no es del Excel (las de las capturas). */
   origenDeFila = new Map<number, string>();
+  /** Qué productos vienen de una captura, con su ganancia anterior. */
+  avisosCapturas: string[] = [];
   coherencias: Coherencia[];
   final: Estado;
 
@@ -52,6 +54,12 @@ export class Cartera {
     if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
     const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
     for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
+    for (const k of datos.capturas ?? [])
+      for (const p of k.posiciones)
+        this.avisosCapturas.push(
+          `${p.producto} (${p.isin}) viene de la captura de ${k.cuenta} del ${k.fecha}: su coste es su valor ese día (${p.valor_eur} €), no el coste fiscal real, así que la ganancia y la retención de una venta no son las fiscales.` +
+            (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${p.ganancia_previa_eur} €.` : ""),
+        );
     // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
     this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
     this.fichero = datos.movimientos?.fichero ?? "";
@@ -87,7 +95,8 @@ export class Cartera {
   }
 
   estado(fecha?: string): Estado {
-    return !fecha || fecha >= this.corte ? this.final : repasar(this.movs, fecha).estado;
+    // después del corte también se repasa: un traspaso en curso se da por ido pasado el plazo
+    return !fecha || fecha === this.corte ? this.final : repasar(this.movs, fecha).estado;
   }
 
   /** Documentos donde se busca por defecto: estrategia + informes de cartera coherentes. */
@@ -483,7 +492,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       const periodos = [...new Set([...movs, ...especie, ...salidas].map((m) => clave(m.fecha)))].sort();
       const filas = periodos.map((p) => {
         const enP = movs.filter((m) => clave(m.fecha) === p);
-        const ap = enP.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
+        const ap = enP.filter((m) => m.tipo === "Ingreso" || m.tipo === "Efectivo inicial").reduce((s, m) => s + m.importe, 0);
         const re = enP.filter((m) => m.tipo === "Retirada").reduce((s, m) => s + m.importe, 0);
         const ultimo = [...enP, ...especie, ...salidas].map((m) => m.fecha).filter((f) => clave(f) === p).sort().pop()!;
         const fila: Record<string, unknown> = { periodo: p, aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re), saldo_efectivo_al_cierre_eur: eur(c.estado(ultimo).efectivo) };
@@ -493,7 +502,7 @@ export const HERRAMIENTAS: Herramienta[] = [
         if (sal) fila.traspasos_a_otra_entidad_eur = eur(sal);
         return fila;
       });
-      const ap = movs.filter((m) => m.tipo === "Ingreso").reduce((s, m) => s + m.importe, 0);
+      const ap = movs.filter((m) => m.tipo === "Ingreso" || m.tipo === "Efectivo inicial").reduce((s, m) => s + m.importe, 0);
       const re = movs.filter((m) => m.tipo === "Retirada").reduce((s, m) => s + m.importe, 0);
       const totales: Record<string, number> = { aportaciones_eur: eur(ap), retiradas_eur: eur(re), neto_eur: eur(ap - re) };
       const avisos: string[] = [];
@@ -921,12 +930,15 @@ const SIN_DATOS =
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {
-  const r = { ...r0, fuentes: separarFuentes(c, r0.fuentes) };
+  const r0b = CON_CAPTURAS.has(nombre) && c.avisosCapturas.length ? { ...r0, avisos: [...r0.avisos, ...c.avisosCapturas] } : r0;
+  const r = { ...r0b, fuentes: separarFuentes(c, r0b.fuentes) };
   if (nombre === "get_overview" || !c.avisosDatos.length) return r;
   const extra = c.avisosDatos.slice(0, 5);
   if (c.avisosDatos.length > 5) extra.push(`Y ${c.avisosDatos.length - 5} avisos más sobre los datos en get_overview.`);
   return { ...r, avisos: [...new Set([...r.avisos, ...extra])] };
 }
+
+const CON_CAPTURAS = new Set(["get_overview", "get_positions", "get_performance", "get_realized_gains", "simulate_sale"]);
 
 /** Ejecuta una herramienta validando sus argumentos. */
 export function ejecutar(c: Cartera, nombre: string, args: unknown): Resultado<unknown> {

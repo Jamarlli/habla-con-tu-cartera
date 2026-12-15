@@ -66,7 +66,7 @@ export function rentabilidad(todos, desde, hasta) {
     }
     const enPeriodo = movs.filter((m) => m.divisa === "EUR" && m.fecha >= inicio && m.fecha <= hasta);
     const especie = fin.aportacionesEspecie.filter((a) => a.fecha >= inicio);
-    const aportaciones = enPeriodo.filter((m) => m.tipo === "Ingreso").reduce((a, m) => a + m.importe, 0) + especie.reduce((a, x) => a + x.importe, 0);
+    const aportaciones = enPeriodo.filter((m) => m.tipo === "Ingreso" || m.tipo === "Efectivo inicial").reduce((a, m) => a + m.importe, 0) + especie.reduce((a, x) => a + x.importe, 0);
     const salidas = fin.retiradasEspecie.filter((a) => a.fecha >= inicio);
     const retiradas = enPeriodo.filter((m) => m.tipo === "Retirada").reduce((a, m) => a + m.importe, 0) + salidas.reduce((a, x) => a + x.importe, 0);
     const retenciones = enPeriodo.filter((m) => m.tipo === "Venta" || m.tipo === "Dividendo").reduce((a, m) => a + m.retencion, 0) +
@@ -83,7 +83,7 @@ export function rentabilidad(todos, desde, hasta) {
     if (pIni > 0)
         flujos.push([-pIni, t0]);
     for (const m of enPeriodo) {
-        if (m.tipo === "Ingreso")
+        if (m.tipo === "Ingreso" || m.tipo === "Efectivo inicial")
             flujos.push([-m.importe, m.fecha]);
         if (m.tipo === "Retirada")
             flujos.push([m.importe, m.fecha]);

@@ -14,6 +14,8 @@ const iso = (d) => d.toISOString().slice(0, 10);
 /** Yahoo guarda los precios en coma flotante de 32 bits (86.19000244…): se redondean a 4 decimales. */
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
 const num = (s) => Number(s.replace(/[$,\s]/g, ""));
+/** Mínimo o máximo del día: si viene vacío o raro, no se usa. */
+const lim = (x) => (Number.isFinite(x) && x > 0 ? x : undefined);
 const enRango = (p, desde, hasta) => p.fecha >= desde && p.fecha <= hasta && Number.isFinite(p.cierre) && p.cierre > 0;
 export async function vanguard(red, portId, desde, hasta) {
     const query = `query { funds(portIds:["${portId}"]) { pricingDetails { navPrices(startDate:"${desde}", endDate:"${hasta}", limit:0) { items { price asOfDate currencyCode } } } } }`;
@@ -50,11 +52,11 @@ export async function euronext(red, isin, mic, desde, hasta) {
         const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(c[0] ?? "");
         if (!m)
             continue;
-        puntos.push({ fecha: `${m[3]}-${m[2]}-${m[1]}`, cierre: Number(c[ci]), min: Number(c[li]), max: Number(c[hi]) });
+        puntos.push({ fecha: `${m[3]}-${m[2]}-${m[1]}`, cierre: Number(c[ci]), min: lim(Number(c[li])), max: lim(Number(c[hi])) });
     }
     if (!puntos.length)
         throw new Error("Euronext no tiene datos de ese ISIN");
-    return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)) };
+    return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha)) };
 }
 /** Nasdaq devuelve 0 filas con tramos cortos: se piden al menos 60 días. Viene ajustado por desdoblamientos. */
 export async function nasdaq(red, ticker, clase, desde, hasta) {
@@ -65,9 +67,9 @@ export async function nasdaq(red, ticker, clase, desde, hasta) {
         throw new Error("Nasdaq no tiene datos de ese valor");
     const puntos = rows.map((x) => {
         const [m, d, y] = x.date.split("/");
-        return { fecha: `${y}-${m}-${d}`, cierre: num(x.close), min: num(x.low), max: num(x.high) };
+        return { fecha: `${y}-${m}-${d}`, cierre: num(x.close), min: lim(num(x.low)), max: lim(num(x.high)) };
     });
-    return { divisa: "USD", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)) };
+    return { divisa: "USD", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha)) };
 }
 /** Buscador de Morningstar: por ISIN o por nombre, en un universo (FOESP$$ALL fondos, ETALL$$ALL ETF/ETC, E0WWE$$ALL acciones). */
 export async function morningstarBuscar(red, termino, universo) {
@@ -86,7 +88,8 @@ export async function morningstar(red, f, fondo, desde, hasta) {
 /** Yahoo da el cierre ajustado por desdoblamientos: se deshace con los desdoblamientos que trae. Peniques (GBp) a libras. */
 export async function yahoo(red, simbolo, desde, hasta) {
     const p1 = Date.parse(desde) / 1000 - 86400;
-    const p2 = Date.parse(hasta) / 1000 + 2 * 86400;
+    // hasta hoy: Yahoo ajusta por todos los desdoblamientos hasta hoy, y solo los trae si caen en lo pedido
+    const p2 = Math.floor(Date.now() / 1000) + 86400;
     const r = await red.json(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(simbolo)}?period1=${p1}&period2=${p2}&interval=1d&events=split`);
     const x = r?.chart?.result?.[0];
     if (!x?.timestamp?.length)
@@ -110,13 +113,14 @@ export async function yahoo(red, simbolo, desde, hasta) {
     });
     return { divisa, puntos: puntos.filter((p) => enRango(p, desde, hasta)), desdoblamientos: splits.map((s) => iso(new Date((s.date + off) * 1000))) };
 }
-/** Boursorama: los últimos `n` días, con el día como número de días desde 1970. */
+/** Boursorama: los últimos `n` días, con el día como número de días desde 1970. Solo responde bien a ciertos `n`. */
 export async function boursorama(red, simbolo, divisa, desde, hasta, hoy) {
-    const n = Math.ceil((Date.parse(hoy) - Date.parse(desde)) / 86400_000) + 5;
+    const dias = Math.ceil((Date.parse(hoy) - Date.parse(desde)) / 86400_000) + 5;
+    const n = [30, 90, 180, 365, 730, 1825].find((x) => x >= dias) ?? 1825;
     const r = await red.json(`https://www.boursorama.com/bourse/action/graph/ws/GetTicksEOD?symbol=${encodeURIComponent(simbolo)}&length=${n}&period=1&guid=`, {
         headers: { "X-Requested-With": "XMLHttpRequest" },
     });
-    const tab = r?.d?.QuoteTab ?? [];
+    const tab = (r?.d?.QuoteTab ?? []).filter((t) => t.d > 0);
     if (!tab.length)
         throw new Error("Boursorama no tiene datos de ese símbolo");
     const puntos = tab.map((t) => ({ fecha: iso(new Date(t.d * 86400_000)), cierre: t.c, min: t.l, max: t.h }));

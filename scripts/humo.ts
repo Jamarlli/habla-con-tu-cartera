@@ -95,7 +95,7 @@ for (const [nombre, argsFijos, espera] of LLAMADAS) {
   let ok = espera === "error" ? !!r.isError && texto.startsWith("Error: ") : !r.isError && texto.startsWith("{");
   if (ok && !espera && nombre === "get_positions") primerAbierto = JSON.parse(texto).datos.posiciones[0]?.isin;
   // las de precios dicen de qué fuente sale cada serie y si es oficial
-  if (ok && !espera && nombre === "get_price_history") ok = ["gestora", "bolsa", "no_oficial"].includes(JSON.parse(texto).datos.marca);
+  if (ok && !espera && nombre === "get_price_history") ok = ["gestora", "oficial", "no_oficial"].includes(JSON.parse(texto).datos.marca);
   if (ok && !espera && PRECIOS.some(([n]) => n === nombre)) ok = Object.values(JSON.parse(texto).datos.precios as Record<string, { marca?: string }>).every((p) => !!p.marca);
   if (!ok) fallos++;
   console.log(`${ok ? "ok   " : "FALLO"} ${nombre}${espera === "error" ? " (debe dar error)" : ""} (${Math.round(performance.now() - t)} ms) ${texto.slice(0, 110).replace(/\s+/g, " ")}`);

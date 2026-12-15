@@ -1,6 +1,6 @@
 // La carpeta de trabajo (load_files, load_positions, load_example, clear_data), sobre una carpeta temporal.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EspacioCarpeta } from "../src/espacio-node.js";
@@ -97,6 +97,46 @@ describe("capturas (load_positions)", () => {
     await expect(ejecutarV2(ctx, "load_positions", captura("A", "IE00BYX5NX33"))).rejects.toThrow(/ya está en el Excel/);
     await ejecutarV2(ctx, "load_positions", captura("A"));
     await expect(ejecutarV2(ctx, "load_positions", captura("B"))).rejects.toThrow(/ya está en otra captura/);
+  });
+
+  it("cambiar solo las mayúsculas no borra el fichero del disco", async () => {
+    await ejecutarV2(ctx, "load_positions", captura("MyInvestor"));
+    await ejecutarV2(ctx, "load_positions", captura("myinvestor"));
+    const [a, b] = [join(dir, "a"), join(dir, "b")];
+    mkdirSync(a);
+    mkdirSync(b);
+    copyFileSync(EXCEL, join(a, "Movs.xlsx"));
+    copyFileSync(EXCEL, join(b, "movs.xlsx"));
+    await ejecutarV2(ctx, "clear_data", { confirmar: true });
+    await ejecutarV2(ctx, "load_files", { rutas: [join(a, "Movs.xlsx")] });
+    await ejecutarV2(ctx, "load_files", { rutas: [join(b, "movs.xlsx")], reemplazar: true });
+    const otra = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
+    expect(otra.cartera().movs.length).toBeGreaterThan(0);
+    expect(readdirSync(join(dir, "datos")).filter((f) => f.toLowerCase() === "movs.xlsx")).toHaveLength(1);
+  });
+
+  it("no sobrescribe un fichero que puso el cliente", async () => {
+    mkdirSync(join(dir, "datos"), { recursive: true });
+    const pdf = join(RAIZ, "data", "reto", "Informe de la cartera.pdf");
+    copyFileSync(pdf, join(dir, "datos", "Informe de la cartera.pdf"));
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [pdf] })).rejects.toThrow(/no se sobrescribe/);
+  });
+
+  it("un producto de una captura no puede llegar luego en el Excel", async () => {
+    await ejecutarV2(ctx, "load_positions", captura("A", "IE00BYX5NX33"));
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [EXCEL] })).rejects.toThrow(/ya está en una captura/);
+  });
+
+  it("con capturas: avisa del coste, el efectivo es aportación y el Excel cuadra su saldo", async () => {
+    await ejecutarV2(ctx, "load_positions", captura("A"));
+    const s = ejecutar(ctx.cartera(), "simulate_sale", { isin: "ES0113900J37", participaciones: 10 }) as any;
+    expect(s.avisos.join(" ")).toMatch(/no el coste fiscal/);
+    const f = ejecutar(ctx.cartera(), "get_cash_flows", {}).datos as any;
+    expect(f.totales).toMatchObject({ aportaciones_eur: 50, aportaciones_en_especie_eur: 1100 });
+    await ejecutarV2(ctx, "clear_data", { confirmar: true });
+    await ejecutarV2(ctx, "load_positions", { ...captura("A"), fecha: "2026-06-01", efectivo_eur: 500, total_eur: 1600 });
+    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
+    expect(ejecutar(ctx.cartera(), "get_overview", {}).avisos.join(" ")).not.toMatch(/no coincide/);
   });
 
   it("valor = invertido + ganancia, o pide revisar la captura", async () => {

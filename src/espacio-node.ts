@@ -87,20 +87,34 @@ export class EspacioCarpeta implements Espacio {
 
     // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
     const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r), buf: readFileSync(r) }));
+    // Windows y macOS no distinguen mayúsculas en los nombres: se comparan en minúsculas
+    const mismo = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+    if (new Set(nuevos.map((n) => n.rel.toLowerCase())).size < nuevos.length) throw new Error("Hay dos ficheros con el mismo nombre: cambia el nombre de uno.");
+    for (const n of nuevos)
+      if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)) && !mismo(n.rel, viejo))
+        throw new Error(`Ya hay un ${n.rel} en ${this.dir} que no cargó el servidor: no se sobrescribe. Cambia el nombre del fichero que quieres cargar.`);
     const datos: Datos = { ...actual, documentos: actual.documentos.filter((d) => !nuevos.some((n) => n.rel === d.fichero)) };
     for (const n of nuevos) {
       if (esExcel(n.rel)) Object.assign(datos, leerExcel(n.buf, n.rel));
       else datos.documentos.push(await leerPdf(n.buf, n.rel));
     }
     const cartera = await this.construir(datos);
+    const deCaptura = new Set(cartera.movs.filter((m) => m.origen && m.isin).map((m) => m.isin));
+    const repetidos = [...new Set(cartera.movs.filter((m) => !m.origen && m.isin && deCaptura.has(m.isin)).map((m) => m.isin))];
+    if (repetidos.length)
+      throw new Error(`${repetidos.join(", ")} ya está en una captura: un producto no puede venir a la vez del Excel y de una captura. Borra los datos (clear_data) y carga primero el Excel.`);
 
     await mkdir(this.dir, { recursive: true });
+    const excelNuevo = nuevos.find((n) => esExcel(n.rel))?.rel;
+    // si solo cambian las mayúsculas, se renombra antes de escribir para no borrar luego el fichero nuevo
+    if (excelNuevo && viejo && mismo(viejo, excelNuevo) && viejo !== excelNuevo) await rename(join(this.dir, viejo), join(this.dir, excelNuevo));
     for (const n of nuevos) {
       await copyFile(n.origen, join(this.dir, n.rel + ".tmp"));
       await rename(join(this.dir, n.rel + ".tmp"), join(this.dir, n.rel));
     }
-    if (excels.length && viejo && viejo !== nuevos.find((n) => esExcel(n.rel))!.rel) await rm(join(this.dir, viejo), { force: true });
-    await this.apuntar([...copiados.filter((f) => f !== viejo || !excels.length), ...nuevos.map((n) => n.rel)]);
+    if (excelNuevo && viejo && !mismo(viejo, excelNuevo)) await rm(join(this.dir, viejo), { force: true });
+    const fuera = (f: string) => nuevos.some((n) => mismo(f, n.rel)) || (!!excelNuevo && mismo(f, viejo));
+    await this.apuntar([...copiados.filter((f) => !fuera(f)), ...nuevos.map((n) => n.rel)]);
     this.propia = cartera;
     this.ejemplo = null;
     return nuevos.map((n) => n.rel);
@@ -114,8 +128,9 @@ export class EspacioCarpeta implements Espacio {
     const cartera = await this.construir({ ...actual, capturas: [...otras, c] });
     // la misma cuenta con otras mayúsculas: se quita el fichero anterior
     const previos = (await readdir(join(this.dir, "capturas")).catch(() => [] as string[])).filter((f) => `capturas/${f}`.toLowerCase() === rel.toLowerCase());
+    // se renombran antes de escribir: en Windows el nombre viejo y el nuevo son el mismo fichero
+    for (const f of previos) if (`capturas/${f}` !== rel) await rename(join(this.dir, "capturas", f), join(this.dir, rel));
     await this.escribir(rel, JSON.stringify(c, null, 1));
-    for (const f of previos) if (`capturas/${f}` !== rel) await rm(join(this.dir, "capturas", f), { force: true });
     await this.apuntar([...(await this.copiados()).filter((f) => f.toLowerCase() !== rel.toLowerCase()), rel]);
     this.propia = cartera;
     return previos.length > 0;

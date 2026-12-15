@@ -78,6 +78,7 @@ function foto(e) {
         efectivo: e.efectivo,
         enCurso: suma(e.enTransito.map(valorEnCurso)),
         entra: e.aportaciones - e.retiradas - e.retenciones,
+        aportado: e.aportaciones - e.retiradas, // como get_performance, sin las retenciones
     };
 }
 /**
@@ -142,7 +143,7 @@ export async function historia(c, precios, desde, hasta) {
             invertido_eur: eur(v.invertido),
             efectivo_eur: eur(fo.efectivo),
             traspasos_en_curso_eur: eur(fo.enCurso),
-            aportado_neto_eur: eur(fo.entra - f0.entra),
+            aportado_neto_eur: eur(fo.aportado - f0.aportado),
             ganancia_eur: eur(v.total - v0 - (fo.entra - f0.entra)),
             indice_twr: Math.round(indice * 100) / 100,
             ...(v.sin.length ? { sin_mercado: v.sin } : {}),
@@ -175,7 +176,8 @@ export function valorHistorico(c, h) {
     const min = ds.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), ds[0]);
     const ult = ds[ds.length - 1];
     const eventos = c.movs
-        .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.tipo !== "Traspaso entrada")
+        // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
+        .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))))
         .slice(0, 200)
         .map((m) => {
         const t = m.tipo === "Traspaso salida" ? c.final.traspasos.find((x) => x.filaSalida === m.fila) : null;
@@ -222,8 +224,9 @@ export async function evaluarDecisiones(c, precios, o) {
     for (const mv of c.movs) {
         if (mv.origen || !mv.isin || !dentro(mv.fecha))
             continue;
+        const precio = mv.precio && mv.precio > 0 ? mv.precio : mv.participaciones ? Math.round((mv.importe / mv.participaciones) * 1e6) / 1e6 : null;
         if (mv.tipo === "Compra" && tipos.has("compra") && delProducto(mv.isin))
-            ds.push({ fecha: mv.fecha, tipo: "compra", isins: [mv.isin], hacer: () => compraOVenta(mv.fecha, "compra", mv.isin, mv.producto, mv.participaciones, mv.importe + mv.comision, mv.precio, [mv.fila]) });
+            ds.push({ fecha: mv.fecha, tipo: "compra", isins: [mv.isin], hacer: () => compraOVenta(mv.fecha, "compra", mv.isin, mv.producto, mv.participaciones, mv.importe + mv.comision, precio, [mv.fila]) });
     }
     for (const v of c.final.ventas) {
         if (tipos.has("venta") && dentro(v.fecha) && delProducto(v.isin))
@@ -236,7 +239,7 @@ export async function evaluarDecisiones(c, precios, o) {
     const retiradas = tipos.has("retirada") ? c.movs.filter((mv) => mv.tipo === "Retirada" && !mv.origen && dentro(mv.fecha)) : [];
     for (const r of retiradas)
         ds.push({ fecha: r.fecha, tipo: "retirada", isins: [], hacer: () => retirada(r.fecha, r.importe, r.fila) });
-    ds.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    ds.sort((a, b) => a.fecha.localeCompare(b.fecha));
     const TOPE = 100;
     const elegidas = ds.length > TOPE ? ds.slice(-TOPE) : ds;
     if (ds.length > TOPE)
@@ -250,9 +253,14 @@ export async function evaluarDecisiones(c, precios, o) {
     const fechaFinal = o.fecha_final ?? ultimas[ultimas.length - 1] ?? finalPedido;
     let hist = null;
     if (retiradas.length && elegidas.some((d) => d.tipo === "retirada"))
-        hist = await historia(c, precios, primera, fechaFinal);
+        hist = await historia(c, precios, masDias(primera, -7), fechaFinal); // con margen: la retirada puede caer en fin de semana
     const filas = [];
     const P = (isin, f) => precioEn(m, isin, f);
+    // en los horizontes no vale un precio viejo: si la serie se acabó antes, no se sabe
+    const Pfresco = (isin, f) => {
+        const p = P(isin, f);
+        return p && masDias(p.fecha, 7) >= f ? p : null;
+    };
     const veredicto = (x, buenoSiSube) => (x === null ? "sin juzgar" : x > UMBRAL ? (buenoSiSube ? "a favor" : "en contra") : x < -UMBRAL ? (buenoSiSube ? "en contra" : "a favor") : "neutro");
     const horizontes = (f, medir) => Object.fromEntries(HORIZONTES.map((n) => {
         const h = masMeses(f, n);
@@ -290,7 +298,7 @@ export async function evaluarDecisiones(c, precios, o) {
                 ? `Lo comprado por ${eur(importe)} € valdría ${eur(valorFinal)} € el ${fin.fecha}.`
                 : `Lo vendido por ${eur(importe)} € valdría ${eur(valorFinal)} € el ${fin.fecha} si no se hubiera vendido.`,
             precio_despues_pct: horizontes(fecha, (h) => {
-                const p = P(isin, h);
+                const p = Pfresco(isin, h);
                 return p ? p.precio / precio - 1 : null;
             }),
             rango_30_dias: rango(isin, fecha),
@@ -302,12 +310,12 @@ export async function evaluarDecisiones(c, precios, o) {
         if (!t.destinos.length || t.pendiente > EPS)
             return { ...base, veredicto: "sin juzgar", motivo: "El traspaso no ha llegado entero a su destino (en curso o a otra entidad)." };
         const desdeF = t.destinos.map((d) => d.fecha).sort().pop();
-        const relacion = (f) => {
-            const po = P(t.isinOrigen, f);
-            const pd = t.destinos.map((d) => ({ d, p: P(d.isin, f) }));
+        const relacion = (f, Q = P) => {
+            const po = Q(t.isinOrigen, f);
+            const pd = t.destinos.map((d) => ({ d, p: Q(d.isin, f) }));
             if (!po || pd.some((x) => !x.p))
                 return null;
-            return suma(pd.map((x) => x.d.participaciones * x.p.precio)) / (t.participacionesSalida * t.fraccionConocida * po.precio);
+            return suma(pd.map((x) => x.d.participaciones * x.p.precio)) / (t.participacionesSalida * po.precio);
         };
         const r = relacion(fechaFinal);
         const faltan = [t.isinOrigen, ...t.isinesDestino].filter((i) => !m.series.has(i));
@@ -318,9 +326,9 @@ export async function evaluarDecisiones(c, precios, o) {
             fecha_final: fechaFinal,
             diferencia_pct: pct(r - 1),
             veredicto: veredicto(r - 1, true),
-            motivo: `El ${fechaFinal}, lo que llegó al destino vale un ${pct(r - 1)} % ${r >= 1 ? "más" : "menos"} que lo que valdrían las participaciones que salieron si se hubieran quedado.`,
+            motivo: `El ${fechaFinal}, lo que llegó al destino vale un ${pct(Math.abs(r - 1))} % ${r >= 1 ? "más" : "menos"} que lo que valdrían las participaciones que salieron si se hubieran quedado.`,
             despues_pct: horizontes(desdeF, (h) => {
-                const x = relacion(h);
+                const x = relacion(h, Pfresco);
                 return x === null ? null : x - 1;
             }),
         };
@@ -366,6 +374,7 @@ export async function evaluarDecisiones(c, precios, o) {
         },
         avisos,
         filas,
-        precios: resumenFuentes(c, m),
+        // las retiradas se juzgan con toda la cartera: también se citan esas series
+        precios: { ...(hist ? resumenFuentes(c, hist.mercado) : {}), ...resumenFuentes(c, m) },
     };
 }

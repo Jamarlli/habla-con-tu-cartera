@@ -182,6 +182,7 @@ export function repasar(movsTodos, hasta = null) {
         avisos.push("La hoja no trae ingresos ni retiradas: se entiende que el dinero de cada compra viene de fuera de la cuenta (cuenta como aportación).");
     }
     let avisadoNegativo = false;
+    let efectivoCapturas = 0; // el saldo de la hoja del Excel no lo incluye
     for (const m of movs) {
         if (hasta && m.fecha > hasta)
             break;
@@ -210,7 +211,7 @@ export function repasar(movsTodos, hasta = null) {
             case "Efectivo inicial":
                 e.efectivo += m.importe;
                 e.aportaciones += m.importe;
-                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: m.importe, motivo: `efectivo de la captura (${m.origen})` });
+                efectivoCapturas += m.importe;
                 break;
             case "Ingreso":
                 e.efectivo += m.importe;
@@ -369,14 +370,14 @@ export function repasar(movsTodos, hasta = null) {
                 avisos.push(`Fila ${m.fila}: el efectivo queda en negativo (${e.efectivo.toFixed(2)} €) el ${m.fecha}; puede faltar algún ingreso en la hoja.`);
             }
         }
-        if (ordenHoja && !m.origen && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - e.efectivo) > 0.01) {
-            avisos.push(`Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`);
+        if (ordenHoja && !m.origen && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {
+            avisos.push(`Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`);
         }
     }
     if (!ordenHoja && !hasta) {
         const ultima = hoja[hoja.length - 1];
-        if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja - e.efectivo) > 0.01) {
-            avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${e.efectivo.toFixed(2)}); se usa el recalculado.`);
+        if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {
+            avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`);
         }
     }
     // Una salida sin entrada pasado el plazo se fue a otra entidad: deja de estar «en curso» y cuenta como retirada,

@@ -9,7 +9,7 @@
     "indice": "S&P 500",
     "alias": ["s&p 500", "sp500", "s&p", "el americano", "bolsa americana", "bolsa de ee. uu.", "fondo de estados unidos", "vanguard 500"],
     "palabras_clave": ["renta variable EE. UU.", "bolsa estadounidense", "S&P 500", "Estados Unidos"],
-    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9842/IE0032620787",
+    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9842/IE0032620787",
     "vanguard": "9842"
   },
   "IE00BYX5NX33": {
@@ -34,7 +34,7 @@
     "indice": "MSCI Europe",
     "alias": ["el europeo", "bolsa europea", "fondo de europa", "europa", "vanguard europe"],
     "palabras_clave": ["renta variable Europa", "bolsa europea", "Europa", "Stoxx"],
-    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9922/IE0007987708",
+    "fuente": "https://www.vanguard.co.uk/professional/product/fund/equity/9922/IE0007987708",
     "vanguard": "9922"
   },
   "FR0010149120": {
@@ -59,7 +59,7 @@
     "indice": "MarketVector US Listed Semiconductor 10% Capped Screened",
     "alias": ["semiconductores", "el de semiconductores", "chips", "el de chips", "vaneck", "smh", "vvsm", "el tecnológico", "tecnologia"],
     "palabras_clave": ["semiconductores", "tecnología", "inteligencia artificial", "IA", "Nvidia"],
-    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=IE00BMC38736",
+    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=IE00BMC38736",
     "mercado": "XETR",
     "ticker": "VVSM"
   },
@@ -73,7 +73,7 @@
     "indice": null,
     "alias": ["oro", "el oro", "gold", "xetra gold", "4gld"],
     "palabras_clave": ["oro", "materias primas", "metales preciosos"],
-    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=DE000A0S9GB0",
+    "fuente": "https://www.justetf.com/en/etf-profile.html?isin=DE000A0S9GB0",
     "mercado": "XETR",
     "ticker": "4GLD"
   },
@@ -87,7 +87,7 @@
     "indice": "Bloomberg Euro Government Float Adjusted Bond",
     "alias": ["bonos", "renta fija", "el de bonos", "deuda publica", "bonos del estado", "renta fija euro", "el de renta fija"],
     "palabras_clave": ["renta fija euro", "deuda pública euro", "duración", "bonos soberanos", "BCE"],
-    "fuente": "https://www.nl.vanguard/professional/product/fund/bond/9970/euro-government-bond-index-fund-investor-eur-acc",
+    "fuente": "https://www.nl.vanguard/professional/product/fund/bond/9970/euro-government-bond-index-fund-investor-eur-acc",
     "vanguard": "9970"
   }
 }
