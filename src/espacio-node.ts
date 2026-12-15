@@ -82,7 +82,7 @@ export class EspacioCarpeta implements Espacio {
     if (excels.length && viejo && !reemplazar)
       throw new Error(`Ya hay un Excel de movimientos (${viejo}). Para sustituirlo, vuelve a llamar con reemplazar: true.`);
     const copiados = await this.copiados();
-    if (excels.length && viejo && !copiados.includes(viejo))
+    if (excels.length && viejo && !copiados.some((f) => f.toLowerCase() === viejo.toLowerCase()))
       throw new Error(`${viejo} no lo cargó el servidor: el cliente debe quitarlo a mano de ${this.dir}.`);
 
     // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
@@ -93,7 +93,7 @@ export class EspacioCarpeta implements Espacio {
     for (const n of nuevos)
       if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)) && !mismo(n.rel, viejo))
         throw new Error(`Ya hay un ${n.rel} en ${this.dir} que no cargó el servidor: no se sobrescribe. Cambia el nombre del fichero que quieres cargar.`);
-    const datos: Datos = { ...actual, documentos: actual.documentos.filter((d) => !nuevos.some((n) => n.rel === d.fichero)) };
+    const datos: Datos = { ...actual, documentos: actual.documentos.filter((d) => !nuevos.some((n) => mismo(n.rel, d.fichero))) };
     for (const n of nuevos) {
       if (esExcel(n.rel)) Object.assign(datos, leerExcel(n.buf, n.rel));
       else datos.documentos.push(await leerPdf(n.buf, n.rel));
@@ -107,7 +107,10 @@ export class EspacioCarpeta implements Espacio {
     await mkdir(this.dir, { recursive: true });
     const excelNuevo = nuevos.find((n) => esExcel(n.rel))?.rel;
     // si solo cambian las mayúsculas, se renombra antes de escribir para no borrar luego el fichero nuevo
-    if (excelNuevo && viejo && mismo(viejo, excelNuevo) && viejo !== excelNuevo) await rename(join(this.dir, viejo), join(this.dir, excelNuevo));
+    for (const n of nuevos) {
+      const antes = n.rel === excelNuevo && viejo ? viejo : copiados.find((f) => mismo(f, n.rel));
+      if (antes && mismo(antes, n.rel) && antes !== n.rel) await rename(join(this.dir, antes), join(this.dir, n.rel));
+    }
     for (const n of nuevos) {
       await copyFile(n.origen, join(this.dir, n.rel + ".tmp"));
       await rename(join(this.dir, n.rel + ".tmp"), join(this.dir, n.rel));

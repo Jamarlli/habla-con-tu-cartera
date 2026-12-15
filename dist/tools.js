@@ -125,7 +125,7 @@ export class Cartera {
     }
 }
 export function res(datos, fuentes, a_fecha, avisos = []) {
-    return { datos, fuentes, a_fecha, avisos: [...new Set(avisos)] };
+    return { datos, fuentes: [...new Map(fuentes.map((f) => [JSON.stringify(f), f])).values()], a_fecha, avisos: [...new Set(avisos)] };
 }
 export const fecha = z
     .string()

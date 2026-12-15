@@ -124,7 +124,10 @@ export class Precios {
         (async () => {
           const guardada = await this.cache.dato(`ms-ficha:${k}`);
           if (guardada) return JSON.parse(guardada) as FichaMs;
-          const universos = clase === "fondo" ? ["FOESP$$ALL"] : mic ? [clase === "accion" ? `E0EXG$${mic}` : `ETEXG$${mic}`] : [clase === "accion" ? "E0WWE$$ALL" : "ETALL$$ALL"];
+          const pre = clase === "accion" ? "E0EXG$" : "ETEXG$";
+          // en EE. UU. el ISIN no dice si cotiza en el Nasdaq o en la Bolsa de Nueva York: se prueban las dos
+          const usa = mic === "XNAS" || mic === "XNYS" ? [mic, mic === "XNAS" ? "XNYS" : "XNAS"] : null;
+          const universos = clase === "fondo" ? ["FOESP$$ALL"] : mic ? (usa ?? [mic]).map((x) => pre + x) : [clase === "accion" ? "E0WWE$$ALL" : "ETALL$$ALL"];
           for (const u of universos) {
             const filas = await F.morningstarBuscar(this.red, isin, u).catch(() => {
               this.fichasMs.delete(k); // un fallo de red no se recuerda: se vuelve a buscar la próxima vez
@@ -168,14 +171,15 @@ export class Precios {
           // Nasdaq viene ajustado por desdoblamientos y no dice cuáles: si Yahoo ve uno en el tramo, se salta
           pedir: async (d, h) => {
             const y = await F.yahoo(this.red, ticker, d, h).catch(() => null);
-            if (y?.desdoblamientos?.some((s) => s >= d)) throw new Error("hay un desdoblamiento en el tramo y Nasdaq da los precios ajustados");
+            if (!y) throw new Error("sin Yahoo no se sabe si hay desdoblamientos, y Nasdaq da los precios ajustados");
+            if (y.desdoblamientos?.some((s) => s >= d)) throw new Error("hay un desdoblamiento en el tramo y Nasdaq da los precios ajustados");
             return F.nasdaq(this.red, ticker, i.clase === "accion" ? "stocks" : "etf", d, h);
           },
         });
       if (m && ticker) c.push({ fuente: "yahoo", id: ticker + m.yahoo, pedir: (d, h) => F.yahoo(this.red, ticker + m.yahoo, d, h) });
       if (m?.boursorama && ticker) c.push({ fuente: "boursorama", id: m.boursorama + ticker, pedir: (d, h) => F.boursorama(this.red, m.boursorama + ticker, m.divisa, d, h, hoy) });
       await ms();
-    }
+    } else await ms(); // sin mercado conocido, Morningstar busca en todas las bolsas
     return c.filter((x) => !this.sin.has(x.fuente));
   }
 
@@ -278,7 +282,12 @@ export class Precios {
     if (primero) tramos.push({ desde: primero, hasta: puntos[puntos.length - 1].fecha, fuente: meta.nombre, oficial: meta.oficial, marca: meta.marca });
     // si la fuente no llega hasta `desde`, se completa con la siguiente que tenga datos
     if (primero && masDias(desde, 7) < primero) {
-      const otra = probadas.find((p) => p !== elegida && p.pts.some((x) => x.fecha >= desde && x.fecha < primero));
+      // solo una fuente que cuadre (o que no se pueda comprobar) y que enlace con la elegida sin escalón
+      const enlaza = (p: (typeof probadas)[number]) => {
+        const a = p.pts.filter((x) => x.fecha < primero).pop();
+        return !!a && Math.abs(puntos[0].eur / a.eur - 1) <= 0.05;
+      };
+      const otra = probadas.find((p) => p !== elegida && (p.comp.ok || !p.comp.n) && p.pts.some((x) => x.fecha >= desde && x.fecha < primero) && enlaza(p));
       if (otra) {
         const antes = otra.pts.filter((x) => x.fecha >= desde && x.fecha < primero);
         const m2 = F.FUENTES[otra.c.fuente];
@@ -295,6 +304,7 @@ export class Precios {
       if (Math.abs(salto) > 0.4) avisos.push(`Salto de ${Math.round(salto * 100)} % el ${puntos[k].fecha}: puede ser un desdoblamiento o un error de la fuente.`);
     }
     const r4 = (x: number) => Math.round(x * 1e6) / 1e6;
+    const previas = elegida.c === cadena[0] ? [] : [...fallos, ...probadas.filter((p) => p !== elegida && !p.comp.ok).map((p) => `${F.FUENTES[p.c.fuente].nombre}: no cuadra (${p.comp.detalle})`)];
     return {
       isin: i.isin,
       mercado: mic,
@@ -311,7 +321,7 @@ export class Precios {
         ...(p.min !== undefined ? { min: r4(p.min), max: r4(p.max!) } : {}),
       })),
       comprobacion: ops.length ? { operaciones: elegida.comp.n, cuadran: elegida.comp.cuadran, peor_desviacion_pct: elegida.comp.n ? Math.round(elegida.comp.peor * 10000) / 100 : null, detalle: elegida.comp.detalle } : null,
-      avisos: [...avisos, ...(fallos.length && elegida.c !== cadena[0] ? [`Fuentes que no respondieron o no cuadraron antes: ${fallos.join("; ") || "ninguna"}.`] : [])],
+      avisos: [...avisos, ...(previas.length ? [`Fuentes que no respondieron o no cuadraron antes: ${previas.join("; ")}.`] : [])],
     };
   }
 }

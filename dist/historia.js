@@ -177,7 +177,7 @@ export function valorHistorico(c, h) {
     const ult = ds[ds.length - 1];
     const eventos = c.movs
         // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
-        .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))))
+        .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.divisa === "EUR" && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))))
         .slice(0, 200)
         .map((m) => {
         const t = m.tipo === "Traspaso salida" ? c.final.traspasos.find((x) => x.filaSalida === m.fila) : null;
@@ -222,8 +222,8 @@ export async function evaluarDecisiones(c, precios, o) {
     const hoy = precios.hoy();
     const finalPedido = o.fecha_final ?? masDias(hoy, -1);
     for (const mv of c.movs) {
-        if (mv.origen || !mv.isin || !dentro(mv.fecha))
-            continue;
+        if (mv.origen || !mv.isin || mv.divisa !== "EUR" || !dentro(mv.fecha))
+            continue; // como el motor: solo lo que está en euros
         const precio = mv.precio && mv.precio > 0 ? mv.precio : mv.participaciones ? Math.round((mv.importe / mv.participaciones) * 1e6) / 1e6 : null;
         if (mv.tipo === "Compra" && tipos.has("compra") && delProducto(mv.isin))
             ds.push({ fecha: mv.fecha, tipo: "compra", isins: [mv.isin], hacer: () => compraOVenta(mv.fecha, "compra", mv.isin, mv.producto, mv.participaciones, mv.importe + mv.comision, precio, [mv.fila]) });
@@ -236,7 +236,7 @@ export async function evaluarDecisiones(c, precios, o) {
         if (tipos.has("traspaso") && dentro(t.fechaSalida) && delProducto(t.isinOrigen, ...t.isinesDestino))
             ds.push({ fecha: t.fechaSalida, tipo: "traspaso", isins: [t.isinOrigen, ...t.isinesDestino], hacer: () => traspaso(t) });
     }
-    const retiradas = tipos.has("retirada") ? c.movs.filter((mv) => mv.tipo === "Retirada" && !mv.origen && dentro(mv.fecha)) : [];
+    const retiradas = tipos.has("retirada") ? c.movs.filter((mv) => mv.tipo === "Retirada" && mv.divisa === "EUR" && !mv.origen && dentro(mv.fecha)) : [];
     for (const r of retiradas)
         ds.push({ fecha: r.fecha, tipo: "retirada", isins: [], hacer: () => retirada(r.fecha, r.importe, r.fila) });
     ds.sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -337,16 +337,18 @@ export async function evaluarDecisiones(c, precios, o) {
         filas.push(fila);
         const base = { fecha, tipo: "retirada", importe_eur: eur(importe) };
         const ds2 = hist?.diarios ?? [];
+        const finMercado = [...(hist?.mercado.series.values() ?? [])].map((s) => s.puntos[s.puntos.length - 1]?.fecha).filter(Boolean).sort()[0];
         const fs2 = ds2.map((d) => d.fecha);
         const idx = (f) => {
             const k = ultimaHasta(fs2, f);
             return k ? ds2[fs2.indexOf(k)] : null;
         };
-        const a = idx(fecha);
+        // el dinero sale al empezar el día: se mide desde el cierre anterior, caiga en el día que caiga
+        const a = idx(masDias(fecha, -1));
         const b = idx(fechaFinal);
         if (!a || !b)
             return { ...base, veredicto: "sin juzgar", motivo: "No hay serie de la cartera en esas fechas." };
-        if (ds2.some((d) => d.fecha >= fecha && d.sin_mercado?.length))
+        if (ds2.some((d) => d.fecha >= a.fecha && d.sin_mercado?.length))
             return { ...base, veredicto: "sin juzgar", motivo: "Algún producto de la cartera no tiene precios de mercado en ese tramo." };
         const r = b.indice_twr / a.indice_twr - 1;
         return {
@@ -357,7 +359,8 @@ export async function evaluarDecisiones(c, precios, o) {
             motivo: `Desde la retirada, la cartera rindió un ${pct(r)} % (TWR): ese dinero, dentro, ${r >= 0 ? "habría ganado" : "habría perdido"} unos ${eur(Math.abs(importe * r))} €.`,
             despues_pct: horizontes(fecha, (h) => {
                 const x = idx(h);
-                return x ? x.indice_twr / a.indice_twr - 1 : null;
+                // si los precios de algún producto se acabaron antes, no se sabe
+                return x && (!finMercado || h <= masDias(finMercado, 7)) ? x.indice_twr / a.indice_twr - 1 : null;
             }),
         };
     }

@@ -34,7 +34,7 @@ export async function bme(red, isin, desde, hasta) {
     const data = r?.data ?? [];
     if (!data.length)
         throw new Error("BME no tiene datos de ese ISIN");
-    const puntos = data.map((d) => ({ fecha: `${d.date.slice(0, 4)}-${d.date.slice(4, 6)}-${d.date.slice(6, 8)}`, cierre: d.close, min: d.low, max: d.high }));
+    const puntos = data.map((d) => ({ fecha: `${d.date.slice(0, 4)}-${d.date.slice(4, 6)}-${d.date.slice(6, 8)}`, cierre: d.close, min: lim(d.low), max: lim(d.high) }));
     return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)) };
 }
 /** Euronext da como mucho unos 2 años; CSV con «;» y fechas dd/mm/aaaa. */
@@ -123,7 +123,7 @@ export async function boursorama(red, simbolo, divisa, desde, hasta, hoy) {
     const tab = (r?.d?.QuoteTab ?? []).filter((t) => t.d > 0);
     if (!tab.length)
         throw new Error("Boursorama no tiene datos de ese símbolo");
-    const puntos = tab.map((t) => ({ fecha: iso(new Date(t.d * 86400_000)), cierre: t.c, min: t.l, max: t.h }));
+    const puntos = tab.map((t) => ({ fecha: iso(new Date(t.d * 86400_000)), cierre: t.c, min: lim(t.l), max: lim(t.h) }));
     return { divisa, puntos: puntos.filter((p) => enRango(p, desde, hasta)) };
 }
 /** Tipos de cambio de referencia del BCE: unidades de `divisa` por 1 euro. */

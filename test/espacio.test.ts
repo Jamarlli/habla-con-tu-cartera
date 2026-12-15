@@ -139,6 +139,20 @@ describe("capturas (load_positions)", () => {
     expect(ejecutar(ctx.cartera(), "get_overview", {}).avisos.join(" ")).not.toMatch(/no coincide/);
   });
 
+  it("sin ninguna fuente de precios, get_price_history da el de la última operación", async () => {
+    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
+    const r = (await ejecutarV2(ctx, "get_price_history", { producto: "IE00BYX5NX33" })) as any;
+    expect(r.datos.marca).toBe("ultima_operacion");
+    expect(r.avisos.join(" ")).toMatch(/última operación/);
+  });
+
+  it("get_value_history funciona con una captura de hoy", async () => {
+    const hoy = sinRed.hoy();
+    await ejecutarV2(ctx, "load_positions", { ...captura("A"), fecha: hoy });
+    const r = (await ejecutarV2(ctx, "get_value_history", {})) as any;
+    expect(r.datos.resumen.valor_final_eur).toBe(1150);
+  });
+
   it("valor = invertido + ganancia, o pide revisar la captura", async () => {
     const mala = { ...captura("A"), posiciones: [{ ...captura("A").posiciones[0], coste_eur: 900, ganancia_eur: 100 }] };
     await expect(ejecutarV2(ctx, "load_positions", mala)).rejects.toThrow(/Revisa la captura/);

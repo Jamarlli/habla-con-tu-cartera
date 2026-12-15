@@ -9,9 +9,11 @@ import type { Captura } from "./core/capturas.js";
 function listar(dir: string): string[] {
   const out: string[] = [];
   for (const n of readdirSync(dir)) {
+    if (n.toLowerCase().endsWith(".tmp")) continue; // a medio escribir
     const p = join(dir, n);
-    if (statSync(p).isDirectory()) out.push(...listar(p));
-    else out.push(p);
+    const st = statSync(p, { throwIfNoEntry: false }); // pudo desaparecer entre medias
+    if (st?.isDirectory()) out.push(...listar(p));
+    else if (st) out.push(p);
   }
   return out;
 }

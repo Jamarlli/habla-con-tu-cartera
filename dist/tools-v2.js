@@ -90,13 +90,17 @@ export const HERRAMIENTAS_V2 = [
             const errores = [];
             for (const clase of clases) {
                 try {
-                    s = await p.serie({ ...base, clase, mercado: mercado ?? base.mercado }, d, h, ops);
+                    s = await p.serie({ ...base, clase, mercado: mercado?.toUpperCase() ?? base.mercado }, d, h, ops);
                     break;
                 }
                 catch (e) {
                     errores.push(e.message);
                 }
             }
+            const ultima = c.final.precios.get(isin);
+            if (!s && enCartera && ultima)
+                // sin ninguna fuente, el precio de la última operación, dicho así
+                return res({ isin, producto: c.final.productos.get(isin) ?? null, fuente: "Excel de movimientos", oficial: false, marca: "ultima_operacion", puntos: [{ fecha: ultima.fecha, precio_eur: ultima.precio }] }, c.fichero ? [c.fuenteExcel([ultima.fila])] : [], ultima.fecha, [`No hay precios de mercado (${errores[errores.length - 1] ?? "ninguna fuente responde"}): solo el de la última operación.`]);
             if (!s)
                 throw new Error(errores[errores.length - 1] ?? `No hay precios de ${isin}.`);
             if (!s.puntos.length)
@@ -128,8 +132,9 @@ export const HERRAMIENTAS_V2 = [
         ejecutar: async (ctx, { desde, hasta }) => {
             const p = precios(ctx);
             const c = ctx.cartera();
-            const h = hasta ?? masDias(p.hoy(), -1);
             const d = desde && desde > c.primera ? desde : c.primera;
+            // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
+            const h = hasta ?? (masDias(p.hoy(), -1) < d ? d : masDias(p.hoy(), -1));
             if (d > h)
                 throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
             const hi = await historia(c, p, d, h);
@@ -256,7 +261,7 @@ export const HERRAMIENTAS_V2 = [
                     precio,
                     fecha_precio: fechaPrecio,
                     valor_eur: x.valor_eur,
-                    ganancia_previa_eur: x.ganancia_eur ?? (x.coste_eur !== undefined ? x.valor_eur - x.coste_eur : null),
+                    ganancia_previa_eur: x.ganancia_eur ?? (x.coste_eur !== undefined ? Math.round((x.valor_eur - x.coste_eur) * 100) / 100 : null),
                     participaciones_estimadas: !x.participaciones,
                 });
             }

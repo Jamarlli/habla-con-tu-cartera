@@ -53,7 +53,12 @@ export class Cache {
             return b;
         }
         // Un trozo corto puede caer en días sin cotización y la fuente lo da como error: se sigue con lo que hay.
-        const trozo = (d, h) => pedir(d, h).catch(() => null);
+        // Un fallo en un trozo largo sí es un error: la serie pasa a la fuente siguiente.
+        const trozo = (d, h) => pedir(d, h).catch((err) => {
+            if (Date.parse(h) - Date.parse(d) <= 7 * 86400_000)
+                return null;
+            throw err;
+        });
         const piezas = [];
         let { desde: d0, hasta: h0, pedido } = e;
         if (desde < e.desde) {

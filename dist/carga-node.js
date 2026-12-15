@@ -6,10 +6,13 @@ import { FILA, esCabecera, leerCuenta } from "./core/movimientos.js";
 function listar(dir) {
     const out = [];
     for (const n of readdirSync(dir)) {
+        if (n.toLowerCase().endsWith(".tmp"))
+            continue; // a medio escribir
         const p = join(dir, n);
-        if (statSync(p).isDirectory())
+        const st = statSync(p, { throwIfNoEntry: false }); // pudo desaparecer entre medias
+        if (st?.isDirectory())
             out.push(...listar(p));
-        else
+        else if (st)
             out.push(p);
     }
     return out;

@@ -358,12 +358,13 @@ export function repasar(movsTodos, hasta = null) {
                 break;
             }
         }
-        if (e.efectivo < -0.01) {
+        if (e.efectivo - efectivoCapturas < -0.01) {
             if (sinCuentaDeEfectivo) {
-                // Hoja solo de operaciones: el dinero de cada compra viene de fuera.
-                e.aportaciones += -e.efectivo;
-                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: -e.efectivo, motivo: "compra pagada desde fuera de la cuenta" });
-                e.efectivo = 0;
+                // Hoja solo de operaciones: el dinero de cada compra viene de fuera (no del efectivo de una captura).
+                const falta = efectivoCapturas - e.efectivo;
+                e.aportaciones += falta;
+                e.aportacionesEspecie.push({ fila: m.fila, fecha: m.fecha, importe: falta, motivo: "compra pagada desde fuera de la cuenta" });
+                e.efectivo = efectivoCapturas;
             }
             else if (!avisadoNegativo) {
                 avisadoNegativo = true;

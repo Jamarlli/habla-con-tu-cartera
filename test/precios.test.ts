@@ -293,3 +293,81 @@ describe("arreglos de la primera revisión", () => {
     expect(ult.traspasos_en_curso_eur).toBe(0);
   });
 });
+
+describe("arreglos de la segunda revisión", () => {
+  it("una compra en dólares no se juzga como si fueran euros", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-01-05", "Compra", B, "Fondo B", 10, 22, "USD", 220, 0, 0],
+      ]),
+    );
+    const r = await evaluarDecisiones(c, precios(), { tipos: ["compra"], fecha_final: "2026-05-29" });
+    expect((r.datos.decisiones as any[]).map((d) => d.isin)).toEqual([A]);
+  });
+
+  it("no se empalma con una fuente que no cuadra con las operaciones", async () => {
+    const f = responder((url) => {
+      const u = new URL(url);
+      if (u.host.includes("vanguard")) {
+        const items = habiles("2026-01-02", "2026-06-30").map((x) => ({ price: 120, asOfDate: x, currencyCode: "EUR" }));
+        return JSON.stringify({ data: { funds: [{ pricingDetails: { navPrices: { items } } }] } });
+      }
+      if (u.pathname.includes("/screener")) return JSON.stringify({ rows: [{ SecId: "MSX", Name: "X", Isin: "IE0007987708", Universe: "FOESP$$ALL" }] });
+      if (u.pathname.includes("timeseries_price")) {
+        const d = u.searchParams.get("startDate")!;
+        const fechas = habiles(d < "2026-05-01" ? "2026-05-01" : d, u.searchParams.get("endDate")!);
+        return JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: fechas.map((x) => ({ EndDate: x, Value: "100" })) }] } });
+      }
+      return null;
+    });
+    const p = new Precios({ fetch: f, ahora: () => Date.parse("2026-07-01T12:00:00Z") });
+    const s = await p.serie({ isin: "IE0007987708", clase: "fondo", vanguard: "9922" }, "2026-02-02", "2026-06-30", [{ fecha: "2026-05-05", precio: 100, divisa: "EUR" }]);
+    expect(s.tramos.map((t) => t.fuente)).toEqual(["Morningstar"]);
+    expect(s.avisos.join(" ")).toMatch(/No hay precios de IE0007987708 antes del 2026-05-01/);
+    expect(s.avisos.join(" ")).toMatch(/no cuadra/);
+  });
+
+  it("sin Yahoo no se usa Nasdaq, que viene ajustado por desdoblamientos", async () => {
+    const f = responder((url) =>
+      url.includes("nasdaq.com") ? JSON.stringify({ data: { tradesTable: { rows: [{ date: "05/31/2024", close: "$110.00", high: "$112", low: "$108" }] } } }) : null,
+    );
+    const p = new Precios({ fetch: f, ahora: () => Date.parse("2026-07-01T12:00:00Z") });
+    await expect(p.serie({ isin: "US67066G1040", clase: "accion", mercado: "XNAS", ticker: "NVDA" }, "2024-05-01", "2024-05-31")).rejects.toThrow(/sin Yahoo/);
+  });
+});
+
+describe("arreglos de la segunda revisión (Neón)", () => {
+  const cap = { cuenta: "A", fecha: "2026-01-01", posiciones: [{ isin: "ES0113900J37", producto: "Banco Santander", participaciones: 100, precio: 10, fecha_precio: "2026-01-01", valor_eur: 1000, ganancia_previa_eur: null, participaciones_estimadas: false }], efectivo_eur: 500, total_eur: 1500 };
+
+  it("una hoja solo de operaciones no se come el efectivo de una captura", () => {
+    const c = cartera({ ...excel([["2026-02-02", "Compra", A, "Fondo A", 80, 10, "EUR", 800, 0, 0]]), capturas: [cap] });
+    const p = llamar(c, "get_positions").datos;
+    expect(p.efectivo_eur).toBe(500);
+    expect(p.totales.patrimonio_eur).toBe(2300);
+  });
+
+  it("una retirada en dólares no se juzga", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-01-15", "Retirada", "", "Retirada", "", "", "USD", 500, 0, 0],
+      ]),
+    );
+    const r = await evaluarDecisiones(c, precios(), { tipos: ["retirada"], fecha_final: "2026-05-29" });
+    expect(r.datos.decisiones).toHaveLength(0);
+  });
+
+  it("caché: un fallo de red en un tramo largo sí es un error", async () => {
+    const c = new Cache();
+    const t0 = Date.parse("2026-12-01T12:00:00Z");
+    await c.tramo("k", "2026-04-01", "2026-06-30", t0, async () => ({ divisa: "EUR", puntos: [{ fecha: "2026-04-01", cierre: 1 }] }));
+    await expect(
+      c.tramo("k", "2026-04-01", "2026-10-30", t0, async () => {
+        throw new Error("HTTP 500");
+      }),
+    ).rejects.toThrow(/500/);
+  });
+});
