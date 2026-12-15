@@ -33,7 +33,7 @@
   #chat{flex:1;display:flex;flex-direction:column;min-width:0}
   #mensajes{flex:1;padding:20px 28px}
   .vacio{max-width:620px;margin:40px auto;color:var(--gris)}
-  .yo{margin:18px 0 8px auto;max-width:75%;background:var(--azul);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 14px;width:fit-content}
+  .yo{margin:18px 0 8px auto;max-width:75%;background:var(--azul);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 14px;width:fit-content;white-space:pre-wrap}
   .el{max-width:860px;margin:8px 0 18px}
   .el .texto{background:var(--fondo);border-radius:14px 14px 14px 4px;padding:12px 16px}
   .texto p{margin:0 0 8px} .texto ul,.texto ol{margin:0 0 8px;padding-left:22px} .texto table{border-collapse:collapse;margin:6px 0 10px;font-size:13.5px}
@@ -41,6 +41,8 @@
   details.llamada{font:12.5px ui-monospace,Consolas,monospace;background:#eef2fb;border-radius:7px;margin:4px 0;max-width:860px}
   details.llamada summary{cursor:pointer;padding:5px 10px;word-break:break-all}
   details.llamada pre{margin:0;padding:8px 10px;max-height:360px;overflow:auto;background:#0f1729;color:#dfe6f3;border-radius:0 0 7px 7px;white-space:pre-wrap}
+  .texto pre{background:#0f1729;color:#dfe6f3;border-radius:8px;padding:10px;overflow:auto} .texto blockquote{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--linea);color:var(--gris)}
+  body.ocupado .preg,body.ocupado #nueva{opacity:.5;cursor:wait}
   .pie{font-size:12px;color:var(--gris);margin-top:4px}
   .esperado{font-size:13px;border-left:3px solid var(--verde);padding:4px 10px;margin-top:8px;color:#2d4a3a;background:#f2f9f5}
   .pensando{color:var(--gris);font-size:13.5px}
@@ -125,6 +127,7 @@
     <div id="guardadas"></div>
   </div></section>
 </main>
+<script src="/marked.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -139,32 +142,15 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   b.classList.add("activa"); $(b.dataset.tab).classList.add("activa");
 });
 
-function md(s) {
-  const lineas = esc(s).split("\n"); let html = "", lista = null, tabla = [];
-  const inline = (t) => t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  const cierra = () => {
-    if (lista) { html += `</${lista}>`; lista = null; }
-    if (tabla.length) {
-      const filas = tabla.filter((l) => !/^\|[\s:|-]+\|$/.test(l)).map((l) => l.slice(1, -1).split("|").map((c) => inline(c.trim())));
-      html += "<table>" + filas.map((f, i) => "<tr>" + f.map((c) => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("") + "</tr>").join("") + "</table>"; tabla = [];
-    }
-  };
-  for (const l of lineas) {
-    if (/^\s*\|.*\|\s*$/.test(l)) { if (lista) cierra(); tabla.push(l.trim()); continue; }
-    const ul = /^\s*[-*] /.test(l), ol = /^\s*\d+\. /.test(l);
-    if (ul || ol) {
-      const tipo = ul ? "ul" : "ol";
-      if (tabla.length || (lista && lista !== tipo)) cierra();
-      if (!lista) { html += `<${tipo}>`; lista = tipo; }
-      html += `<li>${inline(l.replace(/^\s*([-*]|\d+\.) /, ""))}</li>`; continue;
-    }
-    cierra();
-    if (/^#+ /.test(l)) html += `<p><b>${inline(l.replace(/^#+ /, ""))}</b></p>`;
-    else if (/^-{3,}$/.test(l.trim())) html += "<hr style='border:0;border-top:1px solid var(--linea)'>";
-    else if (l.trim()) html += `<p>${inline(l)}</p>`;
-  }
-  cierra(); return html;
-}
+marked.use({
+  gfm: true, breaks: false,
+  renderer: {
+    html: (t) => esc(t.text),
+    link({ href, tokens }) { const texto = this.parser.parseInline(tokens); return /^https?:\/\//i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener">${texto}</a>` : texto; },
+    image: ({ text }) => esc(text),
+  },
+});
+const md = (s) => marked.parse(s ?? "");
 
 let INICIO;
 (async () => {
@@ -181,10 +167,10 @@ function pintaLista() {
   let html = "";
   for (const [tanda, titulo] of [["propias", "Para afinar"], ["reservadas", "Reservadas (no se usaron para afinar)"]]) {
     const ps = INICIO.preguntas.filter((p) => p.tanda === tanda && (!q || p.pregunta.toLowerCase().includes(q)));
-    if (ps.length) html += `<div class="grupo">${titulo}</div>` + ps.map((p) => `<button class="preg" data-id="${p.id}" title="Se esperaba: ${esc(p.esperado)}">${esc(p.pregunta)} <small>${p.id} · ${esc(p.tipo)}</small></button>`).join("");
+    if (ps.length) html += `<div class="grupo">${titulo}</div>` + ps.map((p) => `<button class="preg" data-id="${esc(p.id)}"${p.esperado ? ` title="Se esperaba: ${esc(p.esperado)}"` : ""}>${esc(p.pregunta)} <small>${esc(p.id)} · ${esc(p.tipo)}</small></button>`).join("");
   }
   $("lista").innerHTML = html;
-  document.querySelectorAll(".preg").forEach((b) => b.onclick = () => preguntar(INICIO.preguntas.find((p) => p.id === b.dataset.id).pregunta, INICIO.preguntas.find((p) => p.id === b.dataset.id)));
+  document.querySelectorAll(".preg").forEach((b) => b.onclick = () => { if (ocupado) return; const c = INICIO.preguntas.find((p) => p.id === b.dataset.id); $("nueva").click(); preguntar(c.pregunta, c); });
 }
 $("filtro").oninput = pintaLista;
 $("nueva").onclick = () => { if (ocupado) return; sesion = null; $("mensajes").replaceChildren(VACIO); };
@@ -193,7 +179,7 @@ $("caja").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.prevent
 
 async function preguntar(texto, caso) {
   if (ocupado) return;
-  ocupado = true; $("enviar").disabled = true;
+  ocupado = true; $("enviar").disabled = true; document.body.classList.add("ocupado");
   $("vacio")?.remove();
   const m = $("mensajes");
   m.insertAdjacentHTML("beforeend", `<div class="yo">${esc(texto)}</div>`);
@@ -202,9 +188,9 @@ async function preguntar(texto, caso) {
   const estado = document.createElement("div"); estado.className = "pensando"; estado.textContent = "Pensando…"; el.append(estado);
   const abajo = () => m.scrollTop = m.scrollHeight; abajo();
   const t0 = Date.now(), reloj = setInterval(() => estado.textContent = `Pensando… ${Math.round((Date.now() - t0) / 1000)} s`, 1000);
-  const llamadas = {};
+  const llamadas = {}, modelo = $("modelo").value; let terminado = false;
   try {
-    const r = await post("/api/preguntar", { pregunta: texto, sesion, modelo: $("modelo").value });
+    const r = await post("/api/preguntar", { pregunta: texto, sesion, modelo });
     if (!r.ok) throw new Error((await r.json()).error);
     const lector = r.body.getReader(), dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -226,21 +212,22 @@ async function preguntar(texto, caso) {
           if (e.error) llamadas[e.id].querySelector("summary").insertAdjacentHTML("beforeend", " <b style='color:var(--rojo)'>error</b>");
         }
         if (e.tipo === "fin") {
-          clearInterval(reloj);
+          clearInterval(reloj); terminado = true;
           if (e.sesion) sesion = e.sesion;
           const div = document.createElement("div"); div.className = "texto";
           div.innerHTML = e.error ? `<p style="color:var(--rojo)">${esc(e.texto || "Error")}</p>` : md(e.texto);
           el.insertBefore(div, estado);
           estado.className = "pie";
-          estado.textContent = `${Math.round((Date.now() - t0) / 1000)} s · ${$("modelo").value} · ${Object.keys(llamadas).length} llamadas a herramientas`;
-          if (caso) el.insertAdjacentHTML("beforeend", `<div class="esperado"><b>Se esperaba:</b> ${esc(caso.esperado)}</div>`);
+          estado.textContent = `${Math.round((Date.now() - t0) / 1000)} s · ${modelo} · ${Object.keys(llamadas).length} llamadas a herramientas`;
+          if (caso?.esperado) el.insertAdjacentHTML("beforeend", `<div class="esperado"><b>Se esperaba:</b> ${esc(caso.esperado)}</div>`);
         }
         abajo();
       }
     }
+    if (!terminado) throw new Error("la respuesta se cortó antes de acabar");
   } catch (err) {
     estado.className = "pie"; estado.innerHTML = `<span style="color:var(--rojo)">Fallo: ${esc(err.message)}</span>`;
-  } finally { clearInterval(reloj); ocupado = false; $("enviar").disabled = false; abajo(); }
+  } finally { clearInterval(reloj); ocupado = false; $("enviar").disabled = false; document.body.classList.remove("ocupado"); abajo(); }
 }
 
 // ---- Cartera
@@ -268,13 +255,13 @@ async function pintaCartera() {
       </div>
       ${avisos.map((x) => `<div class="aviso">${esc(x)}</div>`).join("")}
       <h3>Reparto</h3>
-      <div style="display:flex;height:24px;border-radius:6px;overflow:hidden">${a.reparto.map((g, i) => `<div title="${esc(g.grupo)}" style="width:${g.peso_pct}%;background:${COLORES[i % 7]}"></div>`).join("")}</div>
+      <div style="display:flex;height:24px;border-radius:6px;overflow:hidden">${a.reparto.map((g, i) => `<div title="${esc(g.grupo)}" style="width:${g.peso_pct ?? 0}%;background:${COLORES[i % 7]}"></div>`).join("")}</div>
       <div class="fila" style="font-size:13px;margin-top:6px">${a.reparto.map((g, i) => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${COLORES[i % 7]}"></i> ${esc(g.grupo)} · ${pct(g.peso_pct)} · ${eur(g.valor_eur)}</span>`).join("")}</div>
       <h3>Posiciones</h3>
       <table class="t"><tr><th>Producto</th><th class="n">Participaciones</th><th class="n">Coste FIFO</th><th class="n">Precio</th><th class="n">Valor</th><th class="n">Latente</th><th class="n">Peso</th></tr>
-      ${p.posiciones.map((x) => `<tr><td>${esc(x.producto)}<br><span class="gris" style="font-size:12px">${x.isin} · ${esc(x.tipo)}</span></td>
+      ${p.posiciones.map((x) => `<tr><td>${esc(x.producto)}<br><span class="gris" style="font-size:12px">${esc(x.isin)} · ${esc(x.tipo)}</span></td>
         <td class="n">${x.participaciones.toLocaleString("es-ES", { maximumFractionDigits: 6 })}</td><td class="n">${eur(x.coste_fifo_eur)}</td>
-        <td class="n">${x.precio.toLocaleString("es-ES", { maximumFractionDigits: 4 })}<br><span class="gris" style="font-size:12px">${fecha(x.fecha_precio)}</span></td>
+        <td class="n">${x.precio == null ? "sin precio" : x.precio.toLocaleString("es-ES", { maximumFractionDigits: 4 })}<br><span class="gris" style="font-size:12px">${fecha(x.fecha_precio)}</span></td>
         <td class="n">${eur(x.valor_eur)}</td><td class="n ${signo(x.plusvalia_latente_eur)}">${eur(x.plusvalia_latente_eur)}<br><span style="font-size:12px">${pct(x.plusvalia_latente_pct)}</span></td><td class="n">${pct(x.peso_pct)}</td></tr>`).join("")}
       </table>
       <h3>De dónde sale la ganancia</h3>
@@ -295,7 +282,7 @@ const EJEMPLOS = {
 };
 let actual;
 function pintaHerramientas() {
-  $("herramientas").innerHTML = INICIO.herramientas.map((h) => `<button class="herr" data-n="${h.nombre}"><b>${h.nombre}</b><small>${esc(h.titulo)}</small></button>`).join("");
+  $("herramientas").innerHTML = INICIO.herramientas.map((h) => `<button class="herr" data-n="${esc(h.nombre)}"><b>${esc(h.nombre)}</b><small>${esc(h.titulo)}</small></button>`).join("");
   document.querySelectorAll(".herr").forEach((b) => b.onclick = () => elige(b.dataset.n));
   elige(INICIO.herramientas[0].nombre);
 }
@@ -310,19 +297,21 @@ function elige(n) {
 }
 $("llamar").onclick = async () => {
   let args; try { args = JSON.parse($("args").value || "{}"); } catch { $("salida").textContent = "Los argumentos no son JSON válido."; return; }
-  const r = await (await post("/api/herramienta", { nombre: actual.nombre, args })).json();
-  $("salida").textContent = r.ok ? JSON.stringify(r.resultado, null, 1) : "ERROR\n" + r.error;
+  try {
+    const r = await (await post("/api/herramienta", { nombre: actual.nombre, args })).json();
+    $("salida").textContent = r.ok ? JSON.stringify(r.resultado, null, 1) : "ERROR\n" + r.error;
+  } catch (e) { $("salida").textContent = "Fallo: " + e.message; }
 };
 
 // ---- Respuestas guardadas
 function pintaGuardadas() {
   const cs = INICIO.preguntas.filter((p) => p.guardada);
   $("guardadas").innerHTML = (cs.length ? `<p><b>${cs.filter((c) => c.guardada.ok).length} de ${cs.length}</b> pasaron las comprobaciones.</p>` : "<p>Aún no se han pasado las preguntas de prueba.</p>") + cs.map((c) => `
-    <details class="caso"><summary><span class="etq ${c.guardada.ok ? "ok" : "ko"}">${c.guardada.ok ? "bien" : "mal"}</span> <b>${esc(c.pregunta)}</b> <span class="etq">${c.id} · ${esc(c.tipo)}</span></summary>
+    <details class="caso"><summary><span class="etq ${c.guardada.ok ? "ok" : "ko"}">${c.guardada.ok ? "bien" : "mal"}</span> <b>${esc(c.pregunta)}</b> <span class="etq">${esc(c.id)} · ${esc(c.tipo)}</span></summary>
       <div class="dentro">
         ${(c.guardada.llamadas || []).map((l) => `<code style="display:inline-block;margin:2px 4px 2px 0">${esc(l.nombre)}(${esc(JSON.stringify(l.args))})</code>`).join("")}
         <div class="texto" style="background:var(--fondo);border-radius:10px;padding:12px 16px;margin-top:8px">${md(c.guardada.respuesta || "")}</div>
-        <div class="esperado"><b>Se esperaba:</b> ${esc(c.esperado)}</div>
+        ${c.esperado ? `<div class="esperado"><b>Se esperaba:</b> ${esc(c.esperado)}</div>` : ""}
       </div></details>`).join("");
 }
 </script>

@@ -45,9 +45,10 @@ export function prepararClaude(nombre: string, datos?: string) {
   return (pregunta: string, o: { modelo: string; sesion?: string; guardarSesion?: boolean }) =>
     spawn(
       CLAUDE,
-      ["-p", pregunta, "--model", o.modelo, "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--setting-sources", "project", // la carpeta no tiene ajustes: así no entra la configuración del usuario
+      ["-p", "--model", o.modelo, "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--setting-sources", "project", // la carpeta no tiene ajustes: así no entra la configuración del usuario
         "--system-prompt", SISTEMA, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__cartera",
-        ...(o.sesion ? ["--resume", o.sesion] : []), ...(o.guardarSesion ? [] : ["--no-session-persistence"])],
+        ...(o.sesion ? ["--resume", o.sesion] : []), ...(o.guardarSesion ? [] : ["--no-session-persistence"]),
+        "--", pregunta], // tras «--»: una pregunta que empieza por «-» no es una opción
       { cwd: carpeta, shell: false, env: entorno },
     );
 }
