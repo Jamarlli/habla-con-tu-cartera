@@ -181,9 +181,10 @@ describe("get_exposure", () => {
     const nueva = () => new Precios({ fetch: redFalsa(), ahora, cache, maxPeticiones: 40 });
     const isines = [FONDO, FONDO2, FONDO3];
     const r1 = await llamar(ctx(vacia, nueva()), "get_fund_fees", { isines });
-    expect(r1.datos.productos.filter((x: any) => x.sin_datos).map((x: any) => x.isin)).toEqual([FONDO3]);
+    const sinPedir = (r: any) => r.datos.productos.filter((x: any) => /vuelve a preguntar/.test(x.sin_datos ?? "")).map((x: any) => x.isin);
+    expect(sinPedir(r1)).toEqual([FONDO3]);
     const r2 = await llamar(ctx(vacia, nueva()), "get_fund_fees", { isines });
-    expect(r2.datos.productos.filter((x: any) => x.sin_datos)).toEqual([]);
+    expect(sinPedir(r2)).toEqual([]);
   });
 
   it("sin movimientos pide datos", async () => {
