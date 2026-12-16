@@ -295,6 +295,7 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     // para reconocer un extracto de solo efectivo: filas con fecha e importe, con tipo reconocido o no
     let conTipo = 0;
     let sinTipo = 0;
+    let comoProducto = 0; // filas sin tipo cuyo texto es el nombre de un fondo («VANGUARD US 500 STOCK INDEX I»)
     const bonos = [];
     filas.forEach((f, i) => {
         const fila = typeof f[FILA] === "number" ? f[FILA] : filaCabecera + 1 + i;
@@ -336,6 +337,8 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
                 conTipo++;
             else
                 sinTipo++;
+            if (!tipo && /\b(index|fund|fondo|fi|sicav|etf|etc|acc|stock|bond|equity|renta)\b/.test(normalizar(tipoTxt)))
+                comoProducto++;
         }
         if (!tipo) {
             avisos.push(`Fila ${fila}: tipo de movimiento desconocido «${tipoTxt}»; se ignora, así que su dinero no entra en las cuentas y el efectivo puede no cuadrar. Tipos válidos: ${TIPOS.join(", ")}.`);
@@ -439,7 +442,7 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
             ...(estimadas ? { estimadas } : {}),
         });
     });
-    if (!columnas.isin && !columnas.participaciones && sinTipo > conTipo)
+    if (!columnas.isin && !columnas.participaciones && (sinTipo > conTipo || comoProducto > 0))
         throw new ExtractoEfectivo("es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions.");
     if (bonos.length)
         avisos.push(`Filas ${bonos.join(", ")}: REFERRAL se ha contado como rendimiento (bono de invitación), no como dinero aportado.`);

@@ -298,6 +298,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   // para reconocer un extracto de solo efectivo: filas con fecha e importe, con tipo reconocido o no
   let conTipo = 0;
   let sinTipo = 0;
+  let comoProducto = 0; // filas sin tipo cuyo texto es el nombre de un fondo («VANGUARD US 500 STOCK INDEX I»)
   const bonos: number[] = [];
   filas.forEach((f, i) => {
     const fila = typeof f[FILA] === "number" ? (f[FILA] as number) : filaCabecera + 1 + i;
@@ -333,6 +334,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     if (cuenta) {
       if (tipo) conTipo++;
       else sinTipo++;
+      if (!tipo && /\b(index|fund|fondo|fi|sicav|etf|etc|acc|stock|bond|equity|renta)\b/.test(normalizar(tipoTxt))) comoProducto++;
     }
     if (!tipo) {
       avisos.push(
@@ -433,7 +435,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     });
   });
 
-  if (!columnas.isin && !columnas.participaciones && sinTipo > conTipo)
+  if (!columnas.isin && !columnas.participaciones && (sinTipo > conTipo || comoProducto > 0))
     throw new ExtractoEfectivo(
       "es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions.",
     );

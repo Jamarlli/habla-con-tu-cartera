@@ -40,8 +40,14 @@ export function leerExcel(buf: Buffer | Uint8Array, fichero: string): { movimien
   let wb: XLSX.WorkBook;
   let formato: "en" | undefined;
   if (/\.csv$/i.test(fichero)) {
-    // en UTF-8 (si no, se pierden los acentos) y como texto: los números y fechas se leen después, como en el Excel
-    const texto = new TextDecoder("utf-8").decode(buf).replace(/^\uFEFF/, "");
+    // como texto, en UTF-8 o, si no lo es, en Windows-1252 (el de muchos bancos): los números y fechas se leen después, como en el Excel
+    let texto: string;
+    try {
+      texto = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    } catch {
+      texto = new TextDecoder("windows-1252").decode(buf);
+    }
+    texto = texto.replace(/^\uFEFF/, "");
     const primera = texto.split(/\r?\n/, 1)[0];
     if ((primera.match(/,/g) ?? []).length > (primera.match(/;/g) ?? []).length) formato = "en";
     wb = XLSX.read(texto, { type: "string", raw: true });

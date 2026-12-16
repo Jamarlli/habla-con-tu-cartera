@@ -49,6 +49,8 @@ function redFalsa(contador = { n: 0 }) {
     const u = new URL(url);
     if (u.pathname.endsWith("/security/screener")) {
       const isin = u.searchParams.get("term")!;
+      const accion = isin === ACCION && u.searchParams.get("universeIds") === "E0WWE$$ALL";
+      if (accion) return new Response(JSON.stringify({ rows: [{ SecId: "0P000000GY", Name: "Apple Inc", Isin: isin }] }));
       const rows = FICHAS[isin] ? [{ SecId: `MS${isin}`, Name: isin === FONDO ? "Fondo Global EUR Hedged" : isin, Isin: isin }] : [];
       return new Response(JSON.stringify({ rows }));
     }
@@ -138,6 +140,18 @@ describe("get_exposure", () => {
     const antes = n.n;
     await llamar(ctx(c, p), "get_exposure", {});
     expect(n.n).toBe(antes);
+  });
+
+  it("un fondo que no está en Morningstar va a «Sin datos», no al país de su ISIN", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 100, 0, 0],
+        ["2026-01-02", "Compra", "IE00B18GC888", "Vanguard Global Bond Index Inv EUR H", 1, 100, "EUR", 100, 0, 0],
+      ]),
+    );
+    const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "pais" });
+    expect(reparto(r)).toEqual({ "Sin datos": 100 });
+    expect(r.datos.por_producto[0].sin_datos).toMatch(/no se ha encontrado/);
   });
 
   it("sin movimientos pide datos", async () => {

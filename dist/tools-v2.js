@@ -208,6 +208,7 @@ export const HERRAMIENTAS_V2 = [
             reparto = reparto.filter((r) => Math.abs(r.valor_eur) >= 0.005);
             const avisos = [
                 "La composición de cada fondo es la última publicada (fecha en por_producto), no la de la fecha de las posiciones.",
+                ...(por === "divisa" ? ["La divisa de cada parte sale del país de lo que hay dentro, no de la moneda en que cotiza o se emite (un bono en dólares de una empresa mexicana cuenta en pesos). Un fondo cubierto a euros cuenta entero en euros."] : []),
                 ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU."] : []),
                 ...k.avisos,
                 ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
@@ -358,7 +359,7 @@ export const HERRAMIENTAS_V2 = [
             fecha: fecha.describe("Fecha de la captura."),
             posiciones: z.array(posicion).min(1),
             efectivo_eur: z.number().min(0).optional(),
-            total_eur: z.number().positive().optional().describe("Total que enseña la captura, para comprobar."),
+            total_eur: z.number().positive().optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
         },
         anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
         conDatos: false,
@@ -440,8 +441,10 @@ export const HERRAMIENTAS_V2 = [
                     ...(x.mercado ? { mercado: x.mercado.toUpperCase() } : {}),
                 });
             }
-            const suma = posiciones.reduce((s, x) => s + x.valor_eur, 0) + (a.efectivo_eur ?? 0);
-            if (a.total_eur !== undefined && Math.abs(suma - a.total_eur) > 1)
+            const invertido = posiciones.reduce((s, x) => s + x.valor_eur, 0);
+            const suma = invertido + (a.efectivo_eur ?? 0);
+            // el total de la captura puede ser con o sin el efectivo (un certificado de posiciones suele darlo sin él)
+            if (a.total_eur !== undefined && Math.abs(suma - a.total_eur) > 1 && Math.abs(invertido - a.total_eur) > 1)
                 throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${a.total_eur} €. Revisa que no falte nada.`);
             const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: a.efectivo_eur ?? null, total_eur: a.total_eur ?? null });
             if (sustituye)

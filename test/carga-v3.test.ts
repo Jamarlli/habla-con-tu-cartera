@@ -85,6 +85,16 @@ describe("extracto de solo efectivo", () => {
     expect(JSON.stringify(o)).toMatch(/load_positions/);
   });
 
+  it("también con más aportaciones que fondos (un solo fondo con aportaciones mensuales)", () => {
+    const buf = libro([
+      ["Fecha Operación", "Movimiento", "Importe"],
+      ["15/09/2026", "Aportacion a mi cartera", 250],
+      ["15/10/2026", "Aportacion a mi cartera", 250],
+      ["16/10/2026", "VANGUARD US 500 STOCK INDEX I", -400],
+    ]);
+    expect(() => cartera(leerExcel(buf, "x.xlsx"))).toThrow(/extracto de efectivo/);
+  });
+
   it("una hoja de solo efectivo con tipos conocidos sigue valiendo", () => {
     const buf = libro([
       ["Fecha", "Movimiento", "Importe"],
@@ -130,6 +140,12 @@ describe("CSV de Trade Republic", () => {
     const csv = [CABECERA, fila("2026-08-25", "CASH", "TRANSFER_INSTANT_INBOUND", "", "", "", "", "", "50.00", "", ""), fila("2026-08-26", "TRADING", "BUY", "STOCK", "Tesla", "TSLA", "0.1", "100.0", "-10.00", "", "")].join("\n");
     const c = cartera(leerExcel(Buffer.from(csv, "utf8"), "t.csv"));
     expect(c.movs.find((m) => m.tipo === "Compra")!.isin).toBe("Tesla");
+  });
+
+  it("un CSV en Windows-1252 conserva los acentos", () => {
+    const csv = "Fecha;Tipo;Importe\n2026-01-01;Aportación;100\n";
+    const buf = Buffer.from([...csv].map((ch) => ch.charCodeAt(0))); // latin1, como Windows-1252 en estos caracteres
+    expect(cartera(leerExcel(buf, "banco.csv")).movs.map((m) => m.tipo)).toEqual(["Ingreso"]);
   });
 
   it("load_files acepta el CSV", async () => {

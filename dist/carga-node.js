@@ -37,8 +37,15 @@ export function leerExcel(buf, fichero) {
     let wb;
     let formato;
     if (/\.csv$/i.test(fichero)) {
-        // en UTF-8 (si no, se pierden los acentos) y como texto: los números y fechas se leen después, como en el Excel
-        const texto = new TextDecoder("utf-8").decode(buf).replace(/^\uFEFF/, "");
+        // como texto, en UTF-8 o, si no lo es, en Windows-1252 (el de muchos bancos): los números y fechas se leen después, como en el Excel
+        let texto;
+        try {
+            texto = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+        }
+        catch {
+            texto = new TextDecoder("windows-1252").decode(buf);
+        }
+        texto = texto.replace(/^\uFEFF/, "");
         const primera = texto.split(/\r?\n/, 1)[0];
         if ((primera.match(/,/g) ?? []).length > (primera.match(/;/g) ?? []).length)
             formato = "en";

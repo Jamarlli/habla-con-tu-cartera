@@ -21,7 +21,7 @@ interface Resultado {
 const args = process.argv.slice(2);
 const opcion = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const [fichero, salida] = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
-if (!fichero || !salida) throw new Error("Uso: repetir.ts <conversacion.json> <carpeta-salida> [--modelo opus]");
+if (!fichero || !salida) throw new Error("Uso: repetir.ts <conversacion.json> <carpeta-salida> [--modelo opus] [--adjuntos carpeta]");
 const modelo = opcion("--modelo") ?? "opus";
 const conv = JSON.parse(readFileSync(fichero, "utf8")) as { nombre: string; inicio: "vacio" | "ejemplo"; turnos: Turno[] };
 

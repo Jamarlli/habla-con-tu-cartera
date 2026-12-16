@@ -93,6 +93,9 @@ describe("capturas (load_positions)", () => {
 
   it("comprueba el total y que un producto no esté en dos sitios", async () => {
     await expect(ejecutarV2(ctx, "load_positions", { ...captura("A"), total_eur: 2000 })).rejects.toThrow(/suman/);
+    // un certificado da el total sin el efectivo: también vale
+    await ejecutarV2(ctx, "load_positions", { ...captura("A"), total_eur: 1100 });
+    await ejecutarV2(ctx, "clear_data", { confirmar: true });
     await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
     await expect(ejecutarV2(ctx, "load_positions", captura("A", "IE00BYX5NX33"))).rejects.toThrow(/ya está en el Excel/);
     await ejecutarV2(ctx, "load_positions", captura("A"));

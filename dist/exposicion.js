@@ -126,9 +126,14 @@ export async function composiciones(c, p, fecha) {
             if (r === "tope" || r.url)
                 break;
         }
+        // ni fondo ni ETF: solo es una acción si Morningstar la tiene como tal; si no, sin datos (un fondo no encontrado no es una acción)
         if (!tipo && r !== "tope" && !r.url) {
-            accion();
-            continue;
+            if (p.red.quedan() < 5)
+                r = "tope";
+            else if (await p.fichaMs(x.isin, "accion", null).catch(() => null)) {
+                accion();
+                continue;
+            }
         }
         if (r === "tope") {
             pedido.tope.push(x.producto);
@@ -146,7 +151,7 @@ export async function composiciones(c, p, fecha) {
                 clases: unico(SIN_DATOS),
                 paises: unico(SIN_DATOS),
                 divisas: unico(SIN_DATOS),
-                sinDatos: pedido.errores.includes(x.isin) ? "Morningstar no ha respondido" : "Morningstar no publica su cartera",
+                sinDatos: pedido.errores.includes(x.isin) ? "Morningstar no ha respondido" : r.url ? "Morningstar no publica su cartera" : "no se ha encontrado en Morningstar (o no ha respondido)",
             });
     }
     if (e.efectivo)
