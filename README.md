@@ -59,6 +59,7 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
 | `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
 | `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
+| `get_fund_fees` | Lo que cobra cada fondo (gastos corrientes y comisión de gestión) y cuánto le cuesta al año; también de un fondo que no tiene, para comparar |
 | `load_files` | Cargar el Excel (o el CSV) y los PDF del cliente por su ruta (solo en local) |
 | `load_positions` | Cargar lo que había en una cuenta, leído de una captura (solo en local) |
 | `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
@@ -94,6 +95,8 @@ Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra c
 
 `check_profile` toma el perfil de la hoja Cuenta (o el que se le pase), busca en los informes del banco la tabla de carteras modelo por perfil (en el reto, la página 5 del comité del 18-11-2026) y la compara con el reparto real. El riesgo medio es el SRRI de Morningstar ponderado por valor, con el efectivo como 1; si más de un 20 % del patrimonio no tiene SRRI (las acciones no lo tienen), no se da. No da consejo: devuelve la diferencia y unas preguntas para hablarlo con el asesor.
 
+`get_fund_fees` saca de la misma ficha de Morningstar los gastos corrientes (el TER, que el fondo ya descuenta de su valor liquidativo) y la comisión de gestión. Con la cartera cargada da lo que cuesta cada fondo al año en euros con su valor; con una lista de ISIN, los de cualquier fondo o ETF. No incluye lo que cobre el banco o el bróker.
+
 ### Capturas
 
 Con `load_positions`, cada posición de una captura entra como si se hubiera aportado ese día a su valor: la rentabilidad se cuenta desde la captura y la ganancia anterior se guarda aparte. Su coste es su valor en la captura, no el coste fiscal real, y las herramientas lo dicen. Un producto no puede estar a la vez en el Excel y en una captura.
@@ -116,8 +119,8 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 187 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
-- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 20 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
+- `npm test`: 189 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 21 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
 

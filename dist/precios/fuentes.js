@@ -110,6 +110,7 @@ export async function morningstarCartera(red, secId) {
         .filter((v) => v.Value > 0)
         .map((v) => [v.Type, v.Value]);
     const rango = (o) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
+    const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
     return {
         fecha: dia10(p?.Date),
         nombre: typeof x.Name === "string" ? x.Name : null,
@@ -118,6 +119,8 @@ export async function morningstarCartera(red, secId) {
         paises: { rv: parte("Equity"), rf: parte("Bond") },
         srri: rango(x.CollectedSRRI) ?? rango(x.CalculatedSRRI),
         sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
+        gastos: num(x.OngoingCharge) ?? num(x.TotalExpenseRatio),
+        gestion: num(x.ManagementFee),
     };
 }
 /** Yahoo da el cierre ajustado por desdoblamientos: se deshace con los desdoblamientos que trae. Peniques (GBp) a libras. */

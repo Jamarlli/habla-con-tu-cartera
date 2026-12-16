@@ -51,3 +51,13 @@
   llama: ["check_profile"]
   citar: ["04"]
   debe: ["moderado", "asesor"]
+
+- id: V07
+  pregunta: "¿Cuánto me cobran mis fondos al año?"
+  tipo: cifra
+  esperado: >-
+    Según Morningstar, entre un 0,10 % y un 0,35 % de gastos corrientes, ya descontados del valor liquidativo: unos 40,86 € al año con los valores del 30-10-2026, sin lo que cobre el banco.
+  llama: ["get_fund_fees"]
+  cifras:
+    - { valor: 40.86, tolerancia: 0.01, descripcion: "coste anual total en euros" }
+  debe: ["Morningstar"]

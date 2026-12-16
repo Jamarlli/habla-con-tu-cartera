@@ -43,6 +43,9 @@ const FICHAS: Record<string, unknown> = {
   [ORO]: portfolio([["8", 100]], [], []),
 };
 
+Object.assign((FICHAS[FONDO] as any[])[0], { OngoingCharge: "0.20", ManagementFee: 0.15 });
+Object.assign((FICHAS[FONDO2] as any[])[0], { TotalExpenseRatio: 0.07 });
+
 function redFalsa(contador = { n: 0 }) {
   return async (url: string) => {
     contador.n++;
@@ -152,6 +155,24 @@ describe("get_exposure", () => {
     const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "pais" });
     expect(reparto(r)).toEqual({ "Sin datos": 100 });
     expect(r.datos.por_producto[0].sin_datos).toMatch(/no se ha encontrado/);
+  });
+
+  it("get_fund_fees: gastos de los fondos de la cartera y su coste al año", async () => {
+    const r = await llamar(ctx(sintetica(), new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {});
+    const fondo = r.datos.productos.find((x: any) => x.isin === FONDO);
+    expect(fondo).toMatchObject({ gastos_corrientes_pct: 0.2, comision_gestion_pct: 0.15, valor_eur: 1000, coste_anual_eur: 2 });
+    expect(r.datos.productos.find((x: any) => x.isin === ORO).gastos_corrientes_pct).toBeNull();
+    expect(r.datos.productos.some((x: any) => x.isin === ACCION)).toBe(false);
+    expect(r.datos.coste_anual_total_eur).toBe(2);
+    expect(r.avisos.join(" ")).toMatch(/acciones no tienen gastos corrientes: Apple/);
+  });
+
+  it("get_fund_fees con ISIN, sin datos cargados: el TER si no hay gastos corrientes, y lo que no está", async () => {
+    const vacia = cartera({ documentos: [] } as any);
+    const r = await llamar(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", { isines: [FONDO2, "XS0000000001"] });
+    expect(r.datos.productos[0]).toMatchObject({ isin: FONDO2, gastos_corrientes_pct: 0.07 });
+    expect(r.datos.productos[1].sin_datos).toMatch(/no lo tiene/);
+    await expect(ejecutarV2(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {})).rejects.toThrow(/isines/);
   });
 
   it("sin movimientos pide datos", async () => {

@@ -7,7 +7,7 @@ import { morningstarBuscar } from "./precios/fuentes.js";
 import { ficheroCaptura } from "./core/capturas.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe } from "./perfil.js";
-import { composiciones } from "./exposicion.js";
+import { composiciones, fichaFondo } from "./exposicion.js";
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f, n) => dia(Date.parse(f) + n * 86400_000);
 const pct = (x) => Math.round(x * 10000) / 100;
@@ -339,6 +339,74 @@ export const HERRAMIENTAS_V2 = [
                 fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });
             avisos.push("El SRRI va de 1 (menos riesgo) a 7 y sale de Morningstar; el SRI del documento de datos fundamentales (KID) se da aparte por producto.", "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.");
             return res({ perfil, srri_medio, srri_cubre_pct, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS }, fuentes, a_fecha, avisos);
+        },
+    },
+    {
+        nombre: "get_fund_fees",
+        titulo: "Gastos de los fondos",
+        descripcion: "Gastos corrientes de cada fondo y ETF (el % anual que el fondo descuenta de su valor liquidativo, también llamado TER) y su comisión de gestión, según su ficha en Morningstar. Sin isines, los de la cartera del cliente, con lo que le cuestan al año en euros con el valor de cada uno. Con isines, los de esos productos, estén o no en la cartera (por ejemplo, para comparar con otro fondo).",
+        esquema: {
+            isines: z.array(z.string()).min(1).max(10).optional().describe("ISIN de fondos o ETF. Por defecto, los de la cartera."),
+            fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
+        },
+        anotaciones: { readOnlyHint: true, openWorldHint: true },
+        conDatos: false,
+        ejecutar: async (ctx, { isines, fecha: f }) => {
+            const p = precios(ctx);
+            const avisos = [];
+            const urls = new Set();
+            const fila = (isin, producto, m, url, valor) => {
+                if (url)
+                    urls.add(url);
+                return {
+                    isin,
+                    producto,
+                    gastos_corrientes_pct: m?.gastos ?? null,
+                    comision_gestion_pct: m?.gestion ?? null,
+                    ...(valor !== undefined ? { valor_eur: eur(valor), coste_anual_eur: m?.gastos != null ? eur((valor * m.gastos) / 100) : null } : {}),
+                    ficha: url,
+                };
+            };
+            let productos = [];
+            let a_fecha = null;
+            let coste = null;
+            if (isines) {
+                for (const i of isines) {
+                    const isin = i.trim().toUpperCase();
+                    const r = await fichaFondo(p, isin);
+                    if (r === "tope")
+                        productos.push({ isin, sin_datos: "no se ha podido pedir en esta consulta: vuelve a preguntar" });
+                    else if (!r)
+                        productos.push({ isin, sin_datos: "Morningstar no lo tiene como fondo ni como ETF" });
+                    else if (!r.m)
+                        productos.push({ ...fila(isin, null, null, r.url), sin_datos: r.error ? "Morningstar no ha respondido" : "la ficha no trae los gastos" });
+                    else
+                        productos.push(fila(isin, r.m.nombre, r.m, r.url));
+                }
+            }
+            else {
+                const c = ctx.cartera();
+                if (!c.movs.length)
+                    throw new Error("No hay datos cargados: pasa los ISIN de los fondos (isines) o carga primero los datos del cliente.");
+                const k = await composiciones(c, p, f);
+                a_fecha = k.fecha;
+                avisos.push(...k.avisos);
+                // las acciones no tienen gastos corrientes; el efectivo, tampoco
+                const fondos = k.filas.filter((x) => !!x.isin && (!!x.fuente || !!x.sinDatos || x.clases.has("Otros")));
+                const acciones = k.filas.filter((x) => x.isin && !fondos.includes(x)).map((x) => x.producto);
+                if (acciones.length)
+                    avisos.push(`Las acciones no tienen gastos corrientes: ${acciones.join("; ")}.`);
+                productos = fondos.map((x) => ({ ...fila(x.isin, x.producto, x, x.fuente, x.valor), ...(x.gastos === null && x.sinDatos ? { sin_datos: x.sinDatos } : {}) }));
+                const con = fondos.filter((x) => x.gastos !== null);
+                coste = con.length ? eur(con.reduce((s, x) => s + (x.valor * x.gastos) / 100, 0)) : null;
+                if (con.length < fondos.length)
+                    avisos.push("Algún fondo no tiene gastos en Morningstar: el total no lo incluye.");
+            }
+            const ceros = productos.filter((x) => x.gastos_corrientes_pct === 0);
+            if (ceros.length)
+                avisos.push(`Morningstar da 0 % de gastos a ${ceros.map((x) => x.producto ?? x.isin).join("; ")}: puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales.`);
+            avisos.push("Los gastos corrientes ya están descontados del valor liquidativo: no se cobran aparte. El coste en euros es una estimación: el % por el valor a la fecha de los datos.", "No incluye lo que cobre el banco o el bróker (custodia, compra y venta) ni las comisiones de suscripción o reembolso.");
+            return res({ productos, coste_anual_total_eur: coste }, [...urls].map((u) => ({ fichero: `Morningstar (${u})` })), a_fecha, avisos);
         },
     },
     {

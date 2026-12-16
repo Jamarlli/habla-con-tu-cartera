@@ -27,7 +27,7 @@ async function cartaMs(p, isin, clase, pedido) {
         return { m: null, url: null };
     const url = urlMs(f.secId, clase !== "fondo");
     const hoy = p.hoy();
-    const clave = `ms-cartera:${f.secId}:${hoy.slice(0, 7)}`;
+    const clave = `ms-cartera2:${f.secId}:${hoy.slice(0, 7)}`;
     const guardada = await p.cache.dato(clave);
     if (guardada) {
         const g = JSON.parse(guardada);
@@ -56,6 +56,18 @@ async function cartaMs(p, isin, clase, pedido) {
     const hasta = new Date(Date.parse(hoy) + 7 * 86400_000).toISOString().slice(0, 10);
     await p.cache.guardarDato(clave, JSON.stringify({ sin: true, hasta }));
     return { m: null, url };
+}
+/** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: Morningstar no lo tiene). */
+export async function fichaFondo(p, isin) {
+    const pedido = { nuevos: 0, tope: [], errores: [] };
+    for (const clase of ["fondo", "etf"]) {
+        const r = await cartaMs(p, isin, clase, pedido);
+        if (r === "tope")
+            return r;
+        if (r.url)
+            return { m: r.m, url: r.url, error: pedido.errores.length > 0 };
+    }
+    return null;
 }
 function deCartera(base, m, avisos) {
     const { rv, rf, liquidez, otros } = m.clases;
@@ -107,7 +119,7 @@ export async function composiciones(c, p, fecha) {
         const tipo = c.tipo(x.isin);
         const clase = claseDe(tipo);
         const ficha = c.ficha(x.isin);
-        const base = { isin: x.isin, producto: x.producto, valor: x.valor, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, sinDatos: null };
+        const base = { isin: x.isin, producto: x.producto, valor: x.valor, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: null };
         const accion = () => {
             const iso3 = paisDeIsin(x.isin);
             filas.push({ ...base, clases: unico("Renta variable"), paises: unico(iso3 ?? SIN_PAIS), divisas: unico((iso3 && divisaPais(iso3)) || "Sin asignar") });
@@ -140,7 +152,7 @@ export async function composiciones(c, p, fecha) {
             filas.push({ ...base, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), sinDatos: "no se ha podido pedir en esta consulta" });
             continue;
         }
-        const conIndicador = { ...base, fuente: r.url, fecha: r.m?.fecha ?? null, srri: r.m?.srri ?? null, sri: r.m?.sri ?? null, cubierta: cubiertaEur(x.producto, ficha?.nombre, r.m?.nombre) };
+        const conIndicador = { ...base, fuente: r.url, fecha: r.m?.fecha ?? null, srri: r.m?.srri ?? null, sri: r.m?.sri ?? null, gastos: r.m?.gastos ?? null, gestion: r.m?.gestion ?? null, cubierta: cubiertaEur(x.producto, ficha?.nombre, r.m?.nombre) };
         if (conCartera(r.m))
             filas.push(deCartera(conIndicador, r.m, avisos));
         else if (clase === "etc" || ficha?.clase === "materia prima")
@@ -155,10 +167,10 @@ export async function composiciones(c, p, fecha) {
             });
     }
     if (e.efectivo)
-        filas.push({ isin: null, producto: "Efectivo", valor: e.efectivo, clases: unico("Liquidez"), paises: unico(SIN_PAIS), divisas: unico("EUR"), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, sinDatos: null });
+        filas.push({ isin: null, producto: "Efectivo", valor: e.efectivo, clases: unico("Liquidez"), paises: unico(SIN_PAIS), divisas: unico("EUR"), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: null });
     const transito = e.enTransito.reduce((s, t) => s + valorEnCurso(t), 0);
     if (transito)
-        filas.push({ isin: null, producto: "Traspaso en curso", valor: transito, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, sinDatos: "traspaso en curso" });
+        filas.push({ isin: null, producto: "Traspaso en curso", valor: transito, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: "traspaso en curso" });
     if (pedido.tope.length)
         avisos.push(`Sin composición en esta consulta (van a «${SIN_DATOS}»): ${pedido.tope.join("; ")}. Vuelve a preguntar: la composición se va guardando y la siguiente consulta sigue por donde se quedó.`);
     if (pedido.errores.length)

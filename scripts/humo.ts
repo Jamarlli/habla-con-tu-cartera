@@ -51,6 +51,7 @@ const CARGA: Llamada[] = [
 const NUEVAS: Llamada[] = [
   ["get_exposure", { por: "grupo" }],
   ["check_profile", {}],
+  ["get_fund_fees", {}],
 ];
 const PRECIO: Llamada = ["get_price_history", { producto: "DE000A0S9GB0", desde: "2026-01-01", hasta: "2026-03-31" }];
 
@@ -92,7 +93,7 @@ let fallos = 0;
 const cliente = await conectar();
 const { tools } = await cliente.listTools();
 console.log(`${tools.length} herramientas: ${tools.map((t) => t.name).join(", ")}`);
-if (tools.length !== 20) fallos++;
+if (tools.length !== 21) fallos++;
 let primerAbierto: string | undefined;
 let conDatos = !vacio;
 for (const [nombre, argsFijos, espera] of LLAMADAS) {
@@ -107,6 +108,7 @@ for (const [nombre, argsFijos, espera] of LLAMADAS) {
   if (ok && !espera && PRECIOS.some(([n]) => n === nombre)) ok = Object.values(JSON.parse(texto).datos.precios as Record<string, { marca?: string }>).every((p) => !!p.marca);
   if (ok && !espera && nombre === "get_exposure") ok = JSON.parse(texto).datos.reparto.some((x: { grupo: string; peso_pct: number }) => x.grupo === "EE. UU." && x.peso_pct > 0);
   // con el reto, la cartera modelo de la página 5; sin datos, el reparto real vacío
+  if (ok && !espera && nombre === "get_fund_fees") ok = JSON.parse(texto).datos.productos.some((x: { gastos_corrientes_pct: number | null }) => typeof x.gastos_corrientes_pct === "number");
   if (ok && !espera && nombre === "check_profile") {
     const d = JSON.parse(texto).datos;
     ok = d.preguntas.length > 0 && (conDatos ? typeof d.srri_medio === "number" || typeof d.srri_cubre_pct === "number" : d.reparto_real === null) && (!conDatos || (modo !== "http" && !!destino && !/reto/.test(destino)) || d.cartera_modelo?.pagina === 5);

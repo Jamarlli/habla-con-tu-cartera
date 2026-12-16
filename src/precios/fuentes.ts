@@ -141,6 +141,9 @@ export interface CarteraMs {
   paises: { rv: [string, number][]; rf: [string, number][] };
   srri: number | null;
   sri: number | null;
+  /** Gastos corrientes (TER) y comisión de gestión, en % anual. */
+  gastos: number | null;
+  gestion: number | null;
 }
 
 const dia10 = (s: unknown) => (typeof s === "string" && s.length >= 10 ? s.slice(0, 10) : null);
@@ -165,6 +168,7 @@ export async function morningstarCartera(red: Red, secId: string): Promise<Carte
       .filter((v) => v.Value > 0)
       .map((v) => [v.Type, v.Value]);
   const rango = (o: any) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
+  const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   return {
     fecha: dia10(p?.Date),
     nombre: typeof x.Name === "string" ? x.Name : null,
@@ -173,6 +177,8 @@ export async function morningstarCartera(red: Red, secId: string): Promise<Carte
     paises: { rv: parte("Equity"), rf: parte("Bond") },
     srri: rango(x.CollectedSRRI) ?? rango(x.CalculatedSRRI),
     sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
+    gastos: num(x.OngoingCharge) ?? num(x.TotalExpenseRatio),
+    gestion: num(x.ManagementFee),
   };
 }
 
