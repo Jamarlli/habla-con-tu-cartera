@@ -229,7 +229,7 @@ export const HERRAMIENTAS_V2 = [
                     composicion_fecha: x.fecha,
                     ficha: x.fuente,
                     divisa_cubierta: x.cubierta ? "EUR" : null,
-                    clases: Object.fromEntries([...x.clases].map(([g, fr]) => [g, pct(fr)])),
+                    clases: Object.fromEntries([...x.clases].map(([g, fr]) => [g, pct(fr)]).filter(([, v]) => v !== 0)),
                     principales: [...x.paises]
                         .sort((a, b) => b[1] - a[1])
                         .slice(0, 5)
@@ -333,7 +333,7 @@ export const HERRAMIENTAS_V2 = [
                     srri_medio = null;
                 }
                 else if (sin_indicador.length)
-                    avisos.push(`Sin SRRI en Morningstar (fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
+                    avisos.push(`Sin SRRI (Morningstar no lo publica o no se ha consultado en esta llamada; fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
             }
             if (modelo)
                 fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });

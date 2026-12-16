@@ -335,7 +335,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     if (cuenta) {
       if (tipo) conTipo++;
       else sinTipo++;
-      if (!tipo && /\b(index|fund|fondo|fi|sicav|etf|etc|acc|stock|bond|equity|renta)\b/.test(normalizar(tipoTxt))) comoProducto++;
+      if (!tipo && /\b(index|fund|fondo|sicav|etf|stock|bond|equity)\b/.test(normalizar(tipoTxt))) comoProducto++;
     }
     if (!tipo) {
       avisos.push(

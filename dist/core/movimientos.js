@@ -338,7 +338,7 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
                 conTipo++;
             else
                 sinTipo++;
-            if (!tipo && /\b(index|fund|fondo|fi|sicav|etf|etc|acc|stock|bond|equity|renta)\b/.test(normalizar(tipoTxt)))
+            if (!tipo && /\b(index|fund|fondo|sicav|etf|stock|bond|equity)\b/.test(normalizar(tipoTxt)))
                 comoProducto++;
         }
         if (!tipo) {

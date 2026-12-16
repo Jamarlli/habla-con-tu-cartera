@@ -46,8 +46,10 @@ export function leerExcel(buf, fichero) {
             texto = new TextDecoder("windows-1252").decode(buf);
         }
         texto = texto.replace(/^\uFEFF/, "");
-        const primera = texto.split(/\r?\n/, 1)[0];
-        if ((primera.match(/,/g) ?? []).length > (primera.match(/;/g) ?? []).length)
+        // el separador, por la línea con más campos (la cabecera, no un título que haya antes)
+        const cuenta = (l, c) => l.split(c).length - 1;
+        const cabecera = texto.split(/\r?\n/, 20).reduce((a, l) => (cuenta(l, ",") + cuenta(l, ";") > cuenta(a, ",") + cuenta(a, ";") ? l : a), "");
+        if (cuenta(cabecera, ",") > cuenta(cabecera, ";"))
             formato = "en";
         wb = XLSX.read(texto, { type: "string", raw: true });
     }

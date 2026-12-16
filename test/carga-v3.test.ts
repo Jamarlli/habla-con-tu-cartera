@@ -155,6 +155,16 @@ describe("CSV de Trade Republic", () => {
     expect(compra.importe).toBe(1000);
   });
 
+  it("un CSV con punto y coma y un título con comas antes de la cabecera se lee en formato español", () => {
+    const csv = "Movimientos, cuenta X, a 16/12/2026\nFecha;Tipo;ISIN;Producto;Participaciones;Importe\n2026-01-01;Aportación;;;;1.500\n";
+    expect(cartera(leerExcel(Buffer.from(csv, "utf8"), "banco.csv")).movs[0].importe).toBe(1500);
+  });
+
+  it("una cuenta de efectivo con «renta» en un concepto no se toma por extracto de fondos", () => {
+    const d = leerExcel(libro([["Fecha", "Movimiento", "Importe"], ["2026-01-01", "Ingreso", 100], ["2026-01-02", "Retirada", -20], ["2026-01-03", "Ingreso", 50], ["2026-01-04", "Pago renta alquiler", -30]]), "cuenta.xlsx");
+    expect(cartera(d).movs.length).toBeGreaterThan(0);
+  });
+
   it("load_files acepta el CSV", async () => {
     const x = join(dir, "transactions.csv");
     writeFileSync(x, CSV);
