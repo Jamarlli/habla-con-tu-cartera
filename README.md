@@ -131,7 +131,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 206 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 208 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.

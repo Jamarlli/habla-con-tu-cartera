@@ -142,7 +142,7 @@ export class Cartera {
     return this.bib.info.filter((d) => d.clase === "estrategia" || coherentes.has(d.id)).map((d) => d.id);
   }
 
-  /** Cada fichero se repasa aparte: un traspaso de un bróker a otro no se empareja, y se avisa. */
+  /** Los traspasos se emparejan dentro de cada fichero: uno de un bróker a otro no se empareja, y se avisa. */
   private traspasosEntreFicheros(): string[] {
     const ts = this.movs.filter((m) => !m.origen && (m.tipo === "Traspaso salida" || m.tipo === "Traspaso entrada"));
     const out: string[] = [];

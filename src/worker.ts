@@ -41,7 +41,7 @@ function recordar(token: string, x: Personal | null) {
   personales.delete(token);
   if (!x) return;
   personales.set(token, x);
-  if (personales.size > 20) personales.delete(personales.keys().next().value!);
+  if (personales.size > 8) personales.delete(personales.keys().next().value!);
 }
 const montar = (d: Datos) => new Cartera(d, catalogo as Catalogo);
 
@@ -93,6 +93,31 @@ function demasiadas(ip: string): boolean {
   return t.length > 20;
 }
 
+/** El cuerpo, o null si pasa de `max` bytes (sin leerlo entero: un envío por trozos no trae Content-Length). */
+async function leerHasta(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return "";
+  const lector = request.body.getReader();
+  const trozos: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      void lector.cancel();
+      return null;
+    }
+    trozos.push(value);
+  }
+  const todo = new Uint8Array(n);
+  let i = 0;
+  for (const t of trozos) {
+    todo.set(t, i);
+    i += t.length;
+  }
+  return new TextDecoder().decode(todo);
+}
+
 const esTexto = (x: unknown) => typeof x === "string";
 const esHoja = (h: unknown): h is Datos["movimientos"] => {
   const x = h as Record<string, unknown> | null;
@@ -108,8 +133,8 @@ async function subir(request: Request, env: Env, origen: string): Promise<Respon
   if (demasiadas(request.headers.get("cf-connecting-ip") ?? "")) {
     return Response.json({ error: "Demasiadas subidas seguidas desde aquí: prueba dentro de una hora." }, { status: 429 });
   }
-  const texto = await request.text();
-  if (texto.length > MAX_SUBIDA) return grande;
+  const texto = await leerHasta(request, MAX_SUBIDA);
+  if (texto === null) return grande;
   let datos: Datos;
   let resumen: ReturnType<typeof ejecutar>;
   try {
@@ -155,6 +180,8 @@ export default {
       const token = personal[1];
       if (personal[2] === "borrar") {
         if (request.method !== "POST") return new Response("Usa POST.", { status: 405 });
+        // cada borrado también gasta escrituras del almacén
+        if (demasiadas(request.headers.get("cf-connecting-ip") ?? "")) return Response.json({ error: "Demasiadas peticiones seguidas: prueba dentro de una hora." }, { status: 429 });
         await borrar(env.PRECIOS, token);
         recordar(token, null);
         return Response.json({ borrado: true });

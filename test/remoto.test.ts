@@ -80,6 +80,16 @@ describe("la web con datos propios", () => {
       const r = await worker.fetch(new Request("https://x.dev/api/subir", { method: "POST", body: cuerpo }), env as never);
       expect(r.status).toBe(400);
     }
+    // un envío por trozos, sin Content-Length, que pasa del límite
+    const trozo = new Uint8Array(1_000_000).fill(32);
+    const cuerpo = new ReadableStream({
+      start(c) {
+        for (let i = 0; i < 9; i++) c.enqueue(trozo);
+        c.close();
+      },
+    });
+    const grande = await worker.fetch(new Request("https://x.dev/api/subir", { method: "POST", body: cuerpo, duplex: "half" } as RequestInit), env as never);
+    expect(grande.status).toBe(413);
     expect(env.PRECIOS.datos.size).toBe(0);
     expect((await worker.fetch(new Request("https://x.dev/c/corto/mcp", { method: "POST" }), env as never)).status).toBe(404);
   });
