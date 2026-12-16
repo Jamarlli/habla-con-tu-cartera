@@ -135,11 +135,15 @@ export const HERRAMIENTAS_V2 = [
     {
         nombre: "get_value_history",
         titulo: "Evolución diaria del valor de la cartera",
-        descripcion: "La serie entera en una llamada: valor de la cartera cada día hábil con precios de mercado, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer; si hay más de 400 días, semanal o mensual. Úsala para gráficos y para «cuánto valía en tal fecha».",
-        esquema: { desde: fecha.optional(), hasta: fecha.optional() },
+        descripcion: "La serie entera en una llamada: valor de la cartera cada día hábil con precios de mercado, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (el último día con precios de mercado), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Úsala para gráficos, para «cuánto valía en tal fecha» y para lo que vale hoy (sin fechas).",
+        esquema: {
+            desde: fecha.optional(),
+            hasta: fecha.optional(),
+            frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
+        },
         anotaciones: { readOnlyHint: true, openWorldHint: true },
         conDatos: true,
-        ejecutar: async (ctx, { desde, hasta }) => {
+        ejecutar: async (ctx, { desde, hasta, frecuencia }) => {
             const p = precios(ctx);
             const c = ctx.cartera();
             const d = desde && desde > c.primera ? desde : c.primera;
@@ -148,7 +152,7 @@ export const HERRAMIENTAS_V2 = [
             if (d > h)
                 throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
             const hi = await historia(c, p, d, h);
-            const datos = valorHistorico(c, hi);
+            const datos = valorHistorico(c, hi, frecuencia);
             return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...hi.avisos, AVISO_FUENTES]);
         },
     },

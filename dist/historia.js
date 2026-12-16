@@ -163,9 +163,12 @@ export async function historia(c, precios, desde, hasta) {
         avisos.push(`Los movimientos llegan hasta el ${c.corte}: a partir de ahí se supone que la cartera no cambió (mismas participaciones y efectivo).`);
     return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos };
 }
-/** Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último. */
-export function muestrear(ps, max = 400) {
-    if (ps.length <= max)
+/**
+ * Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último.
+ * Con `pedida`, esa frecuencia sin mirar cuántos salen.
+ */
+export function muestrear(ps, max = 400, pedida) {
+    if (pedida === "diaria" || (!pedida && ps.length <= max))
         return { puntos: ps, frecuencia: "diaria" };
     const ultimoDe = (clave) => ps.filter((p, i) => i === ps.length - 1 || clave(ps[i + 1].fecha) !== clave(p.fecha));
     const semana = (f) => {
@@ -173,12 +176,13 @@ export function muestrear(ps, max = 400) {
         return dia(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400_000); // lunes de su semana
     };
     const sem = ultimoDe(semana);
-    if (sem.length <= max)
+    if (pedida === "semanal" || (!pedida && sem.length <= max))
         return { puntos: sem, frecuencia: "semanal" };
     return { puntos: ultimoDe((f) => f.slice(0, 7)), frecuencia: "mensual" };
 }
-export function valorHistorico(c, h) {
-    const { puntos, frecuencia } = muestrear(h.diarios);
+/** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */
+export function valorHistorico(c, h, pedida) {
+    const { puntos, frecuencia } = muestrear(h.diarios, 60, pedida);
     const ds = h.diarios;
     const max = ds.reduce((a, p) => (p.valor_eur > a.valor_eur ? p : a), ds[0]);
     const min = ds.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), ds[0]);

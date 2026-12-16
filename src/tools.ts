@@ -193,7 +193,7 @@ export class Cartera {
     const out: string[] = [];
     if (fechas.length) {
       const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
-      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores. Para precios de mercado, usa get_price_history o get_value_history.`);
+      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores. Si preguntan cuánto vale ahora, da esta cifra con su fecha y, aparte, el valor de mercado del último día de get_value_history (llamada sin fechas). Para precios de mercado, usa get_price_history o get_value_history.`);
     }
     for (const p of ps) {
       if (p.fechaPrecio) {

@@ -203,21 +203,27 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
   return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos };
 }
 
-/** Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último. */
-export function muestrear<T extends { fecha: string }>(ps: T[], max = 400): { puntos: T[]; frecuencia: "diaria" | "semanal" | "mensual" } {
-  if (ps.length <= max) return { puntos: ps, frecuencia: "diaria" };
+export type Frecuencia = "diaria" | "semanal" | "mensual";
+
+/**
+ * Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último.
+ * Con `pedida`, esa frecuencia sin mirar cuántos salen.
+ */
+export function muestrear<T extends { fecha: string }>(ps: T[], max = 400, pedida?: Frecuencia): { puntos: T[]; frecuencia: Frecuencia } {
+  if (pedida === "diaria" || (!pedida && ps.length <= max)) return { puntos: ps, frecuencia: "diaria" };
   const ultimoDe = (clave: (f: string) => string) => ps.filter((p, i) => i === ps.length - 1 || clave(ps[i + 1].fecha) !== clave(p.fecha));
   const semana = (f: string) => {
     const d = new Date(f + "T00:00:00Z");
     return dia(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400_000); // lunes de su semana
   };
   const sem = ultimoDe(semana);
-  if (sem.length <= max) return { puntos: sem, frecuencia: "semanal" };
+  if (pedida === "semanal" || (!pedida && sem.length <= max)) return { puntos: sem, frecuencia: "semanal" };
   return { puntos: ultimoDe((f) => f.slice(0, 7)), frecuencia: "mensual" };
 }
 
-export function valorHistorico(c: Cartera, h: Historia) {
-  const { puntos, frecuencia } = muestrear(h.diarios);
+/** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */
+export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
+  const { puntos, frecuencia } = muestrear(h.diarios, 60, pedida);
   const ds = h.diarios;
   const max = ds.reduce((a, p) => (p.valor_eur > a.valor_eur ? p : a), ds[0]);
   const min = ds.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), ds[0]);
