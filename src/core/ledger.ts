@@ -224,18 +224,25 @@ export function efectoEnEfectivo(m: Movimiento): number {
 export function repasar(movsTodos: Movimiento[], hasta: string | null = null): Repaso {
   const hojas = [...new Set(movsTodos.map((m) => m.hoja ?? 0))];
   if (hojas.length < 2) return repasarHoja(movsTodos, hasta);
-  // Cada fichero de movimientos es una cuenta con su efectivo: se repasa por separado y se suman.
+  // Cada fichero de movimientos es una cuenta con su efectivo, pero las participaciones de un mismo valor son una sola bolsa:
+  // una venta saca primero las más antiguas, estén en el bróker que estén (FIFO por contribuyente, no por cuenta).
+  // Por eso los ficheros se repasan a la vez, por fecha.
   const ultima = movsTodos[movsTodos.length - 1]?.fecha ?? null;
-  const partes = hojas.map((h) => repasarHoja(movsTodos.filter((m) => (m.hoja ?? 0) === h), hasta, ultima));
+  const lotes = new Map<string, Lote[]>();
+  const hs = hojas.map((h) => prepararHoja(movsTodos.filter((m) => (m.hoja ?? 0) === h), hasta, ultima, lotes));
+  const sig = hs.map(() => 0);
+  for (;;) {
+    let k = -1;
+    hs.forEach((h, j) => {
+      const m = h.movs[sig[j]];
+      if (m && (k < 0 || m.fecha < hs[k].movs[sig[k]].fecha)) k = j;
+    });
+    if (k < 0 || (hasta && hs[k].movs[sig[k]].fecha > hasta)) break;
+    hs[k].paso(hs[k].movs[sig[k]++]);
+  }
+  const partes = hs.map((h) => h.cerrar());
   const e = partes[0].estado;
   for (const { estado: o } of partes.slice(1)) {
-    for (const [isin, l] of o.lotes) {
-      const mio = e.lotes.get(isin);
-      if (mio) {
-        mio.push(...l);
-        ordenarLotes(mio);
-      } else e.lotes.set(isin, l);
-    }
     for (const [isin, p] of o.precios) if (!e.precios.has(isin) || e.precios.get(isin)!.fecha < p.fecha) e.precios.set(isin, p);
     for (const [isin, n] of o.productos) if (!e.productos.has(isin)) e.productos.set(isin, n);
     e.efectivo += o.efectivo;
@@ -258,8 +265,20 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
   return { estado: e, avisos: partes.flatMap((p) => p.avisos) };
 }
 
-/** Repasa un solo fichero de movimientos (con las capturas, si es el primero). `ultima`: la última fecha de todos los ficheros. */
-function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null, ultima: string | null = null): Repaso {
+function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null): Repaso {
+  const h = prepararHoja(movsTodos, hasta, null, new Map());
+  for (const m of h.movs) {
+    if (hasta && m.fecha > hasta) break;
+    h.paso(m);
+  }
+  return h.cerrar();
+}
+
+/**
+ * Prepara el repaso de un fichero de movimientos (con las capturas, si es el primero): `paso` aplica cada uno de `movs` en orden
+ * y `cerrar` da el resultado. `lotes` puede ser compartido con otros ficheros. `ultima`: la última fecha de todos los ficheros.
+ */
+function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: string | null, lotes: Map<string, Lote[]>) {
   const avisos: string[] = [];
   const otrasDivisas = movsTodos.filter((m) => m.divisa !== "EUR");
   if (otrasDivisas.length) {
@@ -287,7 +306,7 @@ function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null, ultim
 
   const e: Estado = {
     hasta,
-    lotes: new Map(),
+    lotes,
     efectivo: 0,
     aportaciones: 0,
     retiradas: 0,
@@ -328,8 +347,7 @@ function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null, ultim
   }
   let avisadoNegativo = false;
   let efectivoCapturas = 0; // el saldo de la hoja del Excel no lo incluye
-  for (const m of movs) {
-    if (hasta && m.fecha > hasta) break;
+  const paso = (m: Movimiento) => {
     e.filasAplicadas++;
     // Un dividendo o un gasto no da precio ni cambia el nombre del producto.
     if (m.isin && (m.tipo === "Dividendo" || m.tipo === "Gasto")) {
@@ -517,7 +535,8 @@ function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null, ultim
         `Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`,
       );
     }
-  }
+  };
+  const cerrar = (): Repaso => {
   if (!ordenHoja && !hasta) {
     const ultima = hoja[hoja.length - 1];
     if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja! - (e.efectivo - efectivoCapturas)) > 0.01) {
@@ -540,6 +559,8 @@ function repasarHoja(movsTodos: Movimiento[], hasta: string | null = null, ultim
     if (suma(l.map((x) => x.participaciones)) <= EPS) e.lotes.delete(isin);
   }
   return { estado: e, avisos };
+  };
+  return { movs, paso, cerrar };
 }
 
 export interface PosicionValorada {

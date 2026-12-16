@@ -119,20 +119,27 @@ export function repasar(movsTodos, hasta = null) {
     const hojas = [...new Set(movsTodos.map((m) => m.hoja ?? 0))];
     if (hojas.length < 2)
         return repasarHoja(movsTodos, hasta);
-    // Cada fichero de movimientos es una cuenta con su efectivo: se repasa por separado y se suman.
+    // Cada fichero de movimientos es una cuenta con su efectivo, pero las participaciones de un mismo valor son una sola bolsa:
+    // una venta saca primero las más antiguas, estén en el bróker que estén (FIFO por contribuyente, no por cuenta).
+    // Por eso los ficheros se repasan a la vez, por fecha.
     const ultima = movsTodos[movsTodos.length - 1]?.fecha ?? null;
-    const partes = hojas.map((h) => repasarHoja(movsTodos.filter((m) => (m.hoja ?? 0) === h), hasta, ultima));
+    const lotes = new Map();
+    const hs = hojas.map((h) => prepararHoja(movsTodos.filter((m) => (m.hoja ?? 0) === h), hasta, ultima, lotes));
+    const sig = hs.map(() => 0);
+    for (;;) {
+        let k = -1;
+        hs.forEach((h, j) => {
+            const m = h.movs[sig[j]];
+            if (m && (k < 0 || m.fecha < hs[k].movs[sig[k]].fecha))
+                k = j;
+        });
+        if (k < 0 || (hasta && hs[k].movs[sig[k]].fecha > hasta))
+            break;
+        hs[k].paso(hs[k].movs[sig[k]++]);
+    }
+    const partes = hs.map((h) => h.cerrar());
     const e = partes[0].estado;
     for (const { estado: o } of partes.slice(1)) {
-        for (const [isin, l] of o.lotes) {
-            const mio = e.lotes.get(isin);
-            if (mio) {
-                mio.push(...l);
-                ordenarLotes(mio);
-            }
-            else
-                e.lotes.set(isin, l);
-        }
         for (const [isin, p] of o.precios)
             if (!e.precios.has(isin) || e.precios.get(isin).fecha < p.fecha)
                 e.precios.set(isin, p);
@@ -158,8 +165,20 @@ export function repasar(movsTodos, hasta = null) {
     porFecha(e.ventas);
     return { estado: e, avisos: partes.flatMap((p) => p.avisos) };
 }
-/** Repasa un solo fichero de movimientos (con las capturas, si es el primero). `ultima`: la última fecha de todos los ficheros. */
-function repasarHoja(movsTodos, hasta = null, ultima = null) {
+function repasarHoja(movsTodos, hasta = null) {
+    const h = prepararHoja(movsTodos, hasta, null, new Map());
+    for (const m of h.movs) {
+        if (hasta && m.fecha > hasta)
+            break;
+        h.paso(m);
+    }
+    return h.cerrar();
+}
+/**
+ * Prepara el repaso de un fichero de movimientos (con las capturas, si es el primero): `paso` aplica cada uno de `movs` en orden
+ * y `cerrar` da el resultado. `lotes` puede ser compartido con otros ficheros. `ultima`: la última fecha de todos los ficheros.
+ */
+function prepararHoja(movsTodos, hasta, ultima, lotes) {
     const avisos = [];
     const otrasDivisas = movsTodos.filter((m) => m.divisa !== "EUR");
     if (otrasDivisas.length) {
@@ -187,7 +206,7 @@ function repasarHoja(movsTodos, hasta = null, ultima = null) {
     }
     const e = {
         hasta,
-        lotes: new Map(),
+        lotes,
         efectivo: 0,
         aportaciones: 0,
         retiradas: 0,
@@ -227,9 +246,7 @@ function repasarHoja(movsTodos, hasta = null, ultima = null) {
     }
     let avisadoNegativo = false;
     let efectivoCapturas = 0; // el saldo de la hoja del Excel no lo incluye
-    for (const m of movs) {
-        if (hasta && m.fecha > hasta)
-            break;
+    const paso = (m) => {
         e.filasAplicadas++;
         // Un dividendo o un gasto no da precio ni cambia el nombre del producto.
         if (m.isin && (m.tipo === "Dividendo" || m.tipo === "Gasto")) {
@@ -418,30 +435,33 @@ function repasarHoja(movsTodos, hasta = null, ultima = null) {
         if (ordenHoja && !m.origen && m.saldoHoja !== null && !recolocadas.has(m.fila) && Math.abs(m.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {
             avisos.push(`Fila ${m.fila}: el saldo de efectivo de la hoja (${m.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`);
         }
-    }
-    if (!ordenHoja && !hasta) {
-        const ultima = hoja[hoja.length - 1];
-        if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {
-            avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`);
+    };
+    const cerrar = () => {
+        if (!ordenHoja && !hasta) {
+            const ultima = hoja[hoja.length - 1];
+            if (ultima?.saldoHoja !== null && ultima && Math.abs(ultima.saldoHoja - (e.efectivo - efectivoCapturas)) > 0.01) {
+                avisos.push(`El saldo final de la hoja (${ultima.saldoHoja.toFixed(2)}) no coincide con el recalculado (${(e.efectivo - efectivoCapturas).toFixed(2)}); se usa el recalculado.`);
+            }
         }
-    }
-    // Una salida sin entrada pasado el plazo se fue a otra entidad: deja de estar «en curso» y cuenta como retirada,
-    // con fecha del día en que se da por ida (así un periodo que empieza con ella en curso la ve salir).
-    const ref = hasta ?? ultima ?? enEur[enEur.length - 1]?.fecha;
-    for (const t of pendientes.values()) {
-        if (ref && diasEntre(t.fechaSalida, ref) > DIAS_TRASPASO) {
-            const importe = valorEnCurso(t);
-            e.retiradas += importe;
-            e.retiradasEspecie.push({ fila: t.filaSalida, fecha: sumarDias(t.fechaSalida, DIAS_TRASPASO + 1), importe });
+        // Una salida sin entrada pasado el plazo se fue a otra entidad: deja de estar «en curso» y cuenta como retirada,
+        // con fecha del día en que se da por ida (así un periodo que empieza con ella en curso la ve salir).
+        const ref = hasta ?? ultima ?? enEur[enEur.length - 1]?.fecha;
+        for (const t of pendientes.values()) {
+            if (ref && diasEntre(t.fechaSalida, ref) > DIAS_TRASPASO) {
+                const importe = valorEnCurso(t);
+                e.retiradas += importe;
+                e.retiradasEspecie.push({ fila: t.filaSalida, fecha: sumarDias(t.fechaSalida, DIAS_TRASPASO + 1), importe });
+            }
+            else
+                e.enTransito.push(t);
         }
-        else
-            e.enTransito.push(t);
-    }
-    for (const [isin, l] of e.lotes) {
-        if (suma(l.map((x) => x.participaciones)) <= EPS)
-            e.lotes.delete(isin);
-    }
-    return { estado: e, avisos };
+        for (const [isin, l] of e.lotes) {
+            if (suma(l.map((x) => x.participaciones)) <= EPS)
+                e.lotes.delete(isin);
+        }
+        return { estado: e, avisos };
+    };
+    return { movs, paso, cerrar };
 }
 export function posiciones(e) {
     const out = [];

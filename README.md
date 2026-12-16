@@ -123,7 +123,7 @@ También lee el CSV de transacciones de Trade Republic (`symbol`, `shares`, `pri
 
 También lee las transacciones de Degiro (sin columna de tipo: el signo de «Número» dice si es compra o venta), los CSV de Scalable y Lightyear (las órdenes canceladas o rechazadas no cuentan) y las operaciones de fondos de MyInvestor que da el portal de Inversis (un `.xls` que por dentro es HTML).
 
-Puede haber un fichero de movimientos por cada banco o bróker: se suman, cada uno con su efectivo, y las filas se citan con su fichero («3 de degiro.csv»). Un extracto más reciente del mismo bróker sustituye al anterior con `reemplazar: true`. Un traspaso de un bróker a otro no se empareja: se avisa, y cuenta como una retirada y una aportación.
+Puede haber un fichero de movimientos por cada banco o bróker: se suman, cada uno con su efectivo, y las filas se citan con su fichero («3 de degiro.csv»). Las participaciones de un mismo valor se juntan para el coste fiscal: una venta saca primero las más antiguas, estén en el bróker que estén. Un extracto más reciente del mismo bróker sustituye al anterior con `reemplazar: true`. Un traspaso de un bróker a otro no se empareja: se avisa, y cuenta como una retirada y una aportación.
 
 Un extracto que solo trae movimientos de efectivo (como el Excel de la cuenta de MyInvestor, sin ISIN ni participaciones) da un error claro y no se carga: las posiciones de esa cuenta se pasan con `load_positions`, leídas del certificado de posiciones o de una captura.
 
@@ -131,7 +131,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 204 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 206 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
