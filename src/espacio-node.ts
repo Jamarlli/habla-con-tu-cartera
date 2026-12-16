@@ -126,18 +126,22 @@ export class EspacioCarpeta implements Espacio {
     // sin ISIN no cuentan: dos brókers pueden recibir la misma transferencia mensual
     const clave = (m: Movimiento) => `${m.fecha}|${m.tipo}|${m.isin}|${m.importe.toFixed(2)}`;
     const deFichero = (f: string) => cartera.movs.filter((m) => !m.origen && m.isin && cartera.filaReal(m.fila).fichero === f);
+    // al menos dos operaciones iguales: un plan de ahorro del mismo ETF puede ejecutarse el mismo día en dos brókers
+    const repiten = (a: string, b: string) => {
+      const x = new Set(deFichero(a).map(clave));
+      const y = deFichero(b).map(clave);
+      const comunes = y.filter((k) => x.has(k)).length;
+      return comunes >= 2 && comunes >= Math.min(x.size, y.length) / 2;
+    };
+    hojasNuevas.forEach((n, i) => {
+      const otro = hojasNuevas.slice(i + 1).find((m) => repiten(n.fichero, m.fichero));
+      if (otro) throw new Error(`${n.fichero} y ${otro.fichero} parecen el mismo extracto (o uno más reciente que el otro): carga solo uno.`);
+    });
     const solapan = new Set<string>();
-    for (const n of hojasNuevas) {
-      const mios = new Set(deFichero(n.fichero).map(clave));
-      for (const h of hojasAntes.filter((x) => !fuera(x.fichero))) {
-        const suyas = deFichero(h.fichero).map(clave);
-        const comunes = suyas.filter((k) => mios.has(k)).length;
-        if (comunes && comunes >= Math.min(mios.size, suyas.length) / 2) solapan.add(h.fichero);
-      }
-    }
+    for (const n of hojasNuevas) for (const h of hojasAntes.filter((x) => !fuera(x.fichero))) if (repiten(n.fichero, h.fichero)) solapan.add(h.fichero);
     if (solapan.size && !reemplazar)
       throw new Error(`Las operaciones nuevas repiten la mayoría de las de ${[...solapan].join(", ")}: parece el mismo extracto o uno más reciente. Para sustituirlo, vuelve a llamar con reemplazar: true.`);
-    if (reemplazar && hojasNuevas.length && !solapan.size && !hojasAntes.some((h) => hojasNuevas.some((n) => mismo(n.fichero, h.fichero))))
+    if (reemplazar && hojasNuevas.length && hojasAntes.length && !solapan.size && !hojasAntes.some((h) => hojasNuevas.some((n) => mismo(n.fichero, h.fichero))))
       throw new Error("Con reemplazar: true se sustituye el extracto anterior del mismo bróker, pero ningún fichero de movimientos cargado repite estas operaciones. Si es de otro bróker, cárgalo sin reemplazar.");
     if (solapan.size) {
       quitar = [...solapan];

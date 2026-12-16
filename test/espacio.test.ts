@@ -65,34 +65,40 @@ describe("carpeta de trabajo", () => {
 
   it("un fichero de movimientos por bróker: se suman, cada uno con su efectivo, y se cita su fila", async () => {
     const otro = join(dir, "otro-broker.csv");
-    writeFileSync(otro, "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-10-01;Ingreso;;Ingreso;;;EUR;500;0;0\n2026-10-02;Compra;US0378331005;Apple;2;200;EUR;400;1;0\n");
+    writeFileSync(otro, "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-10-01;Ingreso;;Ingreso;;;EUR;500;0;0\n2026-10-02;Compra;US0378331005;Apple;2;200;EUR;400;1;0\n2026-10-03;Compra;US0378331005;Apple;0.25;200;EUR;50;0;0\n");
     await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
     const antes = (ejecutar(ctx.cartera(), "get_positions", {}).datos as any).efectivo_eur;
     await ejecutarV2(ctx, "load_files", { rutas: [otro] });
-    expect(ctx.cartera().movs.length).toBe(79);
+    expect(ctx.cartera().movs.length).toBe(80);
     const p = ejecutar(ctx.cartera(), "get_positions", {}) as any;
-    expect(p.datos.efectivo_eur).toBeCloseTo(antes + 99, 2);
+    expect(p.datos.efectivo_eur).toBeCloseTo(antes + 49, 2);
     expect(p.datos.posiciones.some((x: any) => x.isin === "US0378331005")).toBe(true);
     const t = ejecutar(ctx.cartera(), "get_transactions", { isin: "US0378331005" }) as any;
     expect(JSON.stringify(t.datos)).toContain("3 de otro-broker.csv");
-    expect(t.fuentes).toContainEqual({ fichero: "otro-broker.csv", filas: [3] });
+    expect(t.fuentes).toContainEqual({ fichero: "otro-broker.csv", filas: [3, 4] });
     const o = ejecutar(ctx.cartera(), "get_overview", {}).datos as any;
     expect(o.ficheros_de_movimientos).toEqual(["Movimientos de la cartera.xlsx", "otro-broker.csv"]);
     // al volver a abrir la carpeta sale lo mismo
     const e2 = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
-    expect(e2.cartera().movs.length).toBe(79);
+    expect(e2.cartera().movs.length).toBe(80);
     // un extracto más reciente del segundo bróker sustituye solo al suyo
     const nuevo = join(dir, "otro-broker-dic.csv");
     writeFileSync(nuevo, readFileSync(otro, "utf8") + "2026-12-01;Ingreso;;Ingreso;;;EUR;100;0;0\n");
     await expect(ejecutarV2(ctx, "load_files", { rutas: [nuevo] })).rejects.toThrow(/otro-broker\.csv.*reemplazar: true/);
     await ejecutarV2(ctx, "load_files", { rutas: [nuevo], reemplazar: true });
-    expect(ctx.cartera().movs.length).toBe(80);
+    expect(ctx.cartera().movs.length).toBe(81);
     expect(readdirSync(join(dir, "datos"))).toEqual(expect.arrayContaining(["Movimientos de la cartera.xlsx", "otro-broker-dic.csv"]));
     expect(readdirSync(join(dir, "datos"))).not.toContain("otro-broker.csv");
     // reemplazar sin nada que sustituir es un error, no un borrado
     const tercero = join(dir, "tercero.csv");
     writeFileSync(tercero, "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-11-01;Ingreso;;Ingreso;;;EUR;10;0;0\n");
     await expect(ejecutarV2(ctx, "load_files", { rutas: [tercero], reemplazar: true })).rejects.toThrow(/otro bróker/);
+    // dos copias del mismo extracto en la misma llamada
+    const copia = join(dir, "tercero (1).csv");
+    copyFileSync(nuevo, copia);
+    const otra = join(dir, "otro-broker-dic (1).csv");
+    copyFileSync(nuevo, otra);
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [otra, copia], reemplazar: true })).rejects.toThrow(/mismo extracto.*carga solo uno/);
   });
 
   it("dos brókers con las mismas transferencias mensuales no parecen el mismo extracto", async () => {
