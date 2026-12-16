@@ -183,7 +183,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     nombre: "get_value_history",
     titulo: "Evolución del valor de la cartera",
     descripcion:
-      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (el último día con precios de mercado), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur.",
+      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur.",
     esquema: {
       desde: fecha.optional(),
       hasta: fecha.optional(),
@@ -200,8 +200,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const h = hasta ?? (masDias(p.hoy(), -1) < d ? d : masDias(p.hoy(), -1));
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const hi = await historia(c, p, d, h);
-      const { puntos, eventos, ...resumen } = valorHistorico(c, hi, frecuencia);
-      const datos = solo_resumen === true ? resumen : { ...resumen, puntos, eventos };
+      const { puntos, eventos, frecuencia: f, ...resumen } = valorHistorico(c, hi, frecuencia);
+      const datos = solo_resumen === true ? resumen : { ...resumen, frecuencia: f, puntos, eventos };
       return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...hi.avisos, AVISO_FUENTES]);
     },
   },
