@@ -127,6 +127,55 @@ export async function morningstar(red: Red, f: FichaMs, fondo: boolean, desde: s
   return { divisa: "EUR", puntos: h.map((x) => ({ fecha: x.EndDate, cierre: Number(x.Value) })).filter((p) => enRango(p, desde, hasta)) };
 }
 
+/** Clave pública con la que Morningstar sirve la ficha completa (la de los precios devuelve una lista vacía). */
+const MS_CLAVE_FICHA = "klr5zyak8x";
+
+/** Lo que se usa de la ficha de un fondo: % por clase y % por país dentro de cada parte. */
+export interface CarteraMs {
+  fecha: string | null;
+  nombre: string | null;
+  divisa: string | null;
+  /** % del fondo; null si Morningstar no da reparto. */
+  clases: { rv: number; rf: number; liquidez: number; otros: number } | null;
+  /** % dentro de la renta variable y de la renta fija (cada lista suma lo que Morningstar clasifica). */
+  paises: { rv: [string, number][]; rf: [string, number][] };
+  srri: number | null;
+  sri: number | null;
+}
+
+const dia10 = (s: unknown) => (typeof s === "string" && s.length >= 10 ? s.slice(0, 10) : null);
+const nums = (bv: { Type: string; Value: number }[] = []) => bv.filter((v) => Number.isFinite(v.Value) && v.Value !== 0);
+
+export async function morningstarCartera(red: Red, secId: string): Promise<CarteraMs> {
+  const r = await red.json(
+    `${MS}/${MS_CLAVE_FICHA}/security_details/${encodeURIComponent(secId)}?viewId=MFsnapshot&idtype=msid&responseViewFormat=json&languageId=es-ES&currencyId=EUR`,
+  );
+  const x = r?.[0];
+  if (!x) throw new SinDatos("Morningstar no tiene la ficha de ese producto");
+  const p = x.Portfolios?.[0];
+  const aa = p?.AssetAllocations?.find((a: any) => a.Type === "MorningStarDefault" && a.SalePosition === "N");
+  let clases: CarteraMs["clases"] = null;
+  const bv = nums(aa?.BreakdownValues);
+  if (bv.reduce((s, v) => s + v.Value, 0) >= 1) {
+    clases = { rv: 0, rf: 0, liquidez: 0, otros: 0 };
+    for (const v of bv) clases[v.Type === "1" ? "rv" : v.Type === "3" ? "rf" : v.Type === "7" ? "liquidez" : "otros"] += v.Value;
+  }
+  const parte = (t: string): [string, number][] =>
+    nums(p?.CountryExposure?.find((c: any) => c.Type === t && c.SalePosition === "N")?.BreakdownValues)
+      .filter((v) => v.Value > 0)
+      .map((v) => [v.Type, v.Value]);
+  const rango = (o: any) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
+  return {
+    fecha: dia10(p?.Date),
+    nombre: typeof x.Name === "string" ? x.Name : null,
+    divisa: x.Currency?.Id ?? null,
+    clases,
+    paises: { rv: parte("Equity"), rf: parte("Bond") },
+    srri: rango(x.CollectedSRRI) ?? rango(x.CalculatedSRRI),
+    sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
+  };
+}
+
 /** Yahoo da el cierre ajustado por desdoblamientos: se deshace con los desdoblamientos que trae. Peniques (GBp) a libras. */
 export async function yahoo(red: Red, simbolo: string, desde: string, hasta: string): Promise<Bruto> {
   const p1 = Date.parse(desde) / 1000 - 86400;

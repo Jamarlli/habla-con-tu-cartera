@@ -25,7 +25,7 @@ export function espacioFijo(motivo: string): Espacio {
 }
 
 const MANIFIESTO = "espacio.json";
-const esExcel = (f: string) => /^\.xlsx?$/i.test(extname(f));
+const esExcel = (f: string) => /^\.(xlsx?|csv)$/i.test(extname(f)); // el fichero de movimientos: Excel o CSV
 const esPdf = (f: string) => /^\.pdf$/i.test(extname(f));
 
 export class EspacioCarpeta implements Espacio {
@@ -73,7 +73,7 @@ export class EspacioCarpeta implements Espacio {
 
   async cargarFicheros(rutas: string[], reemplazar: boolean): Promise<string[]> {
     for (const r of rutas) {
-      if (!esExcel(r) && !esPdf(r)) throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls) y PDF.`);
+      if (!esExcel(r) && !esPdf(r)) throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
       if (!existsSync(r)) throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
     }
     const excels = rutas.filter(esExcel);

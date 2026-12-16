@@ -47,16 +47,23 @@ const CARGA: Llamada[] = [
   ["load_example", {}],
   ["clear_data", { confirmar: true }],
 ];
+// composición de los fondos en Morningstar y perfil frente a la cartera modelo del banco
+const NUEVAS: Llamada[] = [
+  ["get_exposure", { por: "grupo" }],
+  ["check_profile", {}],
+];
 const PRECIO: Llamada = ["get_price_history", { producto: "DE000A0S9GB0", desde: "2026-01-01", hasta: "2026-03-31" }];
 
 const LLAMADAS: Llamada[] = vacio
   ? [
       ["get_overview", {}],
       ["get_positions", {}, "error"],
+      ["check_profile", {}],
       PRECIO,
       ["load_example", {}],
       ...ONCE,
       ...PRECIOS,
+      ...NUEVAS,
       ["clear_data", { confirmar: true }],
       ["load_files", { rutas: [join(reto, "Movimientos de la cartera.xlsx")] }],
       ["get_positions", {}],
@@ -66,7 +73,7 @@ const LLAMADAS: Llamada[] = vacio
       ["get_positions", {}],
       ["clear_data", { confirmar: true }],
     ]
-  : [...ONCE, PRECIO, ...PRECIOS, ...CARGA.map(([n, a]): Llamada => [n, a, "error"])];
+  : [...ONCE, PRECIO, ...PRECIOS, ...NUEVAS, ...CARGA.map(([n, a]): Llamada => [n, a, "error"])];
 
 async function conectar(): Promise<Client> {
   const cliente = new Client({ name: "humo", version: "1.0.0" });
@@ -85,8 +92,9 @@ let fallos = 0;
 const cliente = await conectar();
 const { tools } = await cliente.listTools();
 console.log(`${tools.length} herramientas: ${tools.map((t) => t.name).join(", ")}`);
-if (tools.length !== 18) fallos++;
+if (tools.length !== 20) fallos++;
 let primerAbierto: string | undefined;
+let conDatos = !vacio;
 for (const [nombre, argsFijos, espera] of LLAMADAS) {
   const args = nombre === "simulate_sale" && destino && modo !== "http" && primerAbierto ? { isin: primerAbierto } : argsFijos;
   const t = performance.now();
@@ -97,6 +105,14 @@ for (const [nombre, argsFijos, espera] of LLAMADAS) {
   // las de precios dicen de qué fuente sale cada serie y si es oficial
   if (ok && !espera && nombre === "get_price_history") ok = ["gestora", "oficial", "no_oficial"].includes(JSON.parse(texto).datos.marca);
   if (ok && !espera && PRECIOS.some(([n]) => n === nombre)) ok = Object.values(JSON.parse(texto).datos.precios as Record<string, { marca?: string }>).every((p) => !!p.marca);
+  if (ok && !espera && nombre === "get_exposure") ok = JSON.parse(texto).datos.reparto.some((x: { grupo: string; peso_pct: number }) => x.grupo === "EE. UU." && x.peso_pct > 0);
+  // con el reto, la cartera modelo de la página 5; sin datos, el reparto real vacío
+  if (ok && !espera && nombre === "check_profile") {
+    const d = JSON.parse(texto).datos;
+    ok = d.preguntas.length > 0 && (conDatos ? typeof d.srri_medio === "number" : d.reparto_real === null) && (!conDatos || !!destino && modo !== "http" || d.cartera_modelo?.pagina === 5);
+  }
+  if (nombre === "load_example" && ok) conDatos = true;
+  if (nombre === "clear_data" && ok) conDatos = false;
   if (!ok) fallos++;
   console.log(`${ok ? "ok   " : "FALLO"} ${nombre}${espera === "error" ? " (debe dar error)" : ""} (${Math.round(performance.now() - t)} ms) ${texto.slice(0, 110).replace(/\s+/g, " ")}`);
 }

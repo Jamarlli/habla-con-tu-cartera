@@ -28,6 +28,16 @@ export class Red {
     this.peticiones = 0;
   }
 
+  /** Peticiones que quedan en esta consulta (Infinity sin tope). */
+  quedan(): number {
+    return (this.opciones.maxPeticiones ?? Infinity) - this.peticiones;
+  }
+
+  /** Con tope de peticiones (el Worker). */
+  get conTope(): boolean {
+    return this.opciones.maxPeticiones !== undefined;
+  }
+
   quedaTiempo(): boolean {
     return Date.now() - this.inicio < (this.opciones.plazoMs ?? 25_000);
   }

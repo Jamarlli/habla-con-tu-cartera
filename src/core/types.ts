@@ -52,7 +52,8 @@ export interface Resultado<T> {
 /** Datos ya leídos de una carpeta: es lo que se empaqueta para el Worker. */
 export interface Datos {
   /** Puede faltar si la cartera sale solo de capturas (o aún no hay nada cargado). */
-  movimientos?: { fichero: string; hoja: string; filas: Record<string, unknown>[]; filaCabecera: number };
+  /** `formato`: el de los números, si lo dice el fichero (un CSV con comas va con punto decimal). */
+  movimientos?: { fichero: string; hoja: string; filas: Record<string, unknown>[]; filaCabecera: number; formato?: "es" | "en" };
   capturas?: Captura[];
   cuenta: Record<string, string> | null;
   documentos: DocumentoPdf[];

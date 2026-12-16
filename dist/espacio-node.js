@@ -19,7 +19,7 @@ export function espacioFijo(motivo) {
     return { soloLectura: motivo, cargarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
 }
 const MANIFIESTO = "espacio.json";
-const esExcel = (f) => /^\.xlsx?$/i.test(extname(f));
+const esExcel = (f) => /^\.(xlsx?|csv)$/i.test(extname(f)); // el fichero de movimientos: Excel o CSV
 const esPdf = (f) => /^\.pdf$/i.test(extname(f));
 export class EspacioCarpeta {
     dir;
@@ -61,7 +61,7 @@ export class EspacioCarpeta {
     async cargarFicheros(rutas, reemplazar) {
         for (const r of rutas) {
             if (!esExcel(r) && !esPdf(r))
-                throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls) y PDF.`);
+                throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
             if (!existsSync(r))
                 throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
         }

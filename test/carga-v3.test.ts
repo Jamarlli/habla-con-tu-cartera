@@ -1,0 +1,141 @@
+// Lo que falló con ficheros de bancos de verdad: hojas que no empiezan en la fila 1, extractos de solo efectivo y el CSV de Trade Republic.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import * as XLSX from "xlsx";
+import { leerExcel as leer } from "../src/carga-node.js";
+import { EspacioCarpeta } from "../src/espacio-node.js";
+import { ejecutarV2, type Contexto } from "../src/tools-v2.js";
+import { ejecutar } from "../src/tools.js";
+import { Precios } from "../src/precios/index.js";
+import { CAB, cartera } from "./ayuda.js";
+
+const RAIZ = resolve(".");
+const PDF = join(RAIZ, "data", "reto", "Informes de estrategia", "04_Orvenza_Comite_Inversiones_18nov2026.pdf");
+const sinRed = new Precios({ fetch: async () => new Response("", { status: 404 }) });
+let dir: string;
+let ctx: Contexto & { espacio: EspacioCarpeta };
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "carga-"));
+  const espacio = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
+  ctx = { cartera: () => espacio.cartera(), precios: sinRed, espacio };
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+// con los documentos vacíos, como los datos de una carpeta
+const leerExcel = (buf: Buffer, f: string) => ({ ...leer(buf, f), documentos: [] });
+
+const libro = (filas: unknown[][], origen?: string) => {
+  const wb = XLSX.utils.book_new();
+  const ws = origen ? XLSX.utils.sheet_add_aoa(XLSX.utils.aoa_to_sheet([]), filas, { origin: origen }) : XLSX.utils.aoa_to_sheet(filas);
+  if (origen) {
+    // como los bancos: el rango de la hoja empieza donde empiezan los datos
+    const r = XLSX.utils.decode_range(ws["!ref"]!);
+    r.s.r = XLSX.utils.decode_cell(origen).r;
+    ws["!ref"] = XLSX.utils.encode_range(r);
+  }
+  XLSX.utils.book_append_sheet(wb, ws, "Movimientos");
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+};
+
+describe("hoja que no empieza en la fila 1", () => {
+  it("la cabecera se encuentra aunque el rango de la hoja empiece más abajo", () => {
+    const filas = [["Movimientos"], ["Titular", "Cliente de prueba"], ["Saldo", 100], [], CAB, ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 100, 0, 0]];
+    const buf = libro(filas, "A4");
+    const ws = XLSX.read(buf, { type: "buffer" }).Sheets.Movimientos;
+    expect(XLSX.utils.decode_range(ws["!ref"]!).s.r).toBe(3); // si no, la prueba no prueba nada
+    const d = leerExcel(buf, "x.xlsx");
+    expect(d.movimientos.filaCabecera).toBe(8);
+    const c = cartera(d);
+    expect(c.movs).toHaveLength(1);
+    expect(c.movs[0]).toMatchObject({ tipo: "Ingreso", importe: 100, fila: 9 });
+  });
+});
+
+describe("extracto de solo efectivo", () => {
+  // la forma del Excel de movimientos de una cartera automatizada: el fondo va en «Movimiento» y no hay ISIN ni participaciones
+  const extracto = () =>
+    libro(
+      [
+        ["Movimientos"],
+        ["Fecha Operación", "Fecha Valor", "Movimiento", "", "Importe", "Saldo"],
+        ["15/09/2026", "15/09/2026", "Aportacion a mi cartera", "", 250, 250],
+        ["16/09/2026", "16/09/2026", "VANGUARD US 500 STOCK INDEX I", "", -100, 150],
+        ["16/09/2026", "16/09/2026", "FIDELITY MSCI EUROPE INDEX P A", "", -50, 100],
+        ["16/09/2026", "16/09/2026", "ISHARES EMERGING MARKETS INDEX", "", -40, 60],
+      ],
+      "A3",
+    );
+
+  it("da un error que dice qué es y qué hacer, con el nombre del fichero", () => {
+    expect(() => cartera(leerExcel(extracto(), "Movimientos_MyInvestor.xlsx"))).toThrow(/^Movimientos_MyInvestor\.xlsx es un extracto de efectivo.*load_positions/);
+  });
+
+  it("load_files con él no cambia nada, y solo con los PDF sí carga", async () => {
+    const x = join(dir, "Movimientos_MyInvestor.xlsx");
+    writeFileSync(x, extracto());
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [x, PDF] })).rejects.toThrow(/extracto de efectivo/);
+    expect(readdirSync(dir)).not.toContain("datos"); // nada copiado
+    await ejecutarV2(ctx, "load_files", { rutas: [PDF] });
+    const o = ejecutar(ctx.cartera(), "get_overview", {}) as any;
+    expect(o.datos.movimientos).toBe(0);
+    expect(o.datos.documentos).toHaveLength(1);
+    expect(JSON.stringify(o)).toMatch(/load_positions/);
+  });
+
+  it("una hoja de solo efectivo con tipos conocidos sigue valiendo", () => {
+    const buf = libro([
+      ["Fecha", "Movimiento", "Importe"],
+      ["2026-01-01", "Ingreso", 100],
+      ["2026-02-01", "Retirada", 30],
+    ]);
+    expect(cartera(leerExcel(buf, "x.xlsx")).movs).toHaveLength(2);
+  });
+});
+
+describe("CSV de Trade Republic", () => {
+  const CABECERA =
+    '"datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"';
+  const fila = (d: string, cat: string, tipo: string, clase: string, nombre: string, symbol: string, shares: string, precio: string, importe: string, fee: string, tax: string) =>
+    [`${d}T10:00:00.000Z`, d, "DEFAULT", cat, tipo, clase, nombre, symbol, shares, precio, importe, fee, tax, "EUR", "", "", "", `${tipo} ${nombre}`, "id", "", "", "", ""].map((x) => `"${x}"`).join(",");
+  const CSV = [
+    CABECERA,
+    fila("2026-08-25", "CASH", "TRANSFER_INSTANT_INBOUND", "", "Cliente de prueba", "", "", "", "100.000000", "", ""),
+    fila("2026-08-26", "TRADING", "BUY", "STOCK", "Société Générale", "FR0000130809", "0.0034070000", "293.5500000000", "-1.00", "-1.00", ""),
+    fila("2026-08-26", "TRADING", "BUY", "STOCK", "Tesla", "US88160R1014", "0.0271670000", "298.1000000000", "-8.10", "", ""),
+    fila("2026-08-26", "CASH", "REFERRAL", "", "", "", "", "", "10.000000", "", "-1.90"),
+    fila("2026-10-01", "CASH", "INTEREST_PAYMENT", "", "", "", "", "", "0.770000", "", "-0.15"),
+  ].join("\n");
+
+  it("se lee con sus tipos, comisiones, impuestos y acentos", () => {
+    const d = leerExcel(Buffer.from("﻿" + CSV, "utf8"), "transactions.csv");
+    expect(d.movimientos.formato).toBe("en");
+    const c = cartera(d);
+    expect(c.movs.map((m) => m.tipo)).toEqual(["Ingreso", "Compra", "Compra", "Dividendo", "Dividendo"]);
+    const p = ejecutar(c, "get_positions", {}) as any;
+    const part = Object.fromEntries(p.datos.posiciones.map((x: any) => [x.isin, x.participaciones]));
+    expect(part).toEqual({ FR0000130809: 0.003407, US88160R1014: 0.027167 });
+    expect(p.datos.posiciones.find((x: any) => x.isin === "FR0000130809").producto).toBe("Société Générale");
+    // 100 − (1 + 1) − 8,10 + 10 − 1,90 + 0,77 − 0,15
+    expect(p.datos.efectivo_eur).toBe(98.62);
+    expect(c.avisosDatos.join(" ")).toMatch(/REFERRAL se ha contado como rendimiento/);
+    const f = ejecutar(c, "get_cash_flows", {}) as any;
+    expect(f.datos.totales.aportaciones_eur).toBe(100);
+    expect(c.movs.reduce((s, m) => s + m.retencion, 0)).toBeCloseTo(2.05, 6);
+  });
+
+  it("un ticker en «symbol» no se toma por ISIN", () => {
+    const csv = [CABECERA, fila("2026-08-25", "CASH", "TRANSFER_INSTANT_INBOUND", "", "", "", "", "", "50.00", "", ""), fila("2026-08-26", "TRADING", "BUY", "STOCK", "Tesla", "TSLA", "0.1", "100.0", "-10.00", "", "")].join("\n");
+    const c = cartera(leerExcel(Buffer.from(csv, "utf8"), "t.csv"));
+    expect(c.movs.find((m) => m.tipo === "Compra")!.isin).toBe("Tesla");
+  });
+
+  it("load_files acepta el CSV", async () => {
+    const x = join(dir, "transactions.csv");
+    writeFileSync(x, CSV);
+    await ejecutarV2(ctx, "load_files", { rutas: [x] });
+    expect(ctx.cartera().movs).toHaveLength(5);
+  });
+});

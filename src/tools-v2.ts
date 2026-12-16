@@ -6,7 +6,10 @@ import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
 import { ficheroCaptura, type Captura } from "./core/capturas.js";
-import type { Resultado } from "./core/types.js";
+import type { Fuente, Resultado } from "./core/types.js";
+import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
+import { PREGUNTAS, carteraModelo, perfilDe, type Perfil, type Reparto } from "./perfil.js";
+import { composiciones } from "./exposicion.js";
 
 /** La carpeta de trabajo del usuario (solo en local). */
 export interface Espacio {
@@ -38,6 +41,7 @@ export interface HerramientaV2 {
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f: string, n: number) => dia(Date.parse(f) + n * 86400_000);
 const pct = (x: number) => Math.round(x * 10000) / 100;
+const eur = (x: number) => Math.round(x * 100) / 100;
 const AVISO_FUENTES =
   "Precios de fuentes públicas (gestoras, bolsas, Morningstar, Yahoo, Boursorama; cambio del BCE), para uso personal y no comercial: di siempre de qué fuente sale cada precio y si es oficial.";
 
@@ -211,10 +215,178 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     },
   },
   {
+    nombre: "get_exposure",
+    titulo: "Exposición por país, grupo de países, divisa o clase de activo",
+    descripcion:
+      "Cuánto del patrimonio está en cada país (por dentro de los fondos), en cada grupo de países (EE. UU., fuera de EE. UU., Unión Europea, zona euro, OTAN, G7, Asia-Pacífico, emergentes…), en cada divisa o en cada clase de activo (renta variable, renta fija, liquidez, otros), en euros y en % del patrimonio. Sale de la última cartera publicada de cada fondo en Morningstar; una acción cuenta en el país de su ISIN. Con el detalle por producto (países principales, clases, si está cubierto a euros) y el enlace a cada ficha.",
+    esquema: {
+      por: z.enum(["pais", "grupo", "divisa", "clase"]).default("pais"),
+      fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
+    },
+    anotaciones: { readOnlyHint: true, openWorldHint: true },
+    conDatos: true,
+    ejecutar: async (ctx, { por, fecha: f }) => {
+      const p = precios(ctx);
+      const c = ctx.cartera();
+      const k = await composiciones(c, p, f);
+      const total = k.patrimonio;
+      const peso = (v: number) => (total > 0 ? pct(v / total) : null);
+      const grupos = new Map<string, number>();
+      for (const x of k.filas) {
+        const m = por === "clase" ? x.clases : por === "divisa" ? x.divisas : x.paises;
+        for (const [g, fr] of m) grupos.set(g, (grupos.get(g) ?? 0) + fr * x.valor);
+      }
+      let reparto: { grupo: string; iso3?: string; valor_eur: number; peso_pct: number | null }[];
+      if (por === "grupo") {
+        const conPais = [...grupos].filter(([g]) => /^[A-Z]{3}$/.test(g));
+        reparto = GRUPOS.map((gr) => {
+          const v = conPais.filter(([g]) => (gr.paises ? gr.paises.has(g) : g !== "USA")).reduce((s, [, x]) => s + x, 0);
+          return { grupo: gr.nombre, valor_eur: eur(v), peso_pct: peso(v) };
+        });
+        for (const [g, v] of grupos) if (!/^[A-Z]{3}$/.test(g)) reparto.push({ grupo: g, valor_eur: eur(v), peso_pct: peso(v) });
+      } else
+        reparto = [...grupos]
+          .sort((x, y) => y[1] - x[1])
+          .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v) }));
+      reparto = reparto.filter((r) => Math.abs(r.valor_eur) >= 0.005);
+      const avisos = [
+        "La composición de cada fondo es la última publicada (fecha en por_producto), no la de la fecha de las posiciones.",
+        ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU."] : []),
+        ...k.avisos,
+        ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
+      ];
+      const urls = [...new Set(k.filas.map((x) => x.fuente).filter((u): u is string => !!u))];
+      return res(
+        {
+          por,
+          fecha_posiciones: k.fecha,
+          patrimonio_eur: eur(total),
+          reparto,
+          por_producto: k.filas
+            .filter((x) => x.isin)
+            .map((x) => ({
+              isin: x.isin,
+              producto: x.producto,
+              valor_eur: eur(x.valor),
+              peso_pct: peso(x.valor),
+              composicion_fecha: x.fecha,
+              ficha: x.fuente,
+              divisa_cubierta: x.cubierta ? "EUR" : null,
+              clases: Object.fromEntries([...x.clases].map(([g, fr]) => [g, pct(fr)])),
+              principales: [...x.paises]
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 5)
+                .map(([g, fr]) => ({ pais: /^[A-Z]{3}$/.test(g) ? nombrePais(g) : g, iso3: /^[A-Z]{3}$/.test(g) ? g : null, peso_pct: pct(fr) })),
+              ...(x.sinDatos ? { sin_datos: x.sinDatos } : {}),
+            })),
+        },
+        [c.fuenteExcel(), ...urls.map((u) => ({ fichero: `Morningstar (${u})` }))],
+        k.fecha,
+        avisos,
+      );
+    },
+  },
+  {
+    nombre: "check_profile",
+    titulo: "Perfil de riesgo frente a lo que tiene",
+    descripcion:
+      "Compara la cartera con el perfil de riesgo del cliente (el de su test de idoneidad en los datos, o el que se pase) y con la cartera modelo que el banco publica para ese perfil en sus informes (documento y página): reparto real por clase de activo, el del modelo, la diferencia en puntos y el riesgo medio de lo que tiene (SRRI de 1 a 7, ponderado por valor). Devuelve también una lista de preguntas para revisar el perfil con el cliente. No es un consejo.",
+    esquema: {
+      perfil: z.string().optional().describe("conservador, moderado, equilibrado, dinámico o agresivo. Por defecto, el de los datos del cliente."),
+      fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
+    },
+    anotaciones: { readOnlyHint: true, openWorldHint: true },
+    conDatos: false,
+    ejecutar: async (ctx, { perfil: dado, fecha: f }) => {
+      const c = ctx.cartera();
+      const avisos: string[] = [];
+      let perfil: Perfil | null = null;
+      if (dado) {
+        perfil = perfilDe(dado);
+        if (!perfil) throw new Error(`«${dado}» no es un perfil conocido. Perfiles: conservador, moderado, equilibrado, dinámico, agresivo.`);
+      } else {
+        const t = c.campo("perfil");
+        perfil = perfilDe(t);
+        if (!perfil) avisos.push(t ? `El perfil de los datos («${t}») no es uno de los conocidos: pásalo con el argumento perfil.` : "Los datos no dicen el perfil de riesgo del cliente: pregúntaselo y pásalo con el argumento perfil.");
+      }
+      const modelo = carteraModelo(c);
+      const fila = perfil ? modelo?.filas.get(perfil) : undefined;
+      if (!modelo) avisos.push("Los informes del banco cargados no traen una cartera modelo por perfil.");
+      else if (perfil && !fila) avisos.push(`La cartera modelo del banco no tiene fila para el perfil ${perfil}: se dan todas.`);
+      const redondo = (r: Reparto) => ({ liquidez_pct: r.liquidez, renta_fija_pct: r.renta_fija, renta_variable_pct: r.renta_variable, otros_pct: r.otros });
+      const cartera_modelo = modelo
+        ? {
+            documento: modelo.documento,
+            titulo: modelo.titulo,
+            pagina: modelo.pagina,
+            columnas_originales: modelo.columnas_originales,
+            ...(fila
+              ? { perfil, valores_originales: fila.originales, ...redondo(fila.reparto) }
+              : { por_perfil: Object.fromEntries([...modelo.filas].map(([p, x]) => [p, { valores_originales: x.originales, ...redondo(x.reparto) }])) }),
+          }
+        : null;
+
+      let reparto_real = null;
+      let desviacion = null;
+      let srri_medio: number | null = null;
+      let indicadores: { isin: string; producto: string; srri: number | null; sri: number | null; peso_pct: number | null }[] = [];
+      let sin_indicador: { isin: string; producto: string; peso_pct: number | null }[] = [];
+      const fuentes: Fuente[] = [];
+      let a_fecha: string | null = null;
+      if (!c.movs.length) avisos.push("No hay posiciones cargadas: no se puede comparar el reparto real.");
+      else if (!ctx.precios) avisos.push("Este servidor no tiene acceso a Morningstar: no se puede calcular el reparto real.");
+      else {
+        const k = await composiciones(c, precios(ctx), f);
+        a_fecha = k.fecha;
+        avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...c.avisoPrecios(c.estado(k.fecha), k.fecha));
+        fuentes.push(c.fuenteExcel(), ...[...new Set(k.filas.map((x) => x.fuente).filter((u): u is string => !!u))].map((u) => ({ fichero: `Morningstar (${u})` })));
+        const total = k.patrimonio;
+        const peso = (v: number) => (total > 0 ? pct(v / total) : null);
+        const clase = (n: string) => k.filas.reduce((s, x) => s + (x.clases.get(n as any) ?? 0) * x.valor, 0);
+        const real = { liquidez: clase("Liquidez"), renta_fija: clase("Renta fija"), renta_variable: clase("Renta variable"), otros: clase("Otros") };
+        const sinDatos = clase(SIN_DATOS);
+        reparto_real = {
+          patrimonio_eur: eur(total),
+          liquidez_pct: peso(real.liquidez),
+          renta_fija_pct: peso(real.renta_fija),
+          renta_variable_pct: peso(real.renta_variable),
+          otros_pct: peso(real.otros),
+          ...(Math.abs(sinDatos) >= 0.005 ? { sin_datos_pct: peso(sinDatos) } : {}),
+        };
+        if (sinDatos >= 0.005) avisos.push("Parte del patrimonio no tiene composición («sin_datos_pct»): la comparación con el modelo es aproximada.");
+        if (fila && total > 0)
+          desviacion = Object.fromEntries(
+            (["liquidez", "renta_fija", "renta_variable", "otros"] as const).map((n) => [`${n}_puntos`, Math.round((pct(real[n] / total) - fila.reparto[n]) * 100) / 100]),
+          );
+        const productos = k.filas.filter((x): x is typeof x & { isin: string } => !!x.isin);
+        indicadores = productos.filter((x) => x.srri !== null).map((x) => ({ isin: x.isin, producto: x.producto, srri: x.srri, sri: x.sri, peso_pct: peso(x.valor) }));
+        sin_indicador = productos.filter((x) => x.srri === null).map((x) => ({ isin: x.isin, producto: x.producto, peso_pct: peso(x.valor) }));
+        // media ponderada por valor; el efectivo (positivo) cuenta como 1 si hay algún producto con SRRI
+        const con = productos.filter((x) => x.srri !== null).map((x) => [x.srri!, x.valor] as const);
+        const efectivo = k.filas.find((x) => x.producto === "Efectivo" && !x.isin)?.valor ?? 0;
+        if (con.length && efectivo > 0) con.push([1, efectivo]);
+        const pesos = con.reduce((s, [, v]) => s + v, 0);
+        srri_medio = pesos > 0 ? Math.round((con.reduce((s, [r, v]) => s + r * v, 0) / pesos) * 10) / 10 : null;
+        if (sin_indicador.length) avisos.push(`Sin SRRI en Morningstar (fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
+      }
+      if (modelo) fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });
+      avisos.push(
+        "El SRRI va de 1 (menos riesgo) a 7 y sale de Morningstar; el SRI del documento de datos fundamentales (KID) se da aparte por producto.",
+        "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.",
+      );
+      return res(
+        { perfil, srri_medio, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS },
+        fuentes,
+        a_fecha,
+        avisos,
+      );
+    },
+  },
+  {
     nombre: "load_files",
     titulo: "Cargar ficheros del cliente",
     descripcion:
-      "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls y .pdf. Con reemplazar: true sustituye el Excel anterior (conserva PDF y capturas). Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
+      "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls, .csv (movimientos) y .pdf. Con reemplazar: true sustituye el Excel anterior (conserva PDF y capturas). Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
     esquema: {
       rutas: z.array(z.string()).min(1).describe("Rutas completas de los ficheros."),
       reemplazar: z.boolean().default(false).describe("true para sustituir el Excel que ya hay."),

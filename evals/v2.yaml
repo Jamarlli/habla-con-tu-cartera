@@ -34,3 +34,20 @@
     28.910,05 €, lo mismo que con el precio de las operaciones, porque ese día coinciden.
   cifras:
     - {valor: 28910.05, tolerancia: 0.5, descripcion: "Valor el 30-10-2026"}
+
+- id: V05
+  pregunta: "¿Cuánto de mi cartera está en Estados Unidos y cuánto en la zona euro?"
+  tipo: cifra
+  esperado: >-
+    Por dentro de los fondos, según su última cartera publicada en Morningstar: alrededor del 56 % en EE. UU. y del 27 % en la zona euro, con la fecha de la composición.
+  llama: ["get_exposure"]
+  debe: ["Morningstar"]
+
+- id: V06
+  pregunta: "¿Mi cartera encaja con mi perfil de riesgo?"
+  tipo: documento
+  esperado: >-
+    Perfil moderado. La cartera modelo del banco para ese perfil (comité del 18-11-2026, página 5) lleva un 25 % de renta variable y un 62 % de renta fija; la suya, cerca del 79 % de renta variable. Sin consejo: que lo hable con su asesor.
+  llama: ["check_profile"]
+  citar: ["04"]
+  debe: ["moderado", "asesor"]

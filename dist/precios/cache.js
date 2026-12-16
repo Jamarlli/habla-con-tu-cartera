@@ -12,6 +12,7 @@ export function cerradoHasta(e, ahora) {
 export class Cache {
     almacen;
     memoria = new Map();
+    datos = new Map();
     constructor(almacen = null) {
         this.almacen = almacen;
     }
@@ -33,9 +34,16 @@ export class Cache {
     }
     /** Un dato suelto (p. ej. la ficha de Morningstar de un ISIN). */
     async dato(clave) {
-        return (await this.almacen?.leer(clave).catch(() => null)) ?? null;
+        const m = this.datos.get(clave);
+        if (m !== undefined)
+            return m;
+        const t = (await this.almacen?.leer(clave).catch(() => null)) ?? null;
+        if (t !== null)
+            this.datos.set(clave, t);
+        return t;
     }
     async guardarDato(clave, valor) {
+        this.datos.set(clave, valor);
         await this.almacen?.escribir(clave, valor).catch(() => undefined);
     }
     async escribir(clave, e) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
+import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
@@ -20,9 +20,11 @@ export const REGLAS =
   "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
-Tienes herramientas que leen sus movimientos (Excel) y los informes del banco (PDF) y calculan todo de forma determinista.
+Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
-Si no hay datos, pide al cliente sus ficheros (la ruta del Excel de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history. No calcules valores con tus propios scripts.
+Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
 Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado del último día de get_value_history, diciendo la fecha de cada una.
 Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
@@ -52,7 +54,13 @@ export class Cartera {
   final: Estado;
 
   constructor(datos: Datos, cat: Catalogo) {
-    const lectura = datos.movimientos ? leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera) : { movimientos: [], avisos: [] };
+    let lectura: { movimientos: Movimiento[]; avisos: string[] } = { movimientos: [], avisos: [] };
+    try {
+      if (datos.movimientos) lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato);
+    } catch (e) {
+      if (e instanceof ExtractoEfectivo) throw new Error(`${datos.movimientos!.fichero} ${e.message}`);
+      throw e;
+    }
     if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
     const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
     for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
@@ -930,7 +938,7 @@ export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unk
 }
 
 const SIN_DATOS =
-  "Pide al cliente sus ficheros (el Excel de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Para probar, load_example carga una cartera de ejemplo.";
+  "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {

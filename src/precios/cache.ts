@@ -25,6 +25,7 @@ export function cerradoHasta(e: Entrada, ahora: number): string {
 
 export class Cache {
   private memoria = new Map<string, Entrada>();
+  private datos = new Map<string, string>();
   constructor(private almacen: Almacen | null = null) {}
 
   async leer(clave: string): Promise<Entrada | null> {
@@ -43,10 +44,15 @@ export class Cache {
 
   /** Un dato suelto (p. ej. la ficha de Morningstar de un ISIN). */
   async dato(clave: string): Promise<string | null> {
-    return (await this.almacen?.leer(clave).catch(() => null)) ?? null;
+    const m = this.datos.get(clave);
+    if (m !== undefined) return m;
+    const t = (await this.almacen?.leer(clave).catch(() => null)) ?? null;
+    if (t !== null) this.datos.set(clave, t);
+    return t;
   }
 
   async guardarDato(clave: string, valor: string) {
+    this.datos.set(clave, valor);
     await this.almacen?.escribir(clave, valor).catch(() => undefined);
   }
 

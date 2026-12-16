@@ -21,17 +21,31 @@ const rel = (base, p) => relative(base, p).split(sep).join("/");
 /** Busca la hoja de movimientos: la que tenga cabeceras con «fecha» y «tipo». */
 function hojaMovimientos(wb) {
     for (const nombre of wb.SheetNames) {
-        const filas = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1, raw: true });
+        const ws = wb.Sheets[nombre];
+        const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true });
+        // las filas cuentan desde el principio del rango de la hoja, que no siempre es la fila 1
+        const inicio = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
         for (let i = 0; i < Math.min(filas.length, 10); i++) {
             if (esCabecera(filas[i] ?? [])) {
-                return { nombre, filaCabecera: i + 1 };
+                return { nombre, filaCabecera: inicio + i + 1 };
             }
         }
     }
     throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
 }
 export function leerExcel(buf, fichero) {
-    const wb = XLSX.read(buf, { type: "buffer" });
+    let wb;
+    let formato;
+    if (/\.csv$/i.test(fichero)) {
+        // en UTF-8 (si no, se pierden los acentos) y como texto: los números y fechas se leen después, como en el Excel
+        const texto = new TextDecoder("utf-8").decode(buf).replace(/^\uFEFF/, "");
+        const primera = texto.split(/\r?\n/, 1)[0];
+        if ((primera.match(/,/g) ?? []).length > (primera.match(/;/g) ?? []).length)
+            formato = "en";
+        wb = XLSX.read(texto, { type: "string", raw: true });
+    }
+    else
+        wb = XLSX.read(buf, { type: "buffer" });
     const { nombre, filaCabecera } = hojaMovimientos(wb);
     const ws = wb.Sheets[nombre];
     const filas = XLSX.utils.sheet_to_json(ws, { raw: true, range: filaCabecera - 1, defval: null });
@@ -42,7 +56,7 @@ export function leerExcel(buf, fichero) {
     const cuenta = nombreCuenta
         ? leerCuenta(XLSX.utils.sheet_to_json(wb.Sheets[nombreCuenta], { header: 1, raw: true }))
         : null;
-    return { movimientos: { fichero, hoja: nombre, filas, filaCabecera }, cuenta };
+    return { movimientos: { fichero, hoja: nombre, filas, filaCabecera, ...(formato ? { formato } : {}) }, cuenta };
 }
 export async function leerPdf(buf, fichero) {
     const pdf = await getDocumentProxy(new Uint8Array(buf));
@@ -50,7 +64,7 @@ export async function leerPdf(buf, fichero) {
     return { fichero, paginas: text };
 }
 /**
- * Lee una carpeta de datos: exactamente un .xlsx y cualquier número de .pdf (en subcarpetas también).
+ * Lee una carpeta de datos: exactamente un Excel o CSV de movimientos y cualquier número de .pdf (en subcarpetas también).
  * Con `espacio` (la carpeta de trabajo del usuario) el Excel puede faltar, la carpeta puede no existir aún
  * y se leen también las capturas (capturas/*.json).
  */
@@ -61,14 +75,14 @@ export async function cargarCarpeta(dir, espacio = false) {
         throw new Error(`No existe la carpeta de datos: ${dir}`);
     }
     const ficheros = listar(dir);
-    const xlsx = ficheros.filter((f) => /\.xlsx?$/i.test(f) && !/^~\$/.test(f.split(sep).pop()));
+    const xlsx = ficheros.filter((f) => /\.(xlsx?|csv)$/i.test(f) && !/^~\$/.test(f.split(sep).pop()));
     const capturas = espacio
         ? ficheros.filter((f) => rel(dir, f).startsWith("capturas/") && f.toLowerCase().endsWith(".json")).map((f) => JSON.parse(readFileSync(f, "utf8")))
         : [];
     if (xlsx.length !== 1 && !(espacio && xlsx.length === 0)) {
         throw new Error(xlsx.length === 0
-            ? `No hay ningún Excel de movimientos en ${dir}.`
-            : `Hay ${xlsx.length} Excel en ${dir} (${xlsx.map((f) => rel(dir, f)).join(", ")}); debe haber uno solo.`);
+            ? `No hay ningún Excel o CSV de movimientos en ${dir}.`
+            : `Hay ${xlsx.length} ficheros de movimientos (Excel o CSV) en ${dir} (${xlsx.map((f) => rel(dir, f)).join(", ")}); debe haber uno solo.`);
     }
     const base = xlsx.length ? leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0])) : { cuenta: null };
     const documentos = [];

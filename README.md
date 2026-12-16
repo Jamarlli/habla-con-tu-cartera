@@ -57,7 +57,9 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_price_history` | Precios de cierre de un producto (de la cartera o cualquier ISIN) entre dos fechas, con su fuente |
 | `get_value_history` | El valor de la cartera cada día con precios de mercado, lo aportado, la ganancia y un índice de rentabilidad que no se mueve con las aportaciones |
 | `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
-| `load_files` | Cargar el Excel y los PDF del cliente por su ruta (solo en local) |
+| `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
+| `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
+| `load_files` | Cargar el Excel (o el CSV) y los PDF del cliente por su ruta (solo en local) |
 | `load_positions` | Cargar lo que había en una cuenta, leído de una captura (solo en local) |
 | `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
 | `clear_data` | Borrar lo cargado (solo en local) |
@@ -86,6 +88,12 @@ Para cada producto se prueba primero la fuente más oficial y se usa la primera 
 
 Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra con las operaciones. Si ninguna fuente tiene un producto, se valora con el precio de su última operación y se avisa. Son fuentes públicas que se usan aquí para uso personal y sin ánimo comercial. `scripts/precios-vivo.ts` comprueba la cadena contra la red con precios conocidos.
 
+### Exposición y perfil
+
+`get_exposure` mira la última cartera publicada de cada fondo y ETF en Morningstar: qué parte es renta variable, renta fija, liquidez u otros, y en qué países está cada parte. El peso de cada país en el fondo es su peso en la parte multiplicado por lo que pesa esa parte. Una acción cuenta entera en el país de su ISIN; el oro y las materias primas, en «sin país» y en dólares; un fondo cubierto a euros, entero en euros. La composición es la última publicada, no la de la fecha de las posiciones, y se guarda un mes. En la versión web se piden como mucho dos fondos nuevos por pregunta (cada ficha pesa unos 600 KB); la siguiente pregunta sigue por donde se quedó.
+
+`check_profile` toma el perfil de la hoja Cuenta (o el que se le pase), busca en los informes del banco la tabla de carteras modelo por perfil (en el reto, la página 5 del comité del 18-11-2026) y la compara con el reparto real. El riesgo medio es el SRRI de Morningstar ponderado por valor, con el efectivo como 1. No da consejo: devuelve la diferencia y unas preguntas para hablarlo con el asesor.
+
 ### Capturas
 
 Con `load_positions`, cada posición de una captura entra como si se hubiera aportado ese día a su valor: la rentabilidad se cuenta desde la captura y la ganancia anterior se guarda aparte. Su coste es su valor en la captura, no el coste fiscal real, y las herramientas lo dicen. Un producto no puede estar a la vez en el Excel y en una captura.
@@ -100,12 +108,16 @@ El «Informe de la cartera.pdf» del material es de otro cliente: no nombra ning
 
 La hoja de movimientos se busca por sus cabeceras y acepta sinónimos y cabeceras largas («Fecha de operación», «Tipo de operación», «Nº de participaciones», «Valor liquidativo», «Importe comisión», «IRPF»…) en cualquier orden. Las filas pueden venir desordenadas o de la más reciente a la más antigua. Si falta el importe o el precio, se calcula; sin columna ISIN, cada producto se reconoce por su nombre. Los números valen en formato español o inglés, y las ventas en negativo. Además de los seis tipos del reto, entiende dividendos, gastos (custodia, comisiones, intereses deudores y sus devoluciones), retenciones en fila aparte y transferencias según su signo. Un traspaso que llega de otra entidad cuenta como aportación, no como ganancia; uno que sale y no vuelve en un mes, como retirada. Una venta de más, un traspaso sin pareja, otra divisa o un saldo que no cuadra no rompen nada: se avisa y se sigue.
 
+También lee el CSV de transacciones de Trade Republic (`symbol`, `shares`, `price`, `amount`, `tax`…): sus transferencias entran como aportaciones o retiradas, y el bono por invitar a alguien (REFERRAL) cuenta como rendimiento, no como dinero aportado. En una venta, el importe se toma bruto. Cada carpeta de trabajo tiene un solo fichero de movimientos.
+
+Un extracto que solo trae movimientos de efectivo (como el Excel de la cuenta de MyInvestor, sin ISIN ni participaciones) da un error claro y no se carga: las posiciones de esa cuenta se pasan con `load_positions`, leídas del certificado de posiciones o de una captura.
+
 Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región, sector y alias en castellano, con la fuente). Un producto sin ficha se clasifica por su nombre (ETF, ETC o fondo) o sale como «sin clasificar». Si la carpeta de datos trae su propio `catalogo.json`, se añade al anterior.
 
 ## Cómo está comprobado
 
-- `npm test`: 163 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
-- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 18 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
+- `npm test`: 180 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 20 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
 

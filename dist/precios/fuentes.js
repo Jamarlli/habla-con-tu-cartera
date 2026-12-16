@@ -88,6 +88,38 @@ export async function morningstar(red, f, fondo, desde, hasta) {
         throw new SinDatos("Morningstar no devuelve precios");
     return { divisa: "EUR", puntos: h.map((x) => ({ fecha: x.EndDate, cierre: Number(x.Value) })).filter((p) => enRango(p, desde, hasta)) };
 }
+/** Clave pública con la que Morningstar sirve la ficha completa (la de los precios devuelve una lista vacía). */
+const MS_CLAVE_FICHA = "klr5zyak8x";
+const dia10 = (s) => (typeof s === "string" && s.length >= 10 ? s.slice(0, 10) : null);
+const nums = (bv = []) => bv.filter((v) => Number.isFinite(v.Value) && v.Value !== 0);
+export async function morningstarCartera(red, secId) {
+    const r = await red.json(`${MS}/${MS_CLAVE_FICHA}/security_details/${encodeURIComponent(secId)}?viewId=MFsnapshot&idtype=msid&responseViewFormat=json&languageId=es-ES&currencyId=EUR`);
+    const x = r?.[0];
+    if (!x)
+        throw new SinDatos("Morningstar no tiene la ficha de ese producto");
+    const p = x.Portfolios?.[0];
+    const aa = p?.AssetAllocations?.find((a) => a.Type === "MorningStarDefault" && a.SalePosition === "N");
+    let clases = null;
+    const bv = nums(aa?.BreakdownValues);
+    if (bv.reduce((s, v) => s + v.Value, 0) >= 1) {
+        clases = { rv: 0, rf: 0, liquidez: 0, otros: 0 };
+        for (const v of bv)
+            clases[v.Type === "1" ? "rv" : v.Type === "3" ? "rf" : v.Type === "7" ? "liquidez" : "otros"] += v.Value;
+    }
+    const parte = (t) => nums(p?.CountryExposure?.find((c) => c.Type === t && c.SalePosition === "N")?.BreakdownValues)
+        .filter((v) => v.Value > 0)
+        .map((v) => [v.Type, v.Value]);
+    const rango = (o) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
+    return {
+        fecha: dia10(p?.Date),
+        nombre: typeof x.Name === "string" ? x.Name : null,
+        divisa: x.Currency?.Id ?? null,
+        clases,
+        paises: { rv: parte("Equity"), rf: parte("Bond") },
+        srri: rango(x.CollectedSRRI) ?? rango(x.CalculatedSRRI),
+        sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
+    };
+}
 /** Yahoo da el cierre ajustado por desdoblamientos: se deshace con los desdoblamientos que trae. Peniques (GBp) a libras. */
 export async function yahoo(red, simbolo, desde, hasta) {
     const p1 = Date.parse(desde) / 1000 - 86400;

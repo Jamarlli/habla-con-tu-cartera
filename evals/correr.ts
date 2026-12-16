@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import { RAIZ, prepararClaude } from "./claude.js";
 
 type Cifra = { valor: number; tolerancia: number; descripcion: string };
-type Pregunta = { id: string; pregunta: string; tipo: string; esperado: string; cifras?: Cifra[]; citar?: string[]; debe?: string[]; no_debe?: string[] };
+type Pregunta = { id: string; pregunta: string; tipo: string; esperado: string; cifras?: Cifra[]; citar?: string[]; debe?: string[]; no_debe?: string[]; llama?: string[] };
 
 const args = process.argv.slice(2);
 const opcion = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -90,6 +90,7 @@ function evaluar(p: Pregunta, r: Awaited<ReturnType<typeof correrClaude>>) {
   }
   for (const d of p.debe ?? []) if (!new RegExp(d, "i").test(r.final)) fallos.push(`no dice /${d}/`);
   for (const d of p.no_debe ?? []) if (new RegExp(d, "i").test(r.final)) fallos.push(`dice /${d}/`);
+  for (const h of p.llama ?? []) if (!r.llamadas.some((l) => l.nombre === h)) fallos.push(`no llama a ${h}`);
   const salidas = r.salidas.join("\n");
   // Pasajes que dieron las herramientas: documento, título y página.
   const pasajes = [...salidas.matchAll(/"documento":\s*"([^"]+)",\s*"titulo":\s*"([^"]*)"[^}]*?"pagina":\s*(\d+)/g)].map((m) => ({ doc: m[1], titulo: m[2], pagina: Number(m[3]) }));

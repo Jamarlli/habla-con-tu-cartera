@@ -11,14 +11,14 @@ export function normalizar(s) {
 const SINONIMOS = {
     fecha: ["fecha", "fecha operacion", "fecha valor", "date"],
     tipo: ["tipo", "tipo operacion", "operacion", "tipo de operacion", "tipo de movimiento", "movimiento", "type"],
-    isin: ["isin", "codigo isin"],
-    producto: ["producto", "nombre", "instrumento", "fondo", "descripcion", "concepto", "product"],
+    isin: ["isin", "codigo isin", "symbol"], // «symbol» (Trade Republic) solo vale si trae un ISIN
+    producto: ["producto", "nombre", "instrumento", "fondo", "descripcion", "concepto", "product", "name"],
     participaciones: ["participaciones", "titulos", "unidades", "acciones", "cantidad", "shares", "units"],
     precio: ["precio", "valor liquidativo", "vl", "precio unitario", "price"],
     divisa: ["divisa", "moneda", "currency"],
     importe: ["importe", "importe bruto", "efectivo", "amount"],
     comision: ["comision", "comisiones", "gastos", "fee", "fees"],
-    retencion: ["retencion irpf", "retencion", "retenciones", "irpf", "withholding"],
+    retencion: ["retencion irpf", "retencion", "retenciones", "irpf", "withholding", "tax"],
     saldo: ["saldo efectivo", "saldo", "saldo cuenta", "balance"],
 };
 /**
@@ -32,7 +32,7 @@ const NO_ES = {
     importe: /\b(movimiento|saldo|divisa|moneda|cambio)\b/,
     // «Importe en divisa» o «Efectivo en divisa» no; «Divisa importe» sí
     divisa: /^(importe|precio|efectivo|valor|contravalor|saldo)\b|\b(cambio|bruto|neto)\b|\ben (divisa|moneda)\b/,
-    tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|interes|efectivo|importe|divisa|moneda)\b/,
+    tipo: /\b(cambio|activo|producto|instrumento|fondo|valor|cuenta|account|interes|efectivo|importe|divisa|moneda)\b/,
     saldo: /\b(participaciones|titulos|acciones|unidades)\b/,
     participaciones: /\bsaldo\b/,
 };
@@ -82,12 +82,16 @@ const TIPO_POR_TEXTO = {
     comision: "Gasto",
     "comision de custodia": "Gasto",
     custodia: "Gasto",
+    referral: "Dividendo", // bono de invitación (Trade Republic): un rendimiento, no dinero aportado
 };
 /** Si no coincide exacto, por palabras: «Suscripción fondos», «Ingreso por transferencia», «Buy», «Reembolso por traspaso». */
 const TIPO_POR_PALABRAS = [
     [/\b(intereses|interes) (deudores?|de descubierto|de demora|negativos?)\b|\b(debit|overdraft|negative) interest\b/, "Gasto"],
     [/^(impuestos?|tasa)\b.*\b(transacciones|itf|timbre|actos)\b|\bstamp duty\b|\bftt\b/, "Gasto"],
     [/^(cargo (por |de )?)?(retencion|retenciones|withholding|irpf|impuestos?)\b/, "Retención"],
+    // Trade Republic: TRANSFER_INSTANT_INBOUND, TRANSFER_OUTBOUND… (dinero, no valores)
+    [/^transfer( instant)? inbound$/, "Ingreso"],
+    [/^transfer( instant)? outbound$/, "Retirada"],
     [/\btraspaso\b.*\b(salida|reembolso|emitido|origen)\b|\b(reembolso|venta)\b.*\btraspaso\b|\btransfer out\b/, "Traspaso salida"],
     [/\btraspaso\b.*\b(entrada|suscripcion|recibido|destino)\b|\b(suscripcion|compra)\b.*\btraspaso\b|\btransfer in\b/, "Traspaso entrada"],
     [/\b(dividendos?|cupon(es)?|intereses|interes|dividend|dividends|coupon|interest)\b/, "Dividendo"],
@@ -216,7 +220,12 @@ export const FILA = "__fila";
  * Convierte las filas de la hoja (objetos cabecera → valor) en movimientos.
  * `filaCabecera` es el número de fila de la cabecera en la hoja (normalmente 1).
  */
-export function leerMovimientos(filas, filaCabecera = 1) {
+/** El fichero es un extracto de solo efectivo: no sirve para calcular la cartera. */
+export class ExtractoEfectivo extends Error {
+}
+const ES_ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+/** `formatoDado`: el formato de los números si se sabe por el fichero (un CSV con comas va con punto decimal). */
+export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     const avisos = [];
     const cabeceras = [];
     for (const f of filas)
@@ -241,13 +250,18 @@ export function leerMovimientos(filas, filaCabecera = 1) {
     }
     if (!columnas.isin)
         avisos.push("La hoja no tiene columna ISIN: cada producto se identifica por su nombre.");
+    // una columna «symbol» puede traer tickers: lo que no tiene forma de ISIN se trata como vacío
+    const isinDeFila = (f) => {
+        const t = String((columnas.isin && f[columnas.isin]) ?? "").trim().toUpperCase();
+        return normalizar(columnas.isin ?? "") === "symbol" && !ES_ISIN.test(t) ? "" : t;
+    };
     // El formato se decide una vez por hoja, mirando todas sus celdas de texto.
     const textos = (cols) => filas.flatMap((f) => cols.map((c) => (columnas[c] ? f[columnas[c]] : null))).filter((x) => typeof x === "string");
     const numeros = textos(["importe", "participaciones", "precio", "comision", "retencion", "saldo"]);
     const en = numeros.filter((t) => /\d,\d{3}\.\d|^\D*-?\d+\.\d{1,2}\D*$/.test(t)).length;
     const es = numeros.filter((t) => /\d\.\d{3},\d|^\D*-?\d+,\d{1,2}\D*$/.test(t)).length;
-    const formato = en > es ? "en" : es > en ? "es" : null;
-    if (formato === "en")
+    const formato = formatoDado ?? (en > es ? "en" : es > en ? "es" : null);
+    if (formato === "en" && !formatoDado)
         avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
     const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m) => !!m);
     const mdy = fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
@@ -256,7 +270,7 @@ export function leerMovimientos(filas, filaCabecera = 1) {
     // Nombre del producto → ISIN, para las filas que traen el nombre pero no el ISIN.
     const isinDe = new Map();
     for (const f of filas) {
-        const i = String((columnas.isin && f[columnas.isin]) ?? "").trim().toUpperCase();
+        const i = isinDeFila(f);
         const n = String((columnas.producto && f[columnas.producto]) ?? "").trim();
         if (i && n && !isinDe.has(n))
             isinDe.set(n, i);
@@ -278,6 +292,10 @@ export function leerMovimientos(filas, filaCabecera = 1) {
     }
     const conSigno = negativas > positivas;
     const movimientos = [];
+    // para reconocer un extracto de solo efectivo: filas con fecha e importe, con tipo reconocido o no
+    let conTipo = 0;
+    let sinTipo = 0;
+    const bonos = [];
     filas.forEach((f, i) => {
         const fila = typeof f[FILA] === "number" ? f[FILA] : filaCabecera + 1 + i;
         const val = (c) => (columnas[c] ? f[columnas[c]] : undefined);
@@ -298,7 +316,7 @@ export function leerMovimientos(filas, filaCabecera = 1) {
             if (signo)
                 tipo = signo < 0 ? "Traspaso salida" : "Traspaso entrada";
         }
-        const sinValores = !String(val("isin") ?? "").trim() && aNumero(val("participaciones"), undefined, formato) === null && !/\bde (valores|titulos|acciones|participaciones)\b/.test(normalizar(tipoTxt));
+        const sinValores = !isinDeFila(f) && aNumero(val("participaciones"), undefined, formato) === null && !/\bde (valores|titulos|acciones|participaciones)\b/.test(normalizar(tipoTxt));
         if (!tipo && sinValores && /^(transferencia|transfer|bank transfer|movimiento de efectivo|efectivo)\b/.test(normalizar(tipoTxt))) {
             // «Transferencia», «Transferencia SEPA»: de dinero, no de valores. Si no dice si entra o sale, lo dice el signo.
             const n = normalizar(tipoTxt);
@@ -311,6 +329,13 @@ export function leerMovimientos(filas, filaCabecera = 1) {
                 if (signo)
                     tipo = signo < 0 ? "Retirada" : "Ingreso";
             }
+        }
+        const cuenta = aFecha(fechaTxt, mdy) !== null && aNumero(val("importe"), undefined, formato) !== null;
+        if (cuenta) {
+            if (tipo)
+                conTipo++;
+            else
+                sinTipo++;
         }
         if (!tipo) {
             avisos.push(`Fila ${fila}: tipo de movimiento desconocido «${tipoTxt}»; se ignora, así que su dinero no entra en las cuentas y el efectivo puede no cuadrar. Tipos válidos: ${TIPOS.join(", ")}.`);
@@ -382,7 +407,7 @@ export function leerMovimientos(filas, filaCabecera = 1) {
         }
         avisos.push(...avisosFila.map((a) => a.t));
         const producto = String(val("producto") ?? "").trim();
-        const isinTxt = String(val("isin") ?? "").trim().toUpperCase();
+        const isinTxt = isinDeFila(f);
         const necesitaIsin = ["Compra", "Venta", "Traspaso salida", "Traspaso entrada"].includes(tipo);
         const isin = isinTxt || (producto && (necesitaIsin || tipo === "Dividendo") ? (isinDe.get(producto) ?? (necesitaIsin ? producto : null)) : null);
         if (necesitaIsin && !isinTxt && isin && columnas.isin) {
@@ -396,6 +421,8 @@ export function leerMovimientos(filas, filaCabecera = 1) {
             avisos.push(`Fila ${fila}: ${tipo} sin participaciones válidas; se ignora.`);
             return;
         }
+        if (normalizar(tipoTxt) === "referral")
+            bonos.push(fila);
         movimientos.push({
             fila,
             fecha,
@@ -412,6 +439,10 @@ export function leerMovimientos(filas, filaCabecera = 1) {
             ...(estimadas ? { estimadas } : {}),
         });
     });
+    if (!columnas.isin && !columnas.participaciones && sinTipo > conTipo)
+        throw new ExtractoEfectivo("es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions.");
+    if (bonos.length)
+        avisos.push(`Filas ${bonos.join(", ")}: REFERRAL se ha contado como rendimiento (bono de invitación), no como dinero aportado.`);
     // Hoja de lo más reciente a lo más antiguo (por mayoría de filas, por si alguna va suelta):
     // dentro de un mismo día, la fila de abajo es la anterior.
     const porFila = [...movimientos].sort((a, b) => a.fila - b.fila);

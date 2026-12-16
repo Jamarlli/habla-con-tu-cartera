@@ -49,11 +49,14 @@ export function prepararClaude(nombre: string, datos?: string, espacio?: string)
   );
 
   /** Lanza una pregunta. La salida es stream-json: una línea JSON por mensaje. Con `sesion`, sigue esa conversación. */
-  return (pregunta: string, o: { modelo: string; sesion?: string; guardarSesion?: boolean }) =>
+  // `herramientas`: las integradas que puede usar (por defecto ninguna), p. ej. «Read» para leer los adjuntos.
+  // `carpetas`: dónde puede leer, además de su carpeta (p. ej. la de los adjuntos).
+  return (pregunta: string, o: { modelo: string; sesion?: string; guardarSesion?: boolean; herramientas?: string; carpetas?: string[] }) =>
     spawn(
       CLAUDE,
-      ["-p", "--model", o.modelo, "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--setting-sources", "project", // la carpeta no tiene ajustes: así no entra la configuración del usuario
-        "--system-prompt", SISTEMA, "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__cartera",
+      ["-p", "--model", o.modelo, "--tools", o.herramientas ?? "", "--strict-mcp-config", "--mcp-config", mcp, "--setting-sources", "project", // la carpeta no tiene ajustes: así no entra la configuración del usuario
+        "--system-prompt", SISTEMA, "--output-format", "stream-json", "--verbose", "--allowedTools", ["mcp__cartera", ...(o.herramientas ? o.herramientas.split(",") : [])].join(","),
+        ...(o.carpetas ?? []).flatMap((c) => ["--add-dir", c]),
         ...(o.sesion ? ["--resume", o.sesion] : []), ...(o.guardarSesion ? [] : ["--no-session-persistence"]),
         "--", pregunta], // tras «--»: una pregunta que empieza por «-» no es una opción
       { cwd: carpeta, shell: false, env: entorno },
