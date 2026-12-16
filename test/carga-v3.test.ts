@@ -184,3 +184,56 @@ describe("tipo de cada PDF", () => {
     expect(clasificar(doc("Comentario semanal de mercados"))).toBe("estrategia");
   });
 });
+
+describe("Transacciones de Degiro", () => {
+  const CSV_DEGIRO =
+    'Fecha,Hora,Producto,ISIN,Bolsa de referencia,Centro de ejecución,Número,Precio,,Valor local,,Valor EUR,Tipo de cambio,Comisión AutoFX,Costes de transacción y/o externos EUR,Total EUR,ID Orden\n' +
+    '02-06-2026,15:30,VANGUARD FTSE ALL-WORLD UCITS ETF,IE00BK5BQT80,XET,XETA,-4,"130,00",EUR,"520,00",EUR,"520,00",,"0,00","-1,00","519,00",def\n' +
+    '15-03-2026,10:02,VANGUARD FTSE ALL-WORLD UCITS ETF,IE00BK5BQT80,XET,XETA,10,"120,50",EUR,"-1205,00",EUR,"-1205,00",,"0,00","-1,00","-1206,00",abc\n';
+  it("el signo del número dice compra o venta; el dinero viene de fuera", async () => {
+    const x = join(dir, "Transactions.csv");
+    writeFileSync(x, CSV_DEGIRO);
+    await ejecutarV2(ctx, "load_files", { rutas: [x] });
+    const movs = ctx.cartera().movs;
+    expect(movs.map((m) => [m.fecha, m.tipo, m.participaciones, m.importe, m.comision])).toEqual([
+      ["2026-03-15", "Compra", 10, 1205, 1],
+      ["2026-06-02", "Venta", 4, 520, 1],
+    ]);
+    const p = ejecutar(ctx.cartera(), "get_positions", {}).datos as any;
+    expect(p.posiciones[0]).toMatchObject({ isin: "IE00BK5BQT80", participaciones: 6 });
+    const o = ejecutar(ctx.cartera(), "get_overview", {}).datos as any;
+    expect(o.totales_desde_el_inicio.aportaciones_eur).toBe(1206);
+  });
+});
+
+describe("CSV de Scalable y Lightyear", () => {
+  it("Scalable: las órdenes canceladas no cuentan", async () => {
+    const x = join(dir, "scalable.csv");
+    writeFileSync(
+      x,
+      "date;time;status;reference;description;assetType;type;isin;shares;price;amount;fee;tax;currency\n" +
+        "2026-05-02;10:00:00;Executed;R1;Deposit;Cash;Deposit;;;;1000,00;0,00;0,00;EUR\n" +
+        "2026-05-03;10:00:00;Executed;R2;iShares Core MSCI World;Security;Buy;IE00B4L5Y983;10;95,00;-950,00;-0,99;0,00;EUR\n" +
+        "2026-05-04;10:00:00;Cancelled;R3;iShares Core MSCI World;Security;Buy;IE00B4L5Y983;5;95,00;-475,00;0,00;0,00;EUR\n",
+    );
+    const r = (await ejecutarV2(ctx, "load_files", { rutas: [x] })) as any;
+    expect(ctx.cartera().movs.map((m) => m.tipo)).toEqual(["Ingreso", "Compra"]);
+    expect(JSON.stringify(r)).toMatch(/canceladas o rechazadas/);
+  });
+
+  it("Lightyear: Quantity y CCY", async () => {
+    const x = join(dir, "lightyear.csv");
+    writeFileSync(
+      x,
+      "Date,Reference,Ticker,ISIN,Type,Quantity,CCY,Price/share,Gross Amount,FX Rate,Fee,Net Amt.,Tax Amt.\n" +
+        "02/05/2026 10:00:00,D-1,,,Deposit,,EUR,,500.00,,0,500.00,\n" +
+        "03/05/2026 10:00:00,OR-1,VWCE,IE00BK5BQT80,Buy,3.000000000,EUR,130.00,390.00,,1.00,391.00,\n",
+    );
+    await ejecutarV2(ctx, "load_files", { rutas: [x] });
+    const movs = ctx.cartera().movs;
+    expect(movs.map((m) => [m.tipo, m.participaciones, m.divisa])).toEqual([
+      ["Ingreso", null, "EUR"],
+      ["Compra", 3, "EUR"],
+    ]);
+  });
+});
