@@ -148,6 +148,13 @@ describe("CSV de Trade Republic", () => {
     expect(cartera(leerExcel(buf, "banco.csv")).movs.map((m) => m.tipo)).toEqual(["Ingreso"]);
   });
 
+  it("un CSV con comas y números españoles entre comillas se lee por sus celdas", () => {
+    const csv = 'Fecha,Tipo,ISIN,Producto,Participaciones,Precio,Importe\n2026-01-01,Aportación,,,,,"1.000,00"\n2026-01-02,Compra,IE00B4L5Y983,Fondo,"12,345","81,00","1.000,00"\n';
+    const compra = cartera(leerExcel(Buffer.from(csv, "utf8"), "banco.csv")).movs.find((m) => m.tipo === "Compra")!;
+    expect(compra.participaciones).toBeCloseTo(12.345, 6);
+    expect(compra.importe).toBe(1000);
+  });
+
   it("load_files acepta el CSV", async () => {
     const x = join(dir, "transactions.csv");
     writeFileSync(x, CSV);

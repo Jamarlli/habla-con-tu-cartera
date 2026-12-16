@@ -24,10 +24,10 @@ export interface Composicion {
   sinDatos: string | null; // por qué no hay datos
 }
 
-/** Cubierto a euros: «hedged», «hdg», «cubierto», o «€ H» / «EUR H», y el nombre dice EUR o €. No vale «Class H» ni «USD Hedged». */
+/** Cubierto a euros: «hedged», «hdg», «cubierto», o «EUR H» / «EUR-H», y el nombre dice EUR o €. No vale «Class H» ni «USD Hedged». */
 export function cubiertaEur(...nombres: (string | null | undefined)[]): boolean {
   return nombres.some(
-    (n) => !!n && /(\b(hedged|hdg|cubiert[oa])\b|(€|\bEUR) H\b)/i.test(n) && /(\bEUR\b|€)/i.test(n) && !/\b(USD|GBP|CHF|JPY)[ -](hedged|hdg|H)\b/i.test(n),
+    (n) => !!n && /(\b(hedged|hdg|cubiert[oa])\b|(€|\bEUR)[ -]H\b)/i.test(n) && /(\bEUR\b|€)/i.test(n) && !/\b(USD|GBP|CHF|JPY)[ -](hedged|hdg|H)\b/i.test(n),
   );
 }
 
@@ -167,7 +167,7 @@ export async function composiciones(c: Cartera, p: Precios, fecha?: string): Pro
     const conIndicador = { ...base, fuente: r.url, fecha: r.m?.fecha ?? null, srri: r.m?.srri ?? null, sri: r.m?.sri ?? null, cubierta: cubiertaEur(x.producto, ficha?.nombre, r.m?.nombre) };
     if (conCartera(r.m)) filas.push(deCartera(conIndicador, r.m, avisos));
     else if (clase === "etc" || ficha?.clase === "materia prima")
-      filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico("USD") });
+      filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico(conIndicador.cubierta ? "EUR" : "USD") });
     else
       filas.push({
         ...conIndicador,

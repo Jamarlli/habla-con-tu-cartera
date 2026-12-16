@@ -65,14 +65,14 @@ const ctx = (c: Cartera, p: Precios | null): Contexto => ({ cartera: () => c, pr
 const llamar = async (cx: Contexto, n: string, a: unknown = {}) => (await ejecutarV2(cx, n, a)) as any;
 
 // 1000 € en FONDO, 500 € en oro, 300 € en Apple y 200 € de efectivo
-const sintetica = (cuenta?: unknown[][]) =>
+const sintetica = (cuenta?: unknown[][], apple = 300) =>
   cartera(
     excel(
       [
-        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 2000, 0, 0],
+        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 1700 + apple, 0, 0],
         ["2026-01-02", "Compra", FONDO, "Fondo Global EUR Hedged", 10, 100, "EUR", 1000, 0, 0],
         ["2026-01-02", "Compra", ORO, "Xetra-Gold", 5, 100, "EUR", 500, 0, 0],
-        ["2026-01-02", "Compra", ACCION, "Apple Inc", 3, 100, "EUR", 300, 0, 0],
+        ["2026-01-02", "Compra", ACCION, "Apple Inc", apple / 100, 100, "EUR", apple, 0, 0],
       ],
       undefined,
       cuenta,
@@ -165,6 +165,7 @@ describe("cobertura a euros", () => {
     expect(cubiertaEur("Vanguard U.S. Govt Bd Idx € H Acc")).toBe(true);
     expect(cubiertaEur("iShares Core S&P 500 EUR Hedged")).toBe(true);
     expect(cubiertaEur("Fondo RF cubierto EUR")).toBe(true);
+    expect(cubiertaEur("Amundi MSCI World EUR-H Acc")).toBe(true);
     expect(cubiertaEur("Fondo Class H EUR")).toBe(false);
     expect(cubiertaEur("iShares MSCI Europe USD Hedged")).toBe(false);
     expect(cubiertaEur("Fondo Global (EUR) USD Hedged")).toBe(false);
@@ -210,8 +211,15 @@ describe("check_profile", () => {
     // fondo 1000 y oro 500 con SRRI 5; efectivo 200 como 1; Apple sin SRRI, fuera
     expect(r.datos.srri_medio).toBe(Math.round(((5 * 1500 + 200) / 1700) * 10) / 10);
     expect(r.datos.sin_indicador.map((x: any) => x.isin)).toEqual([ACCION]);
+    expect(r.datos.srri_cubre_pct).toBe(85);
     expect(r.datos.cartera_modelo).toBeNull();
     expect(r.avisos.join(" ")).toMatch(/no traen una cartera modelo/);
+  });
+
+  it("sin riesgo medio si más de un 20 % del patrimonio no tiene SRRI", async () => {
+    const r = await llamar(ctx(sintetica(undefined, 1000), new Precios({ fetch: redFalsa(), ahora })), "check_profile", {});
+    expect(r.datos.srri_medio).toBeNull();
+    expect(r.avisos.join(" ")).toMatch(/No se da el riesgo medio/);
   });
 
   it("un perfil desconocido da error; sin datos devuelve el modelo y las preguntas", async () => {

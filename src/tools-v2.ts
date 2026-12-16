@@ -330,6 +330,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       let reparto_real = null;
       let desviacion = null;
       let srri_medio: number | null = null;
+      let srri_cubre_pct: number | null = null;
       let indicadores: { isin: string; producto: string; srri: number | null; sri: number | null; peso_pct: number | null }[] = [];
       let sin_indicador: { isin: string; producto: string; peso_pct: number | null }[] = [];
       const fuentes: Fuente[] = [];
@@ -368,7 +369,12 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         if (con.length && efectivo > 0) con.push([1, efectivo]);
         const pesos = con.reduce((s, [, v]) => s + v, 0);
         srri_medio = pesos > 0 ? Math.round((con.reduce((s, [r, v]) => s + r * v, 0) / pesos) * 10) / 10 : null;
-        if (sin_indicador.length) avisos.push(`Sin SRRI en Morningstar (fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
+        srri_cubre_pct = srri_medio === null ? null : peso(pesos);
+        const fuera = productos.filter((x) => x.srri === null).reduce((s, x) => s + x.valor, 0);
+        if (srri_medio !== null && total > 0 && fuera / total > 0.2) {
+          avisos.push(`No se da el riesgo medio: el ${peso(fuera)} % del patrimonio no tiene SRRI (las acciones no lo tienen) y la media saldría más baja de lo que es.`);
+          srri_medio = null;
+        } else if (sin_indicador.length) avisos.push(`Sin SRRI en Morningstar (fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
       }
       if (modelo) fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });
       avisos.push(
@@ -376,7 +382,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.",
       );
       return res(
-        { perfil, srri_medio, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS },
+        { perfil, srri_medio, srri_cubre_pct, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS },
         fuentes,
         a_fecha,
         avisos,

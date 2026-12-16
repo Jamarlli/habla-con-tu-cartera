@@ -267,7 +267,8 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   const numeros = textos(["importe", "participaciones", "precio", "comision", "retencion", "saldo"]);
   const en = numeros.filter((t) => /\d,\d{3}\.\d|^\D*-?\d+\.\d{1,2}\D*$/.test(t)).length;
   const es = numeros.filter((t) => /\d\.\d{3},\d|^\D*-?\d+,\d{1,2}\D*$/.test(t)).length;
-  const formato: FormatoNumero = formatoDado ?? (en > es ? "en" : es > en ? "es" : null);
+  // lo que dicen las celdas manda; el formato del fichero (un CSV con comas) solo si las celdas no lo dicen
+  const formato: FormatoNumero = (en > es ? "en" : es > en ? "es" : null) ?? formatoDado ?? null;
   if (formato === "en" && !formatoDado) avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
   const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m): m is RegExpMatchArray => !!m);
   const mdy = fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);

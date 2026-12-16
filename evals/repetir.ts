@@ -24,6 +24,7 @@ const [fichero, salida] = args.filter((a, i) => !a.startsWith("--") && !args[i -
 if (!fichero || !salida) throw new Error("Uso: repetir.ts <conversacion.json> <carpeta-salida> [--modelo opus] [--adjuntos carpeta]");
 const modelo = opcion("--modelo") ?? "opus";
 const conv = JSON.parse(readFileSync(fichero, "utf8")) as { nombre: string; inicio: "vacio" | "ejemplo"; turnos: Turno[] };
+if (!/^[\w-]+$/.test(conv.nombre)) throw new Error(`Nombre de conversación no válido: ${conv.nombre}`);
 
 function usoSemanal(): number | null {
   try {

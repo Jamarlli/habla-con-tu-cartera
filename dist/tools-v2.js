@@ -285,6 +285,7 @@ export const HERRAMIENTAS_V2 = [
             let reparto_real = null;
             let desviacion = null;
             let srri_medio = null;
+            let srri_cubre_pct = null;
             let indicadores = [];
             let sin_indicador = [];
             const fuentes = [];
@@ -325,13 +326,19 @@ export const HERRAMIENTAS_V2 = [
                     con.push([1, efectivo]);
                 const pesos = con.reduce((s, [, v]) => s + v, 0);
                 srri_medio = pesos > 0 ? Math.round((con.reduce((s, [r, v]) => s + r * v, 0) / pesos) * 10) / 10 : null;
-                if (sin_indicador.length)
+                srri_cubre_pct = srri_medio === null ? null : peso(pesos);
+                const fuera = productos.filter((x) => x.srri === null).reduce((s, x) => s + x.valor, 0);
+                if (srri_medio !== null && total > 0 && fuera / total > 0.2) {
+                    avisos.push(`No se da el riesgo medio: el ${peso(fuera)} % del patrimonio no tiene SRRI (las acciones no lo tienen) y la media saldría más baja de lo que es.`);
+                    srri_medio = null;
+                }
+                else if (sin_indicador.length)
                     avisos.push(`Sin SRRI en Morningstar (fuera de la media): ${sin_indicador.map((x) => x.producto).join("; ")}.`);
             }
             if (modelo)
                 fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });
             avisos.push("El SRRI va de 1 (menos riesgo) a 7 y sale de Morningstar; el SRI del documento de datos fundamentales (KID) se da aparte por producto.", "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.");
-            return res({ perfil, srri_medio, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS }, fuentes, a_fecha, avisos);
+            return res({ perfil, srri_medio, srri_cubre_pct, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS }, fuentes, a_fecha, avisos);
         },
     },
     {

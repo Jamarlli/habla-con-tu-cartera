@@ -90,9 +90,9 @@ Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra c
 
 ### Exposición y perfil
 
-`get_exposure` mira la última cartera publicada de cada fondo y ETF en Morningstar: qué parte es renta variable, renta fija, liquidez u otros, y en qué países está cada parte. El peso de cada país en el fondo es su peso en la parte multiplicado por lo que pesa esa parte. Una acción cuenta entera en el país de su ISIN; el oro y las materias primas, en «sin país» y en dólares; un fondo cubierto a euros, entero en euros. La composición es la última publicada, no la de la fecha de las posiciones, y se guarda un mes. En la versión web se piden como mucho dos fondos nuevos por pregunta (cada ficha pesa unos 600 KB); la siguiente pregunta sigue por donde se quedó.
+`get_exposure` mira la última cartera publicada de cada fondo y ETF en Morningstar: qué parte es renta variable, renta fija, liquidez u otros, y en qué países está cada parte. El peso de cada país en el fondo es su peso en la parte multiplicado por lo que pesa esa parte. Una acción cuenta entera en el país de su ISIN; el oro y las materias primas, en «sin país» y en dólares; un fondo cubierto a euros, entero en euros. La composición es la última publicada, no la de la fecha de las posiciones, y se guarda hasta fin de mes. En la versión web se piden como mucho dos fondos nuevos por pregunta (cada ficha pesa unos 600 KB); la siguiente pregunta sigue por donde se quedó.
 
-`check_profile` toma el perfil de la hoja Cuenta (o el que se le pase), busca en los informes del banco la tabla de carteras modelo por perfil (en el reto, la página 5 del comité del 18-11-2026) y la compara con el reparto real. El riesgo medio es el SRRI de Morningstar ponderado por valor, con el efectivo como 1. No da consejo: devuelve la diferencia y unas preguntas para hablarlo con el asesor.
+`check_profile` toma el perfil de la hoja Cuenta (o el que se le pase), busca en los informes del banco la tabla de carteras modelo por perfil (en el reto, la página 5 del comité del 18-11-2026) y la compara con el reparto real. El riesgo medio es el SRRI de Morningstar ponderado por valor, con el efectivo como 1; si más de un 20 % del patrimonio no tiene SRRI (las acciones no lo tienen), no se da. No da consejo: devuelve la diferencia y unas preguntas para hablarlo con el asesor.
 
 ### Capturas
 
@@ -116,7 +116,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 183 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 185 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 20 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.

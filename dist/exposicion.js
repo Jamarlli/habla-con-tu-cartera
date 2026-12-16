@@ -4,9 +4,9 @@ import { SIN_DATOS, SIN_PAIS, divisaPais, paisDeIsin } from "./core/paises.js";
 import { morningstarCartera, SinDatos } from "./precios/fuentes.js";
 import { claseDe } from "./precios/index.js";
 export const SIN_PAIS_ORO = "Sin país (oro/materias primas)";
-/** Cubierto a euros: «hedged», «hdg», «cubierto», o «€ H» / «EUR H», y el nombre dice EUR o €. No vale «Class H» ni «USD Hedged». */
+/** Cubierto a euros: «hedged», «hdg», «cubierto», o «EUR H» / «EUR-H», y el nombre dice EUR o €. No vale «Class H» ni «USD Hedged». */
 export function cubiertaEur(...nombres) {
-    return nombres.some((n) => !!n && /(\b(hedged|hdg|cubiert[oa])\b|(€|\bEUR) H\b)/i.test(n) && /(\bEUR\b|€)/i.test(n) && !/\b(USD|GBP|CHF|JPY)[ -](hedged|hdg|H)\b/i.test(n));
+    return nombres.some((n) => !!n && /(\b(hedged|hdg|cubiert[oa])\b|(€|\bEUR)[ -]H\b)/i.test(n) && /(\bEUR\b|€)/i.test(n) && !/\b(USD|GBP|CHF|JPY)[ -](hedged|hdg|H)\b/i.test(n));
 }
 const sumar = (m, k, v) => v && m.set(k, (m.get(k) ?? 0) + v);
 const unico = (k) => new Map([[k, 1]]);
@@ -144,7 +144,7 @@ export async function composiciones(c, p, fecha) {
         if (conCartera(r.m))
             filas.push(deCartera(conIndicador, r.m, avisos));
         else if (clase === "etc" || ficha?.clase === "materia prima")
-            filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico("USD") });
+            filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico(conIndicador.cubierta ? "EUR" : "USD") });
         else
             filas.push({
                 ...conIndicador,

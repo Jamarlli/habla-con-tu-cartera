@@ -109,7 +109,7 @@ for (const [nombre, argsFijos, espera] of LLAMADAS) {
   // con el reto, la cartera modelo de la página 5; sin datos, el reparto real vacío
   if (ok && !espera && nombre === "check_profile") {
     const d = JSON.parse(texto).datos;
-    ok = d.preguntas.length > 0 && (conDatos ? typeof d.srri_medio === "number" : d.reparto_real === null) && (!conDatos || (modo !== "http" && !!destino && !/reto/.test(destino)) || d.cartera_modelo?.pagina === 5);
+    ok = d.preguntas.length > 0 && (conDatos ? typeof d.srri_medio === "number" || typeof d.srri_cubre_pct === "number" : d.reparto_real === null) && (!conDatos || (modo !== "http" && !!destino && !/reto/.test(destino)) || d.cartera_modelo?.pagina === 5);
   }
   if (nombre === "load_example" && ok) conDatos = true;
   if (nombre === "clear_data" && ok) conDatos = false;
