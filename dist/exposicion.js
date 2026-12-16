@@ -58,14 +58,14 @@ async function cartaMs(p, isin, clase, pedido) {
     return { m: null, url };
 }
 /** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: Morningstar no lo tiene). */
-export async function fichaFondo(p, isin) {
-    const pedido = { nuevos: 0, tope: [], errores: [] };
+/** `pedido` se comparte entre los productos de una misma llamada (el tope del Worker es por llamada). */
+export async function fichaFondo(p, isin, pedido) {
     for (const clase of ["fondo", "etf"]) {
         const r = await cartaMs(p, isin, clase, pedido);
         if (r === "tope")
             return r;
         if (r.url)
-            return { m: r.m, url: r.url, error: pedido.errores.length > 0 };
+            return { m: r.m, url: r.url, error: pedido.errores.includes(isin) };
     }
     return null;
 }

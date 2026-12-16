@@ -44,7 +44,7 @@ function conCartera(m: CarteraMs | null): m is CarteraMs & { clases: NonNullable
   return !(rv + rf + liquidez < 1 && otros > 0 && !m.paises.rv.length && !m.paises.rf.length);
 }
 
-interface Pedido {
+export interface Pedido {
   nuevos: number;
   tope: string[];
   errores: string[];
@@ -85,12 +85,12 @@ async function cartaMs(p: Precios, isin: string, clase: ReturnType<typeof claseD
 }
 
 /** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: Morningstar no lo tiene). */
-export async function fichaFondo(p: Precios, isin: string): Promise<{ m: CarteraMs | null; url: string; error: boolean } | "tope" | null> {
-  const pedido: Pedido = { nuevos: 0, tope: [], errores: [] };
+/** `pedido` se comparte entre los productos de una misma llamada (el tope del Worker es por llamada). */
+export async function fichaFondo(p: Precios, isin: string, pedido: Pedido): Promise<{ m: CarteraMs | null; url: string; error: boolean } | "tope" | null> {
   for (const clase of ["fondo", "etf"] as const) {
     const r = await cartaMs(p, isin, clase, pedido);
     if (r === "tope") return r;
-    if (r.url) return { m: r.m, url: r.url, error: pedido.errores.length > 0 };
+    if (r.url) return { m: r.m, url: r.url, error: pedido.errores.includes(isin) };
   }
   return null;
 }

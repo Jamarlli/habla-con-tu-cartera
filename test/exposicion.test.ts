@@ -175,6 +175,17 @@ describe("get_exposure", () => {
     await expect(ejecutarV2(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {})).rejects.toThrow(/isines/);
   });
 
+  it("get_fund_fees con ISIN respeta en el Worker el tope de 2 fichas nuevas por llamada", async () => {
+    const vacia = cartera({ documentos: [] } as any);
+    const cache = new Cache();
+    const nueva = () => new Precios({ fetch: redFalsa(), ahora, cache, maxPeticiones: 40 });
+    const isines = [FONDO, FONDO2, FONDO3];
+    const r1 = await llamar(ctx(vacia, nueva()), "get_fund_fees", { isines });
+    expect(r1.datos.productos.filter((x: any) => x.sin_datos).map((x: any) => x.isin)).toEqual([FONDO3]);
+    const r2 = await llamar(ctx(vacia, nueva()), "get_fund_fees", { isines });
+    expect(r2.datos.productos.filter((x: any) => x.sin_datos)).toEqual([]);
+  });
+
   it("sin movimientos pide datos", async () => {
     const vacia = cartera({ documentos: [] } as any);
     await expect(ejecutarV2(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", {})).rejects.toThrow();
