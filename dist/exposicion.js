@@ -57,8 +57,7 @@ async function cartaMs(p, isin, clase, pedido) {
     await p.cache.guardarDato(clave, JSON.stringify({ sin: true, hasta }));
     return { m: null, url };
 }
-/** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: Morningstar no lo tiene). */
-/** `pedido` se comparte entre los productos de una misma llamada (el tope del Worker es por llamada). */
+/** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: no encontrado o sin respuesta). `pedido` se comparte entre los productos de una misma llamada: el tope del Worker es por llamada. */
 export async function fichaFondo(p, isin, pedido) {
     for (const clase of ["fondo", "etf"]) {
         const r = await cartaMs(p, isin, clase, pedido);

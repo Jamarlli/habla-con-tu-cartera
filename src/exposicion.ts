@@ -84,8 +84,7 @@ async function cartaMs(p: Precios, isin: string, clase: ReturnType<typeof claseD
   return { m: null, url };
 }
 
-/** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: Morningstar no lo tiene). */
-/** `pedido` se comparte entre los productos de una misma llamada (el tope del Worker es por llamada). */
+/** La ficha de un fondo o ETF cualquiera, esté o no en la cartera (null: no encontrado o sin respuesta). `pedido` se comparte entre los productos de una misma llamada: el tope del Worker es por llamada. */
 export async function fichaFondo(p: Precios, isin: string, pedido: Pedido): Promise<{ m: CarteraMs | null; url: string; error: boolean } | "tope" | null> {
   for (const clase of ["fondo", "etf"] as const) {
     const r = await cartaMs(p, isin, clase, pedido);

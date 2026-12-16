@@ -424,7 +424,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           const isin = i.trim().toUpperCase();
           const r = await fichaFondo(p, isin, pedido);
           if (r === "tope") productos.push({ isin, sin_datos: "no se ha podido pedir en esta consulta: vuelve a preguntar" });
-          else if (!r) productos.push({ isin, sin_datos: "Morningstar no lo tiene como fondo ni como ETF" });
+          else if (!r) productos.push({ isin, sin_datos: "no se ha encontrado en Morningstar como fondo ni como ETF (o no ha respondido)" });
           else if (!r.m) productos.push({ ...fila(isin, null, null, r.url), sin_datos: r.error ? "Morningstar no ha respondido" : "Morningstar no da su ficha o no trae los gastos" });
           else productos.push(fila(isin, r.m.nombre, r.m, r.url));
         }
@@ -433,8 +433,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         if (!c.movs.length) throw new Error("No hay datos cargados: pasa los ISIN de los fondos (isines) o carga primero los datos del cliente.");
         const k = await composiciones(c, p, f);
         a_fecha = k.fecha;
-        // de los avisos de la composición, solo los de fichas que no se han podido pedir
-        avisos.push(...k.avisos.filter((a) => /^(Sin composición en esta consulta|Morningstar no ha respondido)/.test(a)));
+        if (k.avisos.some((a) => /^(Sin composición en esta consulta|Morningstar no ha respondido)/.test(a)))
+          avisos.push("Algún fondo no se ha podido consultar en esta llamada (mira «sin_datos»): vuelve a preguntar, lo ya consultado se guarda.");
         // las acciones no tienen gastos corrientes; el efectivo, tampoco
         const fondos = k.filas.filter((x): x is typeof x & { isin: string } => !!x.isin && (!!x.fuente || !!x.sinDatos || x.clases.has("Otros")));
         const acciones = k.filas.filter((x) => x.isin && !fondos.includes(x as (typeof fondos)[number])).map((x) => x.producto);
@@ -443,7 +443,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         const con = fondos.filter((x) => x.gastos !== null);
         coste = con.length ? eur(con.reduce((s, x) => s + (x.valor * x.gastos!) / 100, 0)) : null;
         if (con.length < fondos.length) avisos.push("El total no incluye los fondos sin gastos en esta consulta (mira «sin_datos»).");
-        avisos.push("El coste en euros es una estimación: el % por el valor a la fecha de los datos.");
+        avisos.push("El coste en euros es una estimación: el % de gastos de hoy por el valor de cada fondo a la fecha de las posiciones.");
       }
       const ceros = (productos as { producto?: string | null; isin: string; gastos_corrientes_pct?: number | null }[]).filter((x) => x.gastos_corrientes_pct === 0);
       if (ceros.length) avisos.push(`Morningstar da 0 % de gastos a ${ceros.map((x) => x.producto ?? x.isin).join("; ")}: puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales.`);
