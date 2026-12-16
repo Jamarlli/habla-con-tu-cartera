@@ -740,11 +740,14 @@ export const HERRAMIENTAS = [
             REGLAS,
         esquema: {
             isin: z.string().min(1).describe("ISIN o nombre del producto, o «todo» para vender toda la cartera"),
-            participaciones: z.number().positive().optional(),
-            importe_eur: z.number().positive().optional().describe("Importe bruto a vender, en euros"),
-            precio: z.number().positive().optional().describe("Precio supuesto de venta por participación; si no se da, el último conocido"),
+            participaciones: z.number().min(0).optional(),
+            importe_eur: z.number().min(0).optional().describe("Importe bruto a vender, en euros"),
+            precio: z.number().min(0).optional().describe("Precio supuesto de venta por participación; si no se da, el último conocido"),
         },
         ejecutar: (c, { isin, participaciones, importe_eur, precio }) => {
+            for (const [k, v] of Object.entries({ participaciones, importe_eur, precio }))
+                if (v === 0)
+                    throw new Error(`${k} tiene que ser mayor que 0.`);
             const fiscal = c.campo("fiscal", "impuesto") ?? "";
             const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
             const n = normalizar(isin);

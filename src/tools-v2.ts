@@ -7,7 +7,6 @@ import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
 import { ficheroCaptura, type Captura } from "./core/capturas.js";
 import type { Fuente, Resultado } from "./core/types.js";
-import { aNumero } from "./core/movimientos.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe, type Perfil, type Reparto } from "./perfil.js";
 import { composiciones, fichaFondo, type Pedido } from "./exposicion.js";
@@ -88,24 +87,13 @@ async function buscarPorNombre(p: Precios, nombre: string): Promise<{ isin: stri
   return [...out.values()];
 }
 
-// Las cifras pueden venir tal como salen en la pantalla («1.234,56 €»): las convierte el servidor.
-const cifra = z.union([z.number(), z.string()]);
-
-function leerCifra(v: number | string | undefined, campo: string, formato: "es" | "en", min?: "positiva" | "no negativa"): number | undefined {
-  if (v === undefined) return undefined;
-  const n = aNumero(v, undefined, formato);
-  if (n === null) throw new Error(`${campo}: no entiendo «${v}» como cifra.`);
-  if ((min === "positiva" && n <= 0) || (min === "no negativa" && n < 0)) throw new Error(`${campo}: «${v}» tiene que ser ${min}.`);
-  return n;
-}
-
 const posicion = z.object({
   isin: z.string().optional().describe("ISIN (12 caracteres). Si la captura lo enseña, pásalo siempre."),
   nombre: z.string().optional().describe("Nombre del producto tal como sale en la captura."),
-  participaciones: cifra.optional(),
-  valor_eur: cifra.describe("Valor de la posición en euros en la captura (número, o el texto tal cual sale: «1.234,56 €»)."),
-  ganancia_eur: cifra.optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
-  coste_eur: cifra.optional().describe("Importe invertido que enseña la captura."),
+  participaciones: z.number().min(0).optional(),
+  valor_eur: z.number().min(0).describe("Valor de la posición en euros en la captura, como número (1.234,56 € → 1234.56)."),
+  ganancia_eur: z.number().optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
+  coste_eur: z.number().optional().describe("Importe invertido que enseña la captura."),
   mercado: z.string().optional().describe("Bolsa (MIC, p. ej. XETR, XMAD) si es un ETF o una acción y la captura lo dice."),
   tipo: z.enum(["fondo", "etf", "etc", "accion"]).optional(),
   fecha_precio: fecha.optional().describe("Fecha del precio de esta posición si el documento la da y es anterior a la de la captura (p. ej. un fondo valorado a un día antes)."),
@@ -522,9 +510,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       cuenta: z.string().describe("Nombre de la cuenta o entidad (p. ej. «MyInvestor»)."),
       fecha: fecha.describe("Fecha de la captura."),
       posiciones: z.array(posicion).min(1),
-      efectivo_eur: cifra.optional(),
-      total_eur: cifra.optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
-      formato_cifras: z.enum(["es", "en"]).default("es").describe("Cómo escribe las cifras la pantalla, si se pasan como texto: es = 1.234,56; en = 1,234.56 (app en inglés)."),
+      efectivo_eur: z.number().min(0).optional(),
+      total_eur: z.number().min(0).optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
     conDatos: false,
@@ -538,18 +525,11 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin!));
       const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin!, m.origen!]));
       const posiciones: Captura["posiciones"] = [];
-      const fmt = a.formato_cifras as "es" | "en";
-      const efectivo = leerCifra(a.efectivo_eur, "efectivo_eur", fmt, "no negativa");
-      const total = leerCifra(a.total_eur, "total_eur", fmt, "positiva");
-      for (const y of a.posiciones as z.infer<typeof posicion>[]) {
-        const campo = (c: string) => `${y.nombre ?? y.isin ?? "posición"}, ${c}`;
-        const x = {
-          ...y,
-          participaciones: leerCifra(y.participaciones, campo("participaciones"), fmt, "positiva"),
-          valor_eur: leerCifra(y.valor_eur, campo("valor_eur"), fmt, "positiva")!,
-          ganancia_eur: leerCifra(y.ganancia_eur, campo("ganancia_eur"), fmt),
-          coste_eur: leerCifra(y.coste_eur, campo("coste_eur"), fmt),
-        };
+      const efectivo: number | undefined = a.efectivo_eur;
+      const total: number | undefined = a.total_eur;
+      if (total === 0) throw new Error("total_eur tiene que ser mayor que 0.");
+      for (const x of a.posiciones as z.infer<typeof posicion>[]) {
+        if (x.valor_eur === 0 || x.participaciones === 0) throw new Error(`${x.nombre ?? x.isin}: el valor y las participaciones tienen que ser mayores que 0.`);
         let isin = x.isin?.trim().toUpperCase();
         let nombre = x.nombre ?? "";
         let clase: Clase | undefined = x.tipo;
@@ -639,10 +619,11 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     titulo: "Borrar los datos cargados",
     descripcion:
       "Con el ejemplo cargado, lo quita y vuelve a los datos guardados del cliente. Si no, borra de la carpeta de trabajo lo que cargó el servidor (Excel, PDF y capturas). Pide confirmación al cliente antes.",
-    esquema: { confirmar: z.literal(true).describe("true, tras confirmarlo con el cliente.") },
+    esquema: { confirmar: z.boolean().describe("true, tras confirmarlo con el cliente.") },
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
-    ejecutar: async (ctx) => {
+    ejecutar: async (ctx, { confirmar }) => {
+      if (confirmar !== true) throw new Error("Pide confirmación al cliente y vuelve a llamar con confirmar: true.");
       const msg = await espacio(ctx).borrar();
       return res({ hecho: msg }, [], null, []);
     },
