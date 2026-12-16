@@ -7,6 +7,7 @@ import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
 import { ficheroCaptura, type Captura } from "./core/capturas.js";
 import type { Fuente, Resultado } from "./core/types.js";
+import { aNumero } from "./core/movimientos.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe, type Perfil, type Reparto } from "./perfil.js";
 import { composiciones, fichaFondo, type Pedido } from "./exposicion.js";
@@ -86,13 +87,24 @@ async function buscarPorNombre(p: Precios, nombre: string): Promise<{ isin: stri
   return [...out.values()];
 }
 
+// Las cifras pueden venir tal como salen en la pantalla («1.234,56 €»): las convierte el servidor.
+const cifra = z.union([z.number(), z.string()]);
+
+function leerCifra(v: number | string | undefined, campo: string, min?: "positiva" | "no negativa"): number | undefined {
+  if (v === undefined) return undefined;
+  const n = aNumero(v, undefined, "es");
+  if (n === null) throw new Error(`${campo}: no entiendo «${v}» como cifra.`);
+  if ((min === "positiva" && n <= 0) || (min === "no negativa" && n < 0)) throw new Error(`${campo}: «${v}» tiene que ser ${min}.`);
+  return n;
+}
+
 const posicion = z.object({
   isin: z.string().optional().describe("ISIN (12 caracteres). Si la captura lo enseña, pásalo siempre."),
   nombre: z.string().optional().describe("Nombre del producto tal como sale en la captura."),
-  participaciones: z.number().positive().optional(),
-  valor_eur: z.number().positive().describe("Valor de la posición en euros en la captura."),
-  ganancia_eur: z.number().optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
-  coste_eur: z.number().optional().describe("Importe invertido que enseña la captura."),
+  participaciones: cifra.optional(),
+  valor_eur: cifra.describe("Valor de la posición en euros en la captura (número, o el texto tal cual sale: «1.234,56 €»)."),
+  ganancia_eur: cifra.optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
+  coste_eur: cifra.optional().describe("Importe invertido que enseña la captura."),
   mercado: z.string().optional().describe("Bolsa (MIC, p. ej. XETR, XMAD) si es un ETF o una acción y la captura lo dice."),
   tipo: z.enum(["fondo", "etf", "etc", "accion"]).optional(),
   fecha_precio: fecha.optional().describe("Fecha del precio de esta posición si el documento la da y es anterior a la de la captura (p. ej. un fondo valorado a un día antes)."),
@@ -496,8 +508,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       cuenta: z.string().describe("Nombre de la cuenta o entidad (p. ej. «MyInvestor»)."),
       fecha: fecha.describe("Fecha de la captura."),
       posiciones: z.array(posicion).min(1),
-      efectivo_eur: z.number().min(0).optional(),
-      total_eur: z.number().positive().optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
+      efectivo_eur: cifra.optional(),
+      total_eur: cifra.optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
     conDatos: false,
@@ -511,7 +523,17 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin!));
       const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin!, m.origen!]));
       const posiciones: Captura["posiciones"] = [];
-      for (const x of a.posiciones as z.infer<typeof posicion>[]) {
+      const efectivo = leerCifra(a.efectivo_eur, "efectivo_eur", "no negativa");
+      const total = leerCifra(a.total_eur, "total_eur", "positiva");
+      for (const y of a.posiciones as z.infer<typeof posicion>[]) {
+        const campo = (c: string) => `${y.nombre ?? y.isin ?? "posición"}, ${c}`;
+        const x = {
+          ...y,
+          participaciones: leerCifra(y.participaciones, campo("participaciones"), "positiva"),
+          valor_eur: leerCifra(y.valor_eur, campo("valor_eur"), "positiva")!,
+          ganancia_eur: leerCifra(y.ganancia_eur, campo("ganancia_eur")),
+          coste_eur: leerCifra(y.coste_eur, campo("coste_eur")),
+        };
         let isin = x.isin?.trim().toUpperCase();
         let nombre = x.nombre ?? "";
         let clase: Clase | undefined = x.tipo;
@@ -572,11 +594,11 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         });
       }
       const invertido = posiciones.reduce((s, x) => s + x.valor_eur, 0);
-      const suma = invertido + (a.efectivo_eur ?? 0);
+      const suma = invertido + (efectivo ?? 0);
       // el total de la captura puede ser con o sin el efectivo (un certificado de posiciones suele darlo sin él)
-      if (a.total_eur !== undefined && Math.abs(suma - a.total_eur) > 1 && Math.abs(invertido - a.total_eur) > 1)
-        throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${a.total_eur} €. Revisa que no falte nada.`);
-      const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: a.efectivo_eur ?? null, total_eur: a.total_eur ?? null });
+      if (total !== undefined && Math.abs(suma - total) > 1 && Math.abs(invertido - total) > 1)
+        throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${total} €. Revisa que no falte nada.`);
+      const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null });
       if (sustituye) avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
       avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");
       const r = ejecutar(ctx.cartera(), "get_overview", {});

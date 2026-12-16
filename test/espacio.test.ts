@@ -117,6 +117,17 @@ describe("capturas (load_positions)", () => {
     await expect(ejecutarV2(ctx, "load_positions", { ...c, posiciones: [{ ...c.posiciones[0], fecha_precio: "2026-12-01" }] })).rejects.toThrow(/posterior/);
   });
 
+  it("las cifras pueden venir como salen en pantalla", async () => {
+    const c = captura("MyInvestor");
+    const texto = { ...c, posiciones: [{ ...c.posiciones[0], participaciones: "100", valor_eur: "1.100,00 €", ganancia_eur: "+100,00 €" }], efectivo_eur: "50 €", total_eur: "1.150,00" };
+    await ejecutarV2(ctx, "load_positions", texto);
+    const p = ejecutar(ctx.cartera(), "get_positions", {}).datos as any;
+    expect(p.posiciones[0].valor_eur).toBe(1100);
+    expect(p.efectivo_eur).toBe(50);
+    await expect(ejecutarV2(ctx, "load_positions", { ...texto, posiciones: [{ ...texto.posiciones[0], valor_eur: "mucho" }] })).rejects.toThrow(/no entiendo «mucho»/);
+    await expect(ejecutarV2(ctx, "load_positions", { ...texto, efectivo_eur: "-5" })).rejects.toThrow(/no negativa/);
+  });
+
   it("una captura nueva de la misma cuenta sustituye a la anterior", async () => {
     await ejecutarV2(ctx, "load_positions", captura("MyInvestor"));
     const r = (await ejecutarV2(ctx, "load_positions", { ...captura("myinvestor"), posiciones: [{ ...captura("x").posiciones[0], valor_eur: 1200, ganancia_eur: undefined }], total_eur: 1250 })) as any;
