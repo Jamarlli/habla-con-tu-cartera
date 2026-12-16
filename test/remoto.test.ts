@@ -68,7 +68,15 @@ describe("la web con datos propios", () => {
 
   it("rechaza lo que no es una cartera, sin guardar nada", async () => {
     const env = { PRECIOS: almacen() };
-    for (const cuerpo of ["no es json", JSON.stringify({ documentos: [] }), JSON.stringify({ documentos: "x", movimientos: {} })]) {
+    const datos = await cargarCarpeta("data/reto");
+    const mal = [
+      "no es json",
+      JSON.stringify({ documentos: [] }),
+      JSON.stringify({ documentos: "x", movimientos: {} }),
+      JSON.stringify({ ...datos, cuenta: 5 }),
+      JSON.stringify({ ...datos, movimientos: { ...datos.movimientos, filaCabecera: "x" } }),
+    ];
+    for (const cuerpo of mal) {
       const r = await worker.fetch(new Request("https://x.dev/api/subir", { method: "POST", body: cuerpo }), env as never);
       expect(r.status).toBe(400);
     }

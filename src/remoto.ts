@@ -14,13 +14,27 @@ export interface KV {
 }
 
 export const DIAS = 7;
-// a trozos: String.fromCharCode(...b) desborda la pila con unos cientos de KB
+// El plan gratuito da ~10 ms de CPU por petición: se usa la conversión nativa a base64 si la hay (Workers la tiene).
+type ConBase64 = { toBase64?: (o: object) => string };
+const fromBase64 = (Uint8Array as unknown as { fromBase64?: (s: string, o: object) => Uint8Array<ArrayBuffer> }).fromBase64;
 const b64 = (b: Uint8Array) => {
+  const nativa = (b as Uint8Array & ConBase64).toBase64;
+  if (nativa) return nativa.call(b, { alphabet: "base64url", omitPadding: true });
+  // a trozos: String.fromCharCode(...b) desborda la pila con unos cientos de KB
   let t = "";
   for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode(...b.subarray(i, i + 0x8000));
   return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const deB64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const deB64 = (s: string): Uint8Array<ArrayBuffer> => {
+  if (fromBase64) return fromBase64(s, { alphabet: "base64url" });
+  const t = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  const b = new Uint8Array(t.length);
+  for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i);
+  return b;
+};
+// Comprimido antes de cifrar: el texto de los PDF ocupa un quinto y hay menos que cifrar, guardar y convertir.
+const pasar = async (b: Uint8Array, t: CompressionStream | DecompressionStream) =>
+  new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(t)).arrayBuffer());
 
 /** Un enlace válido: 32 bytes en base64url (43 caracteres). */
 export const esEnlace = (t: string) => /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(t); // el último carácter solo lleva 4 bits
@@ -35,7 +49,7 @@ async function claves(token: string): Promise<{ id: string; clave: CryptoKey }> 
 async function escribir(kv: KV, token: string, datos: Datos): Promise<void> {
   const { id, clave } = await claves(token);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, clave, new TextEncoder().encode(JSON.stringify(datos))));
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, clave, await pasar(new TextEncoder().encode(JSON.stringify(datos)), new CompressionStream("gzip"))));
   await kv.put(id, JSON.stringify({ iv: b64(iv), datos: b64(cifrado) }), { expirationTtl: DIAS * 86400 });
 }
 
@@ -57,7 +71,7 @@ export async function leerVersion(kv: KV, token: string, conocida?: string): Pro
   const { iv, datos } = JSON.parse(t) as { iv: string; datos: string };
   if (iv === conocida) return { version: iv, datos: null };
   const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(iv) }, clave, deB64(datos));
-  return { version: iv, datos: JSON.parse(new TextDecoder().decode(claro)) as Datos };
+  return { version: iv, datos: JSON.parse(new TextDecoder().decode(await pasar(new Uint8Array(claro), new DecompressionStream("gzip")))) as Datos };
 }
 
 export async function leer(kv: KV, token: string): Promise<Datos | null> {

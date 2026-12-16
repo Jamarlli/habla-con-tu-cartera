@@ -36,7 +36,6 @@ Responde en el idioma del cliente, claro y breve, con las cifras redondeadas com
 
 export class Cartera {
   movs: Movimiento[];
-  avisosCarga: string[];
   /** Avisos sobre los movimientos (filas ignoradas, números ambiguos, otra divisa…): van con todas las herramientas. */
   avisosDatos: string[];
   cuenta: Record<string, string> | null;
@@ -55,8 +54,18 @@ export class Cartera {
   deCaptura = new Map<string, { tipo?: string; mercado?: string }>();
   /** Qué productos vienen de una captura, con su ganancia anterior. */
   avisosCapturas: string[] = [];
-  coherencias: Coherencia[];
   final: Estado;
+  private productosVistos: { isin: string; nombre: string }[];
+  private _coherencias: Coherencia[] | null = null;
+  /** Se calculan la primera vez que hacen falta: en el Worker cada petición tiene poco tiempo de CPU. */
+  get coherencias(): Coherencia[] {
+    return (this._coherencias ??= this.bib.info
+      .filter((d) => d.clase === "informe_cartera")
+      .map((d) => coherencia(d.id, this.bib.textoDe(d.id), this.productosVistos)));
+  }
+  get avisosCarga(): string[] {
+    return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion)];
+  }
 
   constructor(datos: Datos, cat: Catalogo) {
     let lectura: { movimientos: Movimiento[]; avisos: string[] } = { movimientos: [], avisos: [] };
@@ -103,13 +112,8 @@ export class Cartera {
     const r = repasar(this.movs);
     this.final = r.estado;
     this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a)), ...this.traspasosEntreFicheros()])];
-    this.avisosCarga = [...this.avisosDatos];
     this.bib = new Biblioteca(datos.documentos, datos.manifiesto);
-    const productos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
-    this.coherencias = this.bib.info
-      .filter((d) => d.clase === "informe_cartera")
-      .map((d) => coherencia(d.id, this.bib.textoDe(d.id), productos));
-    for (const c of this.coherencias) if (c.veredicto !== "coherente") this.avisosCarga.push(c.explicacion);
+    this.productosVistos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
   }
 
   ficha(isin: string): Ficha | null {

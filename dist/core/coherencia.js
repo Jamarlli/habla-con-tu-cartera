@@ -14,7 +14,7 @@ function firma(nombre) {
  */
 export function coherencia(documento, paginas, productos) {
     // mismo tratamiento que firma(): «Xetra-Gold» y «Xetra Gold» cuentan igual
-    const texto = normalizarBusqueda(paginas.join("\n")).replace(/[^a-z0-9&. ]+/g, " ").replace(/\s+/g, " ");
+    const texto = ` ${normalizarBusqueda(paginas.join("\n")).replace(/[^a-z0-9&. ]+/g, " ").replace(/\s+/g, " ")} `;
     const textoIsin = paginas.join(" ").toUpperCase();
     const nombrados = [];
     const noNombrados = [];
@@ -22,7 +22,7 @@ export function coherencia(documento, paginas, productos) {
         const f = firma(p.nombre);
         // con nombres cortos, las palabras enteras (para no confundir «oro» con «tesoro»)
         const esIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(p.isin);
-        const esta = (esIsin && textoIsin.includes(p.isin)) || (f.length >= 6 && ` ${texto} `.includes(` ${f} `));
+        const esta = (esIsin && textoIsin.includes(p.isin)) || (f.length >= 6 && texto.includes(` ${f} `));
         (esta ? nombrados : noNombrados).push(p.nombre);
     }
     let veredicto;

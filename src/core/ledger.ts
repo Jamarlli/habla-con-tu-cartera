@@ -187,10 +187,9 @@ function consumir(lotes: Lote[], q: number): { consumos: Consumo[]; falta: numbe
 const suma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 /** Participaciones que salen. Si se calcularon como importe / precio, el redondeo a céntimos no debe dejar restos ni sacar de más. */
-function participacionesQueSalen(m: Movimiento, lotes: Lote[]): number {
+function participacionesQueSalen(m: Movimiento, hay: number): number {
   const q = m.participaciones!;
   if (!m.estimadas || !m.precio) return q;
-  const hay = suma(lotes.map((l) => l.participaciones));
   // medio céntimo de redondeo en el importe, o una diezmilésima de lo que hay si las compras también se calcularon
   return Math.abs(q - hay) <= Math.max(0.006 / m.precio, hay * 1e-4) + EPS ? hay : q;
 }
@@ -323,6 +322,18 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
     filasAplicadas: 0,
   };
   const pendientes = new Map<number, Traspaso>(); // fila salida → traspaso en curso
+  // Las participaciones que tiene este fichero de cada valor. Con varios ficheros los lotes son comunes (FIFO conjunto),
+  // pero cada uno solo saca las que tiene: si vende más, las que faltan son de antes de lo que cubre, no de otro bróker.
+  const propias = new Map<string, number>();
+  const entra = (isin: string, q: number) => propias.set(isin, (propias.get(isin) ?? 0) + q);
+  const sacar = (m: Movimiento) => {
+    const hay = propias.get(m.isin!) ?? 0;
+    const q = participacionesQueSalen(m, hay);
+    const toma = q - hay <= EPS ? q : hay;
+    const r = consumir(lotesDe(m.isin!), toma);
+    propias.set(m.isin!, Math.max(0, hay - (toma - r.falta)));
+    return { q, consumos: r.consumos, falta: q - toma + r.falta };
+  };
   const lotesDe = (isin: string) => {
     let l = e.lotes.get(isin);
     if (!l) e.lotes.set(isin, (l = []));
@@ -361,6 +372,7 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
     switch (m.tipo) {
       // De una captura: entran a su valor, como dinero que llega de fuera (en especie), no como ganancia.
       case "Posición inicial":
+        entra(m.isin!, m.participaciones!);
         lotesDe(m.isin!).push({ isin: m.isin!, fechaCompra: m.fecha, participaciones: m.participaciones!, coste: m.importe, filaOrigen: m.fila, captura: m.origen });
         ordenarLotes(lotesDe(m.isin!));
         e.aportaciones += m.importe;
@@ -394,6 +406,7 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
         e.retenciones += m.importe;
         break;
       case "Compra":
+        entra(m.isin!, m.participaciones!);
         e.efectivo -= m.importe + m.comision;
         e.comisiones += m.comision;
         lotesDe(m.isin!).push({
@@ -409,8 +422,7 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
         e.efectivo += m.importe - m.comision - m.retencion;
         e.comisiones += m.comision;
         e.retenciones += m.retencion;
-        const q = participacionesQueSalen(m, lotesDe(m.isin!));
-        const { consumos, falta } = consumir(lotesDe(m.isin!), q);
+        const { q, consumos, falta } = sacar(m);
         if (falta) {
           avisos.push(
             `Fila ${m.fila}: se venden ${q} participaciones de ${m.producto} pero solo había ${q - falta}; la ganancia se calcula sobre las que había.`,
@@ -440,8 +452,7 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
         break;
       }
       case "Traspaso salida": {
-        const q = participacionesQueSalen(m, lotesDe(m.isin!));
-        const { consumos, falta } = consumir(lotesDe(m.isin!), q);
+        const { q, consumos, falta } = sacar(m);
         if (falta) {
           avisos.push(
             `Fila ${m.fila}: el traspaso saca ${q} participaciones de ${m.producto} pero solo había ${q - falta}.`,
@@ -478,6 +489,7 @@ function prepararHoja(movsTodos: Movimiento[], hasta: string | null, ultima: str
         const de = salidaDe.get(m.fila);
         const t = de ? pendientes.get(de.fila) : undefined;
         const destino = lotesDe(m.isin!);
+        entra(m.isin!, m.participaciones!);
         if (!t) {
           destino.push({ isin: m.isin!, fechaCompra: m.fecha, participaciones: m.participaciones!, coste: m.importe, filaOrigen: m.fila });
           e.aportaciones += m.importe;

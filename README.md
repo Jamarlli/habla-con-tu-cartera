@@ -69,9 +69,9 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_fund_fees` | Lo que cobra cada fondo (gastos corrientes y comisión de gestión) y cuánto le cuesta al año; también de un fondo que no tiene, para comparar |
 | `find_files` | Buscar los Excel, CSV y PDF recientes en Descargas, Escritorio y Documentos, si el cliente no sabe la ruta (solo en local) |
 | `load_files` | Cargar los ficheros de movimientos (uno por banco o bróker) y los PDF del cliente por su ruta (solo en local) |
-| `load_positions` | Cargar lo que había en una cuenta, leído de una captura (solo en local) |
+| `load_positions` | Cargar lo que había en una cuenta, leído de una captura (en local o con el enlace personal) |
 | `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
-| `clear_data` | Borrar lo cargado (solo en local) |
+| `clear_data` | Borrar lo cargado (en local o con el enlace personal) |
 
 ### Reglas de cálculo
 
