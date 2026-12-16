@@ -46,13 +46,21 @@ export function fechaPortada(texto) {
     return null;
 }
 const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
+const SENALES_ESTRATEGIA = ["estrategia", "perspectivas", "comite de inversiones"];
+// certificado de posiciones, extracto de cuenta, ficha de un fondo del cliente, x-ray…
+const SENALES_CLIENTE = ["certificado", "extracto", "titular", "saldo", "valor liquidativo", "participaciones", "x-ray"];
 export function clasificar(doc, manifiesto) {
     if (manifiesto?.informeCartera?.includes(doc.fichero))
         return "informe_cartera";
     if (manifiesto?.estrategia?.includes(doc.fichero))
         return "estrategia";
     const inicio = normalizarBusqueda(doc.paginas.slice(0, 3).join("\n"));
-    return SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2 ? "informe_cartera" : "estrategia";
+    if (SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2)
+        return "informe_cartera";
+    // una palabra suelta no basta: «Estrategia Moderada» puede ser el nombre del fondo de un certificado, y «saldo» salir en un informe de mercado
+    const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length;
+    const estrategia = SENALES_ESTRATEGIA.filter((s) => inicio.includes(s)).length;
+    return cliente >= 2 && cliente > estrategia ? "cliente" : "estrategia";
 }
 function titulo(doc) {
     const base = doc.fichero.split("/").pop().replace(/\.pdf$/i, "");

@@ -13,9 +13,9 @@ const SINONIMOS = {
     tipo: ["tipo", "tipo operacion", "operacion", "tipo de operacion", "tipo de movimiento", "movimiento", "type"],
     isin: ["isin", "codigo isin", "symbol"], // «symbol» (Trade Republic) solo vale si trae un ISIN
     producto: ["producto", "nombre", "instrumento", "fondo", "descripcion", "concepto", "product", "name"],
-    participaciones: ["participaciones", "titulos", "unidades", "acciones", "cantidad", "shares", "units"],
+    participaciones: ["participaciones", "titulos", "unidades", "acciones", "cantidad", "shares", "units", "quantity"],
     precio: ["precio", "valor liquidativo", "vl", "precio unitario", "price"],
-    divisa: ["divisa", "moneda", "currency"],
+    divisa: ["divisa", "moneda", "currency", "ccy"],
     importe: ["importe", "importe bruto", "efectivo", "amount"],
     comision: ["comision", "comisiones", "gastos", "fee", "fees"],
     retencion: ["retencion irpf", "retencion", "retenciones", "irpf", "withholding", "tax"],
@@ -53,6 +53,8 @@ function columnaDe(cabecera, exacta, noEs = NO_ES) {
 }
 /** ¿Es esta fila la cabecera de una hoja de movimientos? Fecha, tipo y alguna cifra (importe, participaciones o precio). */
 export function esCabecera(celdas) {
+    if (esDegiro(Array.from(celdas, (c) => String(c ?? ""))))
+        return true;
     const cols = new Set(celdas.map((c) => columnaDe(String(c ?? ""), true) ?? columnaDe(String(c ?? ""), false) ?? columnaDe(String(c ?? ""), false, NO_ES_ULTIMO_RECURSO)));
     return cols.has("fecha") && cols.has("tipo") && (cols.has("importe") || cols.has("participaciones") || cols.has("precio"));
 }
@@ -220,6 +222,53 @@ export const FILA = "__fila";
  * Convierte las filas de la hoja (objetos cabecera → valor) en movimientos.
  * `filaCabecera` es el número de fila de la cabecera en la hoja (normalmente 1).
  */
+/**
+ * «Transacciones» de Degiro: sin columna de tipo; el signo de «Número» dice si es compra o venta.
+ * Cabecera (ES): Fecha, Hora, Producto, ISIN, Bolsa de referencia, Centro de ejecución, Número, Precio, , Valor local, , Valor EUR, Tipo de cambio, Comisión AutoFX, Costes de transacción y/o externos EUR, Total EUR, ID Orden.
+ */
+const DEGIRO = {
+    numero: ["numero", "number", "quantity", "aantal", "anzahl", "quantita", "quantite"],
+    valor: ["valor eur", "value eur", "waarde eur", "wert eur", "valore eur", "valeur eur"],
+    costes: /^(costes|transaction|transactiekosten|transaktionskosten|costi|frais)\b/,
+    autofx: /\bautofx\b/,
+};
+const columnaDegiro = (cabeceras, ok) => cabeceras.find((c) => ok(normalizar(c)));
+export function esDegiro(cabeceras) {
+    return (!!columnaDegiro(cabeceras, (n) => n === "isin") &&
+        !!columnaDegiro(cabeceras, (n) => DEGIRO.numero.includes(n)) &&
+        !!columnaDegiro(cabeceras, (n) => DEGIRO.valor.includes(n)) &&
+        !cabeceras.some((c) => columnaDe(c, true) === "tipo"));
+}
+/** Las filas de Degiro, con las columnas de una hoja de movimientos normal (importes en euros). */
+function deDegiro(filas, cabeceras) {
+    const col = (ok) => columnaDegiro(cabeceras, ok);
+    const [fecha, producto, isin, numero, valor, costes, autofx] = [
+        col((n) => n === "fecha" || n === "date" || n === "datum" || n === "data"),
+        col((n) => ["producto", "product", "produkt", "prodotto", "produit"].includes(n)),
+        col((n) => n === "isin"),
+        col((n) => DEGIRO.numero.includes(n)),
+        col((n) => DEGIRO.valor.includes(n)),
+        col((n) => DEGIRO.costes.test(n)),
+        col((n) => DEGIRO.autofx.test(n)),
+    ];
+    const n = (v) => Math.abs(aNumero(v) ?? 0);
+    return filas.map((f) => {
+        const q = aNumero(numero && f[numero]) ?? 0;
+        const importe = n(valor && f[valor]);
+        return {
+            [FILA]: f[FILA],
+            Fecha: fecha ? f[fecha] : null,
+            Tipo: q < 0 ? "Venta" : q > 0 ? "Compra" : "",
+            ISIN: isin ? f[isin] : null,
+            Producto: producto ? f[producto] : null,
+            Participaciones: Math.abs(q),
+            Precio: q ? importe / Math.abs(q) : null,
+            Divisa: "EUR",
+            Importe: importe,
+            Comisión: n(costes && f[costes]) + n(autofx && f[autofx]),
+        };
+    });
+}
 /** El fichero es un extracto de solo efectivo: no sirve para calcular la cartera. */
 export class ExtractoEfectivo extends Error {
 }
@@ -227,11 +276,16 @@ const ES_ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
 /** `formatoDado`: el formato de los números si se sabe por el fichero (un CSV con comas va con punto decimal). */
 export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     const avisos = [];
-    const cabeceras = [];
+    let cabeceras = [];
     for (const f of filas)
         for (const k of Object.keys(f))
             if (k !== FILA && !cabeceras.includes(k))
                 cabeceras.push(k);
+    if (esDegiro(cabeceras)) {
+        filas = deDegiro(filas, cabeceras);
+        cabeceras = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Comisión"];
+        avisos.push("Fichero de transacciones de Degiro: el precio es el de cada operación en euros (valor en EUR ÷ número). No trae ingresos, retiradas ni dividendos, que están en el «Estado de cuenta».");
+    }
     const columnas = {};
     for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]]) {
         for (const c of cabeceras) {
@@ -298,6 +352,8 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     let sinTipo = 0;
     let comoProducto = 0; // filas sin tipo cuyo texto es el nombre de un fondo («VANGUARD US 500 STOCK INDEX I»)
     const bonos = [];
+    const estado = cabeceras.find((c) => ["status", "estado", "estado de la orden"].includes(normalizar(c)));
+    const anuladas = [];
     filas.forEach((f, i) => {
         const fila = typeof f[FILA] === "number" ? f[FILA] : filaCabecera + 1 + i;
         const val = (c) => (columnas[c] ? f[columnas[c]] : undefined);
@@ -311,6 +367,11 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
         const fechaTxt = val("fecha");
         if (!tipoTxt && (fechaTxt === undefined || fechaTxt === null || fechaTxt === ""))
             return; // fila vacía
+        // una orden cancelada o rechazada (columna «status» de Scalable, «Estado»…) no es un movimiento
+        if (estado && /\b(cancel\w*|rechazad\w*|rejected|anulad\w*|expired|caducad\w*|failed|fallid\w*)\b/.test(normalizar(String(f[estado] ?? "")))) {
+            anuladas.push(fila);
+            return;
+        }
         let tipo = tipoDesdeTexto(tipoTxt);
         if (!tipo && normalizar(tipoTxt) === "traspaso") {
             // «Traspaso» a secas: el signo de las participaciones (o del importe) dice si sale o entra
@@ -444,7 +505,9 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
         });
     });
     if (!columnas.isin && !columnas.participaciones && (sinTipo > conTipo || comoProducto > 0))
-        throw new ExtractoEfectivo("es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions.");
+        throw new ExtractoEfectivo("es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions. Si es de MyInvestor, el fichero de operaciones de fondos con ISIN se descarga del portal de Inversis, que custodia sus fondos (inversis.com/cbmyinvestor, con el mismo usuario → Inversiones → Fondos → Operaciones y consultas → Consultar operaciones, desde la fecha de apertura): ese sí se puede cargar con load_files.");
+    if (anuladas.length)
+        avisos.push(`Filas ${anuladas.join(", ")}: órdenes canceladas o rechazadas; no cuentan.`);
     if (bonos.length)
         avisos.push(`Filas ${bonos.join(", ")}: REFERRAL se ha contado como rendimiento (bono de invitación), no como dinero aportado.`);
     // Hoja de lo más reciente a lo más antiguo (por mayoría de filas, por si alguna va suelta):

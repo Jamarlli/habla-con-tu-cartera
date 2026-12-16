@@ -1,6 +1,7 @@
 /** La carpeta de trabajo del usuario en su ordenador: lo que carga con load_files y load_positions. */
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { cargarCarpeta, leerExcel, leerPdf } from "./carga-node.js";
 import { Cartera } from "./tools.js";
@@ -16,7 +17,7 @@ export function espacioFijo(motivo) {
     const no = async () => {
         throw new Error(motivo);
     };
-    return { soloLectura: motivo, cargarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
+    return { soloLectura: motivo, cargarFicheros: no, buscarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
 }
 const MANIFIESTO = "espacio.json";
 const esExcel = (f) => /^\.(xlsx?|csv)$/i.test(extname(f)); // el fichero de movimientos: Excel o CSV
@@ -58,6 +59,23 @@ export class EspacioCarpeta {
         await writeFile(tmp, contenido);
         await rename(tmp, destino);
     }
+    /** Excel, CSV y PDF recientes de Descargas, Escritorio y Documentos (sin entrar en subcarpetas). */
+    async buscarFicheros(dias, casa = homedir()) {
+        const desde = Date.now() - dias * 86_400_000;
+        const sitios = ["Downloads", "Descargas", "Desktop", "Escritorio", "Documents", "Documentos"].flatMap((d) => [join(casa, d), join(casa, "OneDrive", d)]);
+        const vistos = new Map();
+        for (const d of sitios) {
+            for (const f of await readdir(d).catch(() => [])) {
+                if (!esExcel(f) && !esPdf(f))
+                    continue;
+                const ruta = join(d, f);
+                const s = await stat(ruta).catch(() => null);
+                if (s?.isFile() && s.mtimeMs >= desde)
+                    vistos.set(ruta.toLowerCase(), { ruta, kb: Math.ceil(s.size / 1024), modificado: new Date(s.mtimeMs).toISOString().slice(0, 10), t: s.mtimeMs });
+            }
+        }
+        return [...vistos.values()].sort((a, b) => b.t - a.t).slice(0, 50).map(({ t, ...x }) => x);
+    }
     async cargarFicheros(rutas, reemplazar) {
         for (const r of rutas) {
             if (!esExcel(r) && !esPdf(r))
@@ -65,52 +83,80 @@ export class EspacioCarpeta {
             if (!existsSync(r))
                 throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
         }
-        const excels = rutas.filter(esExcel);
-        if (excels.length > 1)
-            throw new Error("Solo puede haber un Excel de movimientos: carga uno.");
-        const actual = await cargarCarpeta(this.dir, true);
-        const viejo = actual.movimientos?.fichero;
-        if (excels.length && viejo && !reemplazar)
-            throw new Error(`Ya hay un Excel de movimientos (${viejo}). Para sustituirlo, vuelve a llamar con reemplazar: true.`);
-        const copiados = await this.copiados();
-        if (excels.length && viejo && !copiados.some((f) => f.toLowerCase() === viejo.toLowerCase()))
-            throw new Error(`${viejo} no lo cargó el servidor: el cliente debe quitarlo a mano de ${this.dir}.`);
-        // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
-        const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r), buf: readFileSync(r) }));
         // Windows y macOS no distinguen mayúsculas en los nombres: se comparan en minúsculas
         const mismo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+        const actual = await cargarCarpeta(this.dir, true);
+        const hojasAntes = [actual.movimientos, ...(actual.otrosMovimientos ?? [])].filter((h) => !!h);
+        const copiados = await this.copiados();
+        // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
+        const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r), buf: readFileSync(r) }));
         if (new Set(nuevos.map((n) => n.rel.toLowerCase())).size < nuevos.length)
             throw new Error("Hay dos ficheros con el mismo nombre: cambia el nombre de uno.");
         for (const n of nuevos)
-            if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)) && !mismo(n.rel, viejo))
+            if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)))
                 throw new Error(`Ya hay un ${n.rel} en ${this.dir} que no cargó el servidor: no se sobrescribe. Cambia el nombre del fichero que quieres cargar.`);
-        const datos = { ...actual, documentos: actual.documentos.filter((d) => !nuevos.some((n) => mismo(n.rel, d.fichero))) };
+        let quitar = [];
+        const fuera = (f) => nuevos.some((n) => mismo(f, n.rel)) || quitar.some((q) => mismo(f, q));
+        const datos = { ...actual, documentos: actual.documentos.filter((d) => !fuera(d.fichero)) };
+        const hojasNuevas = [];
         for (const n of nuevos) {
-            if (esExcel(n.rel))
-                Object.assign(datos, leerExcel(n.buf, n.rel));
+            if (esExcel(n.rel)) {
+                const l = leerExcel(n.buf, n.rel);
+                hojasNuevas.push(l.movimientos);
+                datos.cuenta ??= l.cuenta;
+            }
             else
                 datos.documentos.push(await leerPdf(n.buf, n.rel));
         }
-        const cartera = await this.construir(datos);
+        const montar = () => {
+            // en el mismo orden que al leer la carpeta: por nombre
+            const hojas = [...hojasAntes.filter((h) => !fuera(h.fichero)), ...hojasNuevas].sort((a, b) => (a.fichero < b.fichero ? -1 : a.fichero > b.fichero ? 1 : 0));
+            return this.construir({ ...datos, movimientos: hojas[0], otrosMovimientos: hojas.length > 1 ? hojas.slice(1) : undefined });
+        };
+        let cartera = await montar();
+        // un extracto del mismo bróker (el mismo o uno más reciente) repite operaciones de uno anterior; los ingresos
+        // sin ISIN no cuentan: dos brókers pueden recibir la misma transferencia mensual
+        const clave = (m) => `${m.fecha}|${m.tipo}|${m.isin}|${m.importe.toFixed(2)}`;
+        const deFichero = (f) => cartera.movs.filter((m) => !m.origen && m.isin && cartera.filaReal(m.fila).fichero === f);
+        const solapan = new Set();
+        for (const n of hojasNuevas) {
+            const mios = new Set(deFichero(n.fichero).map(clave));
+            for (const h of hojasAntes.filter((x) => !fuera(x.fichero))) {
+                const suyas = deFichero(h.fichero).map(clave);
+                const comunes = suyas.filter((k) => mios.has(k)).length;
+                if (comunes && comunes >= Math.min(mios.size, suyas.length) / 2)
+                    solapan.add(h.fichero);
+            }
+        }
+        if (solapan.size && !reemplazar)
+            throw new Error(`Las operaciones nuevas repiten la mayoría de las de ${[...solapan].join(", ")}: parece el mismo extracto o uno más reciente. Para sustituirlo, vuelve a llamar con reemplazar: true.`);
+        if (reemplazar && hojasNuevas.length && !solapan.size && !hojasAntes.some((h) => hojasNuevas.some((n) => mismo(n.fichero, h.fichero))))
+            throw new Error("Con reemplazar: true se sustituye el extracto anterior del mismo bróker, pero ningún fichero de movimientos cargado repite estas operaciones. Si es de otro bróker, cárgalo sin reemplazar.");
+        if (solapan.size) {
+            quitar = [...solapan];
+            for (const v of quitar)
+                if (!copiados.some((f) => mismo(f, v)))
+                    throw new Error(`${v} no lo cargó el servidor: el cliente debe quitarlo a mano de ${this.dir}.`);
+            cartera = await montar();
+        }
         const deCaptura = new Set(cartera.movs.filter((m) => m.origen && m.isin).map((m) => m.isin));
         const repetidos = [...new Set(cartera.movs.filter((m) => !m.origen && m.isin && deCaptura.has(m.isin)).map((m) => m.isin))];
         if (repetidos.length)
             throw new Error(`${repetidos.join(", ")} ya está en una captura: un producto no puede venir a la vez del Excel y de una captura. Borra los datos (clear_data) y carga primero el Excel.`);
         await mkdir(this.dir, { recursive: true });
-        const excelNuevo = nuevos.find((n) => esExcel(n.rel))?.rel;
         // si solo cambian las mayúsculas, se renombra antes de escribir para no borrar luego el fichero nuevo
         for (const n of nuevos) {
-            const antes = n.rel === excelNuevo && viejo ? viejo : copiados.find((f) => mismo(f, n.rel));
-            if (antes && mismo(antes, n.rel) && antes !== n.rel)
+            const antes = copiados.find((f) => mismo(f, n.rel));
+            if (antes && antes !== n.rel)
                 await rename(join(this.dir, antes), join(this.dir, n.rel));
         }
         for (const n of nuevos) {
             await copyFile(n.origen, join(this.dir, n.rel + ".tmp"));
             await rename(join(this.dir, n.rel + ".tmp"), join(this.dir, n.rel));
         }
-        if (excelNuevo && viejo && !mismo(viejo, excelNuevo))
-            await rm(join(this.dir, viejo), { force: true });
-        const fuera = (f) => nuevos.some((n) => mismo(f, n.rel)) || (!!excelNuevo && mismo(f, viejo));
+        for (const q of quitar)
+            if (!nuevos.some((n) => mismo(n.rel, q)))
+                await rm(join(this.dir, q), { force: true });
         await this.apuntar([...copiados.filter((f) => !fuera(f)), ...nuevos.map((n) => n.rel)]);
         this.propia = cartera;
         this.ejemplo = null;

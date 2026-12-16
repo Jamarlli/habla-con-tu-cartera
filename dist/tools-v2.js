@@ -5,6 +5,7 @@ import { clasesDe, evaluarDecisiones, historia, instrumento, muestrear, operacio
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import { ficheroCaptura } from "./core/capturas.js";
+import { aNumero } from "./core/movimientos.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe } from "./perfil.js";
 import { composiciones, fichaFondo } from "./exposicion.js";
@@ -53,16 +54,30 @@ async function buscarPorNombre(p, nombre) {
     }
     return [...out.values()];
 }
+// Las cifras pueden venir tal como salen en la pantalla («1.234,56 €»): las convierte el servidor.
+const cifra = z.union([z.number(), z.string()]);
+function leerCifra(v, campo, formato, min) {
+    if (v === undefined)
+        return undefined;
+    const n = aNumero(v, undefined, formato);
+    if (n === null)
+        throw new Error(`${campo}: no entiendo «${v}» como cifra.`);
+    if ((min === "positiva" && n <= 0) || (min === "no negativa" && n < 0))
+        throw new Error(`${campo}: «${v}» tiene que ser ${min}.`);
+    return n;
+}
 const posicion = z.object({
     isin: z.string().optional().describe("ISIN (12 caracteres). Si la captura lo enseña, pásalo siempre."),
     nombre: z.string().optional().describe("Nombre del producto tal como sale en la captura."),
-    participaciones: z.number().positive().optional(),
-    valor_eur: z.number().positive().describe("Valor de la posición en euros en la captura."),
-    ganancia_eur: z.number().optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
-    coste_eur: z.number().optional().describe("Importe invertido que enseña la captura."),
+    participaciones: cifra.optional(),
+    valor_eur: cifra.describe("Valor de la posición en euros en la captura (número, o el texto tal cual sale: «1.234,56 €»)."),
+    ganancia_eur: cifra.optional().describe("Ganancia o pérdida que enseña la captura (negativa si pierde)."),
+    coste_eur: cifra.optional().describe("Importe invertido que enseña la captura."),
     mercado: z.string().optional().describe("Bolsa (MIC, p. ej. XETR, XMAD) si es un ETF o una acción y la captura lo dice."),
     tipo: z.enum(["fondo", "etf", "etc", "accion"]).optional(),
+    fecha_precio: fecha.optional().describe("Fecha del precio de esta posición si el documento la da y es anterior a la de la captura (p. ej. un fondo valorado a un día antes)."),
 });
+const EFECTIVO = "Efectivo de las cuentas";
 export const HERRAMIENTAS_V2 = [
     {
         nombre: "get_price_history",
@@ -184,8 +199,17 @@ export const HERRAMIENTAS_V2 = [
             const k = await composiciones(c, p, f);
             const total = k.patrimonio;
             const peso = (v) => (total > 0 ? pct(v / total) : null);
+            // sin el efectivo de las cuentas (que no está en ningún país ni divisa de inversión)
+            const esEfectivo = (x) => !x.isin && x.producto === "Efectivo";
+            const efectivo = por === "pais" || por === "grupo" ? k.filas.filter(esEfectivo).reduce((s, x) => s + x.valor, 0) : 0;
+            const invertido = total - efectivo;
+            const pesoInv = (v) => (efectivo > 0 && invertido > 0 ? { peso_sobre_lo_invertido_pct: pct(v / invertido) } : {});
             const grupos = new Map();
             for (const x of k.filas) {
+                if (efectivo > 0 && esEfectivo(x)) {
+                    grupos.set(EFECTIVO, x.valor); // aparte del «sin país» de los fondos
+                    continue;
+                }
                 const m = por === "clase" ? x.clases : por === "divisa" ? x.divisas : x.paises;
                 for (const [g, fr] of m)
                     grupos.set(g, (grupos.get(g) ?? 0) + fr * x.valor);
@@ -194,22 +218,25 @@ export const HERRAMIENTAS_V2 = [
             if (por === "grupo") {
                 const conPais = [...grupos].filter(([g]) => /^[A-Z]{3}$/.test(g));
                 reparto = GRUPOS.map((gr) => {
-                    const v = conPais.filter(([g]) => (gr.paises ? gr.paises.has(g) : g !== "USA")).reduce((s, [, x]) => s + x, 0);
-                    return { grupo: gr.nombre, valor_eur: eur(v), peso_pct: peso(v) };
+                    const dentro = conPais.filter(([g]) => (gr.paises ? gr.paises.has(g) : g !== "USA")).sort((a, b) => b[1] - a[1]);
+                    const v = dentro.reduce((s, [, x]) => s + x, 0);
+                    // los países del grupo que hay en la cartera, para pintarlo en un mapa
+                    return { grupo: gr.nombre, valor_eur: eur(v), peso_pct: peso(v), ...pesoInv(v), paises: dentro.map(([g, x]) => ({ iso3: g, pais: nombrePais(g), valor_eur: eur(x) })).filter((x) => x.valor_eur >= 0.01) };
                 });
                 for (const [g, v] of grupos)
                     if (!/^[A-Z]{3}$/.test(g))
-                        reparto.push({ grupo: g, valor_eur: eur(v), peso_pct: peso(v) });
+                        reparto.push({ grupo: g, valor_eur: eur(v), peso_pct: peso(v), ...(g !== EFECTIVO ? pesoInv(v) : {}) });
             }
             else
                 reparto = [...grupos]
                     .sort((x, y) => y[1] - x[1])
-                    .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v) }));
+                    .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v), ...pesoInv(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v), ...(g !== EFECTIVO ? pesoInv(v) : {}) }));
             reparto = reparto.filter((r) => Math.abs(r.valor_eur) >= 0.005);
             const avisos = [
                 "La composición de cada fondo es la última publicada (fecha en por_producto), no la de la fecha de las posiciones.",
                 ...(por === "divisa" ? ["La divisa de cada parte sale del país de lo que hay dentro, no de la moneda en que cotiza o se emite (un bono en dólares de una empresa mexicana cuenta en pesos). Un fondo cubierto a euros cuenta entero en euros."] : []),
-                ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU."] : []),
+                ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU. Cada grupo trae sus países con valor (iso3), para un mapa."] : []),
+                ...(efectivo > 0 ? [`El efectivo de las cuentas va en su propia fila («${EFECTIVO}»); peso_pct es sobre todo el patrimonio y peso_sobre_lo_invertido_pct, sin ese efectivo.`] : []),
                 ...k.avisos,
                 ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
             ];
@@ -218,6 +245,7 @@ export const HERRAMIENTAS_V2 = [
                 por,
                 fecha_posiciones: k.fecha,
                 patrimonio_eur: eur(total),
+                ...(efectivo > 0 ? { efectivo_eur: eur(efectivo), invertido_eur: eur(invertido) } : {}),
                 reparto,
                 por_producto: k.filas
                     .filter((x) => x.isin)
@@ -413,12 +441,24 @@ export const HERRAMIENTAS_V2 = [
         },
     },
     {
+        nombre: "find_files",
+        titulo: "Buscar los ficheros del banco en el ordenador",
+        descripcion: "Si el cliente no sabe la ruta de sus ficheros, lista los Excel, CSV y PDF de sus carpetas Descargas, Escritorio y Documentos cambiados en los últimos días (solo nombre, tamaño y fecha; no los abre). Enséñale los que parezcan del banco o del bróker y, cuando diga cuáles, cárgalos con load_files.",
+        esquema: { dias: z.number().int().min(1).max(3650).default(90).describe("Cuántos días hacia atrás.") },
+        anotaciones: { readOnlyHint: true, openWorldHint: false },
+        conDatos: false,
+        ejecutar: async (ctx, { dias }) => {
+            const ficheros = await espacio(ctx).buscarFicheros(dias);
+            return res({ ficheros }, [], null, ficheros.length ? [] : [`No hay Excel, CSV ni PDF de los últimos ${dias} días en Descargas, Escritorio ni Documentos: pide al cliente la ruta.`]);
+        },
+    },
+    {
         nombre: "load_files",
         titulo: "Cargar ficheros del cliente",
-        descripcion: "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls, .csv (movimientos) y .pdf. Con reemplazar: true sustituye el Excel anterior (conserva PDF y capturas). Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
+        descripcion: "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls, .csv (movimientos) y .pdf. Puede haber un fichero de movimientos por cada banco o bróker (p. ej. Trade Republic y Degiro): se suman, cada uno con su efectivo. Un extracto más reciente del mismo bróker repite movimientos del anterior: para sustituirlo, reemplazar: true (quita solo ese; los de otros brókers, los PDF y las capturas se quedan). Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
         esquema: {
             rutas: z.array(z.string()).min(1).describe("Rutas completas de los ficheros."),
-            reemplazar: z.boolean().default(false).describe("true para sustituir el Excel que ya hay."),
+            reemplazar: z.boolean().default(false).describe("true para sustituir el extracto anterior del mismo bróker."),
         },
         anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
         conDatos: false,
@@ -436,8 +476,9 @@ export const HERRAMIENTAS_V2 = [
             cuenta: z.string().describe("Nombre de la cuenta o entidad (p. ej. «MyInvestor»)."),
             fecha: fecha.describe("Fecha de la captura."),
             posiciones: z.array(posicion).min(1),
-            efectivo_eur: z.number().min(0).optional(),
-            total_eur: z.number().positive().optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
+            efectivo_eur: cifra.optional(),
+            total_eur: cifra.optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
+            formato_cifras: z.enum(["es", "en"]).default("es").describe("Cómo escribe las cifras la pantalla, si se pasan como texto: es = 1.234,56; en = 1,234.56 (app en inglés)."),
         },
         anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
         conDatos: false,
@@ -452,7 +493,18 @@ export const HERRAMIENTAS_V2 = [
             const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin));
             const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin, m.origen]));
             const posiciones = [];
-            for (const x of a.posiciones) {
+            const fmt = a.formato_cifras;
+            const efectivo = leerCifra(a.efectivo_eur, "efectivo_eur", fmt, "no negativa");
+            const total = leerCifra(a.total_eur, "total_eur", fmt, "positiva");
+            for (const y of a.posiciones) {
+                const campo = (c) => `${y.nombre ?? y.isin ?? "posición"}, ${c}`;
+                const x = {
+                    ...y,
+                    participaciones: leerCifra(y.participaciones, campo("participaciones"), fmt, "positiva"),
+                    valor_eur: leerCifra(y.valor_eur, campo("valor_eur"), fmt, "positiva"),
+                    ganancia_eur: leerCifra(y.ganancia_eur, campo("ganancia_eur"), fmt),
+                    coste_eur: leerCifra(y.coste_eur, campo("coste_eur"), fmt),
+                };
                 let isin = x.isin?.trim().toUpperCase();
                 let nombre = x.nombre ?? "";
                 let clase = x.tipo;
@@ -478,7 +530,9 @@ export const HERRAMIENTAS_V2 = [
                     throw new Error(`${nombre || isin}: valor (${x.valor_eur}) ≠ invertido (${x.coste_eur}) + ganancia (${x.ganancia_eur}). Revisa la captura.`);
                 let q = x.participaciones;
                 let precio;
-                let fechaPrecio = a.fecha;
+                if (x.fecha_precio && x.fecha_precio > a.fecha)
+                    throw new Error(`${nombre || isin}: la fecha del precio (${x.fecha_precio}) es posterior a la de la captura (${a.fecha}).`);
+                let fechaPrecio = x.fecha_precio ?? a.fecha;
                 if (q)
                     precio = x.valor_eur / q;
                 else {
@@ -487,7 +541,7 @@ export const HERRAMIENTAS_V2 = [
                     let s = null;
                     let error = "";
                     for (const k of clases) {
-                        s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(a.fecha, -7), a.fecha).catch((e) => ((error = e.message), null));
+                        s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(fechaPrecio, -7), fechaPrecio).catch((e) => ((error = e.message), null));
                         if (s?.puntos.length) {
                             if (!c.tipo(isin))
                                 clase = k;
@@ -498,7 +552,7 @@ export const HERRAMIENTAS_V2 = [
                         throw new Error(error);
                     const ult = s.puntos[s.puntos.length - 1];
                     if (!ult)
-                        throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${a.fecha}: pide las participaciones.`);
+                        throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${fechaPrecio}: pide las participaciones.`);
                     q = x.valor_eur / ult.precio_eur;
                     precio = ult.precio_eur;
                     fechaPrecio = ult.fecha;
@@ -520,11 +574,11 @@ export const HERRAMIENTAS_V2 = [
                 });
             }
             const invertido = posiciones.reduce((s, x) => s + x.valor_eur, 0);
-            const suma = invertido + (a.efectivo_eur ?? 0);
+            const suma = invertido + (efectivo ?? 0);
             // el total de la captura puede ser con o sin el efectivo (un certificado de posiciones suele darlo sin él)
-            if (a.total_eur !== undefined && Math.abs(suma - a.total_eur) > 1 && Math.abs(invertido - a.total_eur) > 1)
-                throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${a.total_eur} €. Revisa que no falte nada.`);
-            const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: a.efectivo_eur ?? null, total_eur: a.total_eur ?? null });
+            if (total !== undefined && Math.abs(suma - total) > 1 && Math.abs(invertido - total) > 1)
+                throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${total} €. Revisa que no falte nada.`);
+            const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null });
             if (sustituye)
                 avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
             avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");

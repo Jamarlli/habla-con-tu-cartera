@@ -95,6 +95,18 @@ describe("carpeta de trabajo", () => {
     await expect(ejecutarV2(ctx, "load_files", { rutas: [tercero], reemplazar: true })).rejects.toThrow(/otro bróker/);
   });
 
+  it("dos brókers con las mismas transferencias mensuales no parecen el mismo extracto", async () => {
+    const cab = "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n";
+    const ingresos = Array.from({ length: 10 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-01;Ingreso;;Ingreso;;;EUR;100;0;0\n`).join("");
+    const tr = join(dir, "trade-republic.csv");
+    const sc = join(dir, "scalable.csv");
+    writeFileSync(tr, cab + ingresos + "2026-10-02;Compra;IE00B4L5Y983;Fondo A;5;100;EUR;500;0;0\n");
+    writeFileSync(sc, cab + ingresos + "2026-10-02;Compra;IE00B5BMR087;Fondo B;5;100;EUR;500;0;0\n");
+    await ejecutarV2(ctx, "load_files", { rutas: [tr] });
+    await ejecutarV2(ctx, "load_files", { rutas: [sc] });
+    expect(ctx.cartera().movs.length).toBe(22);
+  });
+
   it("avisa de un traspaso de un bróker a otro", async () => {
     const cab = "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n";
     const a = join(dir, "a.csv");
@@ -162,6 +174,9 @@ describe("capturas (load_positions)", () => {
     expect(p.efectivo_eur).toBe(50);
     await expect(ejecutarV2(ctx, "load_positions", { ...texto, posiciones: [{ ...texto.posiciones[0], valor_eur: "mucho" }] })).rejects.toThrow(/no entiendo «mucho»/);
     await expect(ejecutarV2(ctx, "load_positions", { ...texto, efectivo_eur: "-5" })).rejects.toThrow(/no negativa/);
+    // una app en inglés: «2.500» son dos participaciones y media
+    await ejecutarV2(ctx, "load_positions", { ...c, posiciones: [{ ...c.posiciones[0], participaciones: "2.500", valor_eur: "€1,100.00", ganancia_eur: "100" }], efectivo_eur: "50", total_eur: "1,150", formato_cifras: "en" });
+    expect((ejecutar(ctx.cartera(), "get_positions", {}).datos as any).posiciones[0]).toMatchObject({ participaciones: 2.5, valor_eur: 1100 });
   });
 
   it("una captura nueva de la misma cuenta sustituye a la anterior", async () => {

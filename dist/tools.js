@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
-import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso } from "./core/ledger.js";
+import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca } from "./core/documentos.js";
 import { coherencia } from "./core/coherencia.js";
 import { puntuar, tipoPorNombre } from "./core/catalogo.js";
 import { movimientosDeCapturas } from "./core/capturas.js";
 import { TIPOS } from "./core/types.js";
+/** Primera fila de los demás ficheros de movimientos (por encima de las de las capturas). */
+export const FILA_OTRO = 10_000_000;
 const eur = redondear2;
 const pct = (x) => (x === null ? null : Math.round(x * 10000) / 100);
 const q6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -18,7 +20,7 @@ export const REGLAS = "Reglas: toda cifra que des debe salir de una herramienta 
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
 Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
-Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor; si no sabe la ruta, find_files los busca en Descargas, Escritorio y Documentos) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
 Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history. No calcules valores con tus propios scripts.
 Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes), get_fund_fees.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
@@ -39,6 +41,8 @@ export class Cartera {
     primera;
     /** El Excel de movimientos («» si no hay). */
     fichero;
+    /** Los demás ficheros de movimientos (el k-ésimo, con sus filas desde FILA_OTRO × k). */
+    otros = [];
     /** Fichero de cada fila que no es del Excel (las de las capturas). */
     origenDeFila = new Map();
     /** Tipo y bolsa que dio la captura, para lo que no está en el catálogo. */
@@ -60,6 +64,26 @@ export class Cartera {
         }
         if (datos.movimientos && !lectura.movimientos.length)
             throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
+        // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
+        this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
+        if (this.otros.length)
+            lectura.avisos = lectura.avisos.map((a) => `${datos.movimientos.fichero}: ${a}`);
+        (datos.otrosMovimientos ?? []).forEach((h, i) => {
+            let l;
+            try {
+                l = leerMovimientos(h.filas, h.filaCabecera, h.formato);
+            }
+            catch (e) {
+                if (e instanceof ExtractoEfectivo)
+                    throw new Error(`${h.fichero} ${e.message}`);
+                throw e;
+            }
+            if (!l.movimientos.length)
+                throw new Error(`${h.fichero} no tiene ningún movimiento válido.`);
+            const k = i + 1;
+            lectura.movimientos.push(...l.movimientos.map((m) => ({ ...m, fila: m.fila + FILA_OTRO * k, hoja: k, saldoHoja: null })));
+            lectura.avisos.push(...l.avisos.map((a) => `${h.fichero}: ${a}`));
+        });
         const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
         for (const m of deCapturas)
             this.origenDeFila.set(m.fila, m.origen);
@@ -78,7 +102,7 @@ export class Cartera {
         this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
         const r = repasar(this.movs);
         this.final = r.estado;
-        this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos])];
+        this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a)), ...this.traspasosEntreFicheros()])];
         this.avisosCarga = [...this.avisosDatos];
         this.bib = new Biblioteca(datos.documentos, datos.manifiesto);
         const productos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
@@ -110,9 +134,36 @@ export class Cartera {
         const coherentes = new Set(this.coherencias.filter((c) => c.veredicto === "coherente").map((c) => c.documento));
         return this.bib.info.filter((d) => d.clase === "estrategia" || coherentes.has(d.id)).map((d) => d.id);
     }
+    /** Cada fichero se repasa aparte: un traspaso de un bróker a otro no se empareja, y se avisa. */
+    traspasosEntreFicheros() {
+        const ts = this.movs.filter((m) => !m.origen && (m.tipo === "Traspaso salida" || m.tipo === "Traspaso entrada"));
+        const out = [];
+        const cita = (m) => `fila ${this.filaReal(m.fila).fila} de ${this.filaReal(m.fila).fichero} (${m.fecha})`;
+        for (const s of ts.filter((m) => m.tipo === "Traspaso salida")) {
+            const e = ts.find((x) => x.tipo === "Traspaso entrada" &&
+                (x.hoja ?? 0) !== (s.hoja ?? 0) &&
+                Math.abs(diasEntre(s.fecha, x.fecha)) <= DIAS_TRASPASO &&
+                (x.isin === s.isin || Math.abs(x.importe - s.importe) <= MARGEN_TRASPASO * s.importe));
+            if (e)
+                out.push(`La salida de traspaso (${cita(s)}) y la entrada (${cita(e)}) parecen el mismo traspaso entre dos brókers. Cada fichero se cuenta aparte: salen como una retirada y una aportación nueva, y el coste de lo traspasado es su valor de entrada, no el original.`);
+        }
+        return out;
+    }
     avisoDocumento(id) {
         const c = this.coherencias.find((x) => x.documento === id);
         return c && c.veredicto !== "coherente" ? c.explicacion : null;
+    }
+    /** Fichero y fila real de una fila (las de los otros ficheros de movimientos van desplazadas). */
+    filaReal(fila) {
+        const k = Math.floor(fila / FILA_OTRO);
+        return k && this.otros[k - 1] ? { fichero: this.otros[k - 1], fila: fila % FILA_OTRO } : { fichero: this.origenDeFila.get(fila) ?? this.fichero, fila };
+    }
+    /** En un aviso, «fila 10000004» pasa a «fila 4 de otro.csv». */
+    citarFilas(t) {
+        return this.otros.length ? t.replace(/\b\d{8,}\b/g, (n) => {
+            const r = this.filaReal(Number(n));
+            return `${r.fila} de ${r.fichero}`;
+        }) : t;
     }
     fuenteExcel(filas) {
         return filas ? { fichero: this.fichero, filas } : { fichero: this.fichero };
@@ -281,7 +332,7 @@ export const HERRAMIENTAS = [
         ejecutar: (c) => {
             const documentos = c.bib.info.map((d) => ({
                 id: d.id,
-                tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
+                tipo: { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)" }[d.clase],
                 titulo: d.titulo,
                 fecha: d.fecha,
                 paginas: d.paginas,
@@ -296,6 +347,7 @@ export const HERRAMIENTAS = [
                 primer_movimiento: c.primera,
                 fecha_corte: c.corte,
                 movimientos: c.movs.length,
+                ...(c.otros.length ? { ficheros_de_movimientos: [c.fichero, ...c.otros] } : {}),
                 patrimonio_a_fecha_corte_eur: eur(pat.total),
                 totales_desde_el_inicio: {
                     aportaciones_eur: eur(c.final.aportaciones),
@@ -854,7 +906,7 @@ export function retencionFondos(texto) {
 }
 /** Las filas de las capturas se citan con su fichero, no con el del Excel. */
 function separarFuentes(c, fuentes) {
-    if (!c.origenDeFila.size)
+    if (!c.origenDeFila.size && !c.otros.length)
         return fuentes;
     const out = [];
     for (const f of fuentes) {
@@ -865,20 +917,16 @@ function separarFuentes(c, fuentes) {
         if (!f.filas) {
             if (c.fichero)
                 out.push(f);
-            for (const o of new Set(c.origenDeFila.values()))
+            for (const o of new Set([...c.otros, ...c.origenDeFila.values()]))
                 out.push({ fichero: o });
             continue;
         }
-        const excel = f.filas.filter((x) => !c.origenDeFila.has(x));
-        if (excel.length)
-            out.push({ fichero: c.fichero, filas: excel });
-        const porOrigen = new Map();
+        const porFichero = new Map();
         for (const x of f.filas) {
-            const o = c.origenDeFila.get(x);
-            if (o)
-                porOrigen.set(o, [...(porOrigen.get(o) ?? []), x]);
+            const r = c.filaReal(x);
+            porFichero.set(r.fichero, [...(porFichero.get(r.fichero) ?? []), r.fila]);
         }
-        for (const [o, filas] of porOrigen)
+        for (const [o, filas] of porFichero)
             out.push({ fichero: o, filas });
     }
     return out;
@@ -892,17 +940,29 @@ export function exigirMovimientos(c, nombre, args) {
         return;
     throw new Error(`No hay movimientos cargados. ${SIN_DATOS}`);
 }
-const SIN_DATOS = "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
+const SIN_DATOS = "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador; si no la sabe, find_files los busca) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c, nombre, r0) {
     const r0b = CON_CAPTURAS.has(nombre) && c.avisosCapturas.length ? { ...r0, avisos: [...r0.avisos, ...c.avisosCapturas] } : r0;
-    const r = { ...r0b, fuentes: separarFuentes(c, r0b.fuentes) };
+    const r = { ...r0b, fuentes: separarFuentes(c, r0b.fuentes), ...(c.otros.length ? { datos: conFicheros(c, r0b.datos), avisos: r0b.avisos.map((a) => c.citarFilas(a)) } : {}) };
     if (nombre === "get_overview" || !c.avisosDatos.length)
         return r;
     const extra = c.avisosDatos.slice(0, 5);
     if (c.avisosDatos.length > 5)
         extra.push(`Y ${c.avisosDatos.length - 5} avisos más sobre los datos en get_overview.`);
     return { ...r, avisos: [...new Set([...r.avisos, ...extra])] };
+}
+/** Con varios ficheros de movimientos, cada «fila» de la respuesta dice de qué fichero es. */
+function conFicheros(c, x, clave = "") {
+    if (typeof x === "number" && clave.startsWith("fila")) {
+        const r = c.filaReal(x);
+        return `${r.fila} de ${r.fichero}`;
+    }
+    if (Array.isArray(x))
+        return x.map((y) => conFicheros(c, y, clave));
+    if (x && typeof x === "object")
+        return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, conFicheros(c, v, k)]));
+    return x;
 }
 const CON_CAPTURAS = new Set(["get_overview", "get_positions", "get_performance", "get_realized_gains", "simulate_sale"]);
 /** Ejecuta una herramienta validando sus argumentos. */

@@ -91,9 +91,9 @@ async function buscarPorNombre(p: Precios, nombre: string): Promise<{ isin: stri
 // Las cifras pueden venir tal como salen en la pantalla («1.234,56 €»): las convierte el servidor.
 const cifra = z.union([z.number(), z.string()]);
 
-function leerCifra(v: number | string | undefined, campo: string, min?: "positiva" | "no negativa"): number | undefined {
+function leerCifra(v: number | string | undefined, campo: string, formato: "es" | "en", min?: "positiva" | "no negativa"): number | undefined {
   if (v === undefined) return undefined;
-  const n = aNumero(v, undefined, "es");
+  const n = aNumero(v, undefined, formato);
   if (n === null) throw new Error(`${campo}: no entiendo «${v}» como cifra.`);
   if ((min === "positiva" && n <= 0) || (min === "no negativa" && n < 0)) throw new Error(`${campo}: «${v}» tiene que ser ${min}.`);
   return n;
@@ -524,6 +524,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       posiciones: z.array(posicion).min(1),
       efectivo_eur: cifra.optional(),
       total_eur: cifra.optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
+      formato_cifras: z.enum(["es", "en"]).default("es").describe("Cómo escribe las cifras la pantalla, si se pasan como texto: es = 1.234,56; en = 1,234.56 (app en inglés)."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
     conDatos: false,
@@ -537,16 +538,17 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin!));
       const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin!, m.origen!]));
       const posiciones: Captura["posiciones"] = [];
-      const efectivo = leerCifra(a.efectivo_eur, "efectivo_eur", "no negativa");
-      const total = leerCifra(a.total_eur, "total_eur", "positiva");
+      const fmt = a.formato_cifras as "es" | "en";
+      const efectivo = leerCifra(a.efectivo_eur, "efectivo_eur", fmt, "no negativa");
+      const total = leerCifra(a.total_eur, "total_eur", fmt, "positiva");
       for (const y of a.posiciones as z.infer<typeof posicion>[]) {
         const campo = (c: string) => `${y.nombre ?? y.isin ?? "posición"}, ${c}`;
         const x = {
           ...y,
-          participaciones: leerCifra(y.participaciones, campo("participaciones"), "positiva"),
-          valor_eur: leerCifra(y.valor_eur, campo("valor_eur"), "positiva")!,
-          ganancia_eur: leerCifra(y.ganancia_eur, campo("ganancia_eur")),
-          coste_eur: leerCifra(y.coste_eur, campo("coste_eur")),
+          participaciones: leerCifra(y.participaciones, campo("participaciones"), fmt, "positiva"),
+          valor_eur: leerCifra(y.valor_eur, campo("valor_eur"), fmt, "positiva")!,
+          ganancia_eur: leerCifra(y.ganancia_eur, campo("ganancia_eur"), fmt),
+          coste_eur: leerCifra(y.coste_eur, campo("coste_eur"), fmt),
         };
         let isin = x.isin?.trim().toUpperCase();
         let nombre = x.nombre ?? "";

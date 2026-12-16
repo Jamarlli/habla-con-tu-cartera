@@ -122,9 +122,10 @@ export class EspacioCarpeta implements Espacio {
       return this.construir({ ...datos, movimientos: hojas[0], otrosMovimientos: hojas.length > 1 ? hojas.slice(1) : undefined });
     };
     let cartera = await montar();
-    // un extracto del mismo bróker (el mismo o uno más reciente) repite movimientos de uno anterior
+    // un extracto del mismo bróker (el mismo o uno más reciente) repite operaciones de uno anterior; los ingresos
+    // sin ISIN no cuentan: dos brókers pueden recibir la misma transferencia mensual
     const clave = (m: Movimiento) => `${m.fecha}|${m.tipo}|${m.isin}|${m.importe.toFixed(2)}`;
-    const deFichero = (f: string) => cartera.movs.filter((m) => !m.origen && cartera.filaReal(m.fila).fichero === f);
+    const deFichero = (f: string) => cartera.movs.filter((m) => !m.origen && m.isin && cartera.filaReal(m.fila).fichero === f);
     const solapan = new Set<string>();
     for (const n of hojasNuevas) {
       const mios = new Set(deFichero(n.fichero).map(clave));
@@ -135,9 +136,9 @@ export class EspacioCarpeta implements Espacio {
       }
     }
     if (solapan.size && !reemplazar)
-      throw new Error(`Los movimientos nuevos repiten la mayoría de los de ${[...solapan].join(", ")}: parece el mismo extracto o uno más reciente. Para sustituirlo, vuelve a llamar con reemplazar: true.`);
+      throw new Error(`Las operaciones nuevas repiten la mayoría de las de ${[...solapan].join(", ")}: parece el mismo extracto o uno más reciente. Para sustituirlo, vuelve a llamar con reemplazar: true.`);
     if (reemplazar && hojasNuevas.length && !solapan.size && !hojasAntes.some((h) => hojasNuevas.some((n) => mismo(n.fichero, h.fichero))))
-      throw new Error("Con reemplazar: true se sustituye el extracto anterior del mismo bróker, pero ningún fichero de movimientos cargado repite estos movimientos. Si es de otro bróker, cárgalo sin reemplazar.");
+      throw new Error("Con reemplazar: true se sustituye el extracto anterior del mismo bróker, pero ningún fichero de movimientos cargado repite estas operaciones. Si es de otro bróker, cárgalo sin reemplazar.");
     if (solapan.size) {
       quitar = [...solapan];
       for (const v of quitar) if (!copiados.some((f) => mismo(f, v))) throw new Error(`${v} no lo cargó el servidor: el cliente debe quitarlo a mano de ${this.dir}.`);

@@ -60,8 +60,9 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
 | `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
 | `get_fund_fees` | Lo que cobra cada fondo (gastos corrientes y comisión de gestión) y cuánto le cuesta al año; también de un fondo que no tiene, para comparar |
-| `load_files` | Cargar el Excel (o el CSV) y los PDF del cliente por su ruta (solo en local) |
-| `load_positions` | Cargar lo que había en una cuenta, leído de una captura (solo en local) |
+| `find_files` | Buscar los Excel, CSV y PDF recientes en Descargas, Escritorio y Documentos, si el cliente no sabe la ruta (solo en local) |
+| `load_files` | Cargar los ficheros de movimientos (uno por banco o bróker) y los PDF del cliente por su ruta (solo en local) |
+| `load_positions` | Cargar lo que había en una cuenta, leído de una captura; las cifras pueden ir como salen en pantalla («1.234,56 €») (solo en local) |
 | `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
 | `clear_data` | Borrar lo cargado (solo en local) |
 
@@ -111,7 +112,11 @@ El «Informe de la cartera.pdf» del material es de otro cliente: no nombra ning
 
 La hoja de movimientos se busca por sus cabeceras y acepta sinónimos y cabeceras largas («Fecha de operación», «Tipo de operación», «Nº de participaciones», «Valor liquidativo», «Importe comisión», «IRPF»…) en cualquier orden. Las filas pueden venir desordenadas o de la más reciente a la más antigua. Si falta el importe o el precio, se calcula; sin columna ISIN, cada producto se reconoce por su nombre. Los números valen en formato español o inglés, y las ventas en negativo. Además de los seis tipos del reto, entiende dividendos, gastos (custodia, comisiones, intereses deudores y sus devoluciones), retenciones en fila aparte y transferencias según su signo. Un traspaso que llega de otra entidad cuenta como aportación, no como ganancia; uno que sale y no vuelve en un mes, como retirada. Una venta de más, un traspaso sin pareja, otra divisa o un saldo que no cuadra no rompen nada: se avisa y se sigue.
 
-También lee el CSV de transacciones de Trade Republic (`symbol`, `shares`, `price`, `amount`, `tax`…): sus transferencias entran como aportaciones o retiradas, y el bono por invitar a alguien (REFERRAL) cuenta como rendimiento, no como dinero aportado. En una venta, el importe se toma bruto. Cada carpeta de trabajo tiene un solo fichero de movimientos.
+También lee el CSV de transacciones de Trade Republic (`symbol`, `shares`, `price`, `amount`, `tax`…): sus transferencias entran como aportaciones o retiradas, y el bono por invitar a alguien (REFERRAL) cuenta como rendimiento, no como dinero aportado. En una venta, el importe se toma bruto.
+
+También lee las transacciones de Degiro (sin columna de tipo: el signo de «Número» dice si es compra o venta), los CSV de Scalable y Lightyear (las órdenes canceladas o rechazadas no cuentan) y las operaciones de fondos de MyInvestor que da el portal de Inversis (un `.xls` que por dentro es HTML).
+
+Puede haber un fichero de movimientos por cada banco o bróker: se suman, cada uno con su efectivo, y las filas se citan con su fichero («3 de degiro.csv»). Un extracto más reciente del mismo bróker sustituye al anterior con `reemplazar: true`. Un traspaso de un bróker a otro no se empareja: se avisa, y cuenta como una retirada y una aportación.
 
 Un extracto que solo trae movimientos de efectivo (como el Excel de la cuenta de MyInvestor, sin ISIN ni participaciones) da un error claro y no se carga: las posiciones de esa cuenta se pasan con `load_positions`, leídas del certificado de posiciones o de una captura.
 
@@ -119,8 +124,8 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 190 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
-- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 21 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
+- `npm test`: 201 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
 

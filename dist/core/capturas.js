@@ -10,7 +10,7 @@ export function movimientosDeCapturas(capturas) {
         const base = FILA_CAPTURA * (k + 1);
         const origen = ficheroCaptura(c.cuenta);
         const comun = { divisa: "EUR", comision: 0, retencion: 0, saldoHoja: null, origen };
-        c.posiciones.forEach((p, i) => out.push({ ...comun, fila: base + i + 1, fecha: c.fecha, tipo: "Posición inicial", isin: p.isin, producto: p.producto, participaciones: p.participaciones, precio: p.precio, importe: p.valor_eur }));
+        c.posiciones.forEach((p, i) => out.push({ ...comun, fila: base + i + 1, fecha: c.fecha, tipo: "Posición inicial", isin: p.isin, producto: p.producto, participaciones: p.participaciones, precio: p.precio, importe: p.valor_eur, ...(p.fecha_precio < c.fecha ? { fechaPrecio: p.fecha_precio } : {}) }));
         if (c.efectivo_eur)
             out.push({ ...comun, fila: base, fecha: c.fecha, tipo: "Efectivo inicial", isin: null, producto: "", participaciones: null, precio: null, importe: c.efectivo_eur });
     });
