@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
-import { EPS, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
+import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
@@ -69,6 +69,7 @@ export class Cartera {
     if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
     // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
     this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
+    if (this.otros.length) lectura.avisos = lectura.avisos.map((a) => `${datos.movimientos!.fichero}: ${a}`);
     (datos.otrosMovimientos ?? []).forEach((h, i) => {
       let l: typeof lectura;
       try {
@@ -101,7 +102,7 @@ export class Cartera {
     this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
     const r = repasar(this.movs);
     this.final = r.estado;
-    this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a))])];
+    this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a)), ...this.traspasosEntreFicheros()])];
     this.avisosCarga = [...this.avisosDatos];
     this.bib = new Biblioteca(datos.documentos, datos.manifiesto);
     const productos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
@@ -135,6 +136,27 @@ export class Cartera {
   documentosPorDefecto(): string[] {
     const coherentes = new Set(this.coherencias.filter((c) => c.veredicto === "coherente").map((c) => c.documento));
     return this.bib.info.filter((d) => d.clase === "estrategia" || coherentes.has(d.id)).map((d) => d.id);
+  }
+
+  /** Cada fichero se repasa aparte: un traspaso de un bróker a otro no se empareja, y se avisa. */
+  private traspasosEntreFicheros(): string[] {
+    const ts = this.movs.filter((m) => !m.origen && (m.tipo === "Traspaso salida" || m.tipo === "Traspaso entrada"));
+    const out: string[] = [];
+    const cita = (m: Movimiento) => `fila ${this.filaReal(m.fila).fila} de ${this.filaReal(m.fila).fichero} (${m.fecha})`;
+    for (const s of ts.filter((m) => m.tipo === "Traspaso salida")) {
+      const e = ts.find(
+        (x) =>
+          x.tipo === "Traspaso entrada" &&
+          (x.hoja ?? 0) !== (s.hoja ?? 0) &&
+          Math.abs(diasEntre(s.fecha, x.fecha)) <= DIAS_TRASPASO &&
+          (x.isin === s.isin || Math.abs(x.importe - s.importe) <= MARGEN_TRASPASO * s.importe),
+      );
+      if (e)
+        out.push(
+          `La salida de traspaso (${cita(s)}) y la entrada (${cita(e)}) parecen el mismo traspaso entre dos brókers. Cada fichero se cuenta aparte: salen como una retirada y una aportación nueva, y el coste de lo traspasado es su valor de entrada, no el original.`,
+        );
+    }
+    return out;
   }
 
   avisoDocumento(id: string): string | null {

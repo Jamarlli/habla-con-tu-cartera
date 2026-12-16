@@ -15,7 +15,7 @@ En Git Bash, `npx` y los `.cmd` fallan («""node"" no se reconoce»). Usa siempr
 
 ## Arrancar
 
-- **stdio**: no hace falta arrancar nada aparte; los ayudantes lanzan el servidor como proceso hijo y lo cierran al acabar. Con otros datos, añade `--datos <carpeta>` (un solo `.xlsx` y los PDF que haya).
+- **stdio**: no hace falta arrancar nada aparte; los ayudantes lanzan el servidor como proceso hijo y lo cierran al acabar. Con otros datos, añade `--datos <carpeta>` (uno o varios Excel o CSV de movimientos, uno por bróker, y los PDF que haya).
 - **Worker en local**: si cambiaste `data/reto` o la lectura de PDF/Excel, regenera antes `node --import tsx scripts/empaquetar.ts data/reto`. Después, en segundo plano y en un puerto propio para no chocar con otra copia:
   `node node_modules/wrangler/bin/wrangler.js dev --port 8799 > .verify/<fecha>/wrangler.log 2>&1`
   Está lista cuando `curl -s http://localhost:8799/salud` devuelve `{"ok":true,"movimientos":77}` (no basta con que el puerto responda).
@@ -32,7 +32,7 @@ En Git Bash, `npx` y los `.cmd` fallan («""node"" no se reconoce»). Usa siempr
 
 Dos ayudantes, ambos con el cliente MCP oficial (`@modelcontextprotocol/sdk`):
 
-- `node --import tsx scripts/humo.ts stdio [carpeta]` o `… humo.ts http <url>/mcp`: lista las herramientas (deben ser 11), llama a las 11 con argumentos típicos y, en HTTP, comprueba que `GET /mcp` da 405. Termina con «todo bien» y exit 0, o «N fallos» y exit 1. Con `HUMO_BIN=<ruta>/dist/mcp-stdio.js` prueba un binario ya instalado en vez del código fuente.
+- `node --import tsx scripts/humo.ts stdio [carpeta]` o `… humo.ts http <url>/mcp`: lista las herramientas (deben ser 22), llama a todas con argumentos típicos y, en HTTP, comprueba que `GET /mcp` da 405. Termina con «todo bien» y exit 0, o «N fallos» y exit 1. Con `HUMO_BIN=<ruta>/dist/mcp-stdio.js` prueba un binario ya instalado en vez del código fuente.
 - `node --import tsx scripts/llamar.ts <stdio|url> <herramienta> '<json>' [--datos carpeta]`: llama a una herramienta con los argumentos que quieras y escribe su JSON. Exit 1 si la herramienta da error (por ejemplo, validación).
 
 Las recetas por función están en [funciones/README.md](funciones/README.md).

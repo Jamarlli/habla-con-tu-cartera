@@ -179,7 +179,10 @@ describe("tipo de cada PDF", () => {
   it("un certificado, un extracto o la ficha de un fondo del cliente no son informes de estrategia", () => {
     expect(clasificar(doc("Certificado de posiciones. Titular: …"))).toBe("cliente");
     expect(clasificar(doc("Detalle del fondo. Valor liquidativo 7,21. Participaciones 60"))).toBe("cliente");
-    expect(clasificar(doc("Fecha Concepto Importe Saldo"))).toBe("cliente");
+    expect(clasificar(doc("Extracto de cuenta. Fecha Concepto Importe Saldo"))).toBe("cliente");
+    expect(clasificar(doc("Certificado de posiciones. Titular: … Santander Estrategia Moderada, participaciones 12"))).toBe("cliente");
+    expect(clasificar(doc("Ficha del fondo. Estrategia de inversión. Valor liquidativo 7,21. Participaciones en circulación"))).toBe("cliente");
+    expect(clasificar(doc("Informe mensual de mercados: el saldo comercial de EE. UU. empeora"))).toBe("estrategia");
     expect(clasificar(doc("Estrategia de inversión: perspectivas 2027"))).toBe("estrategia");
     expect(clasificar(doc("Comentario semanal de mercados"))).toBe("estrategia");
   });

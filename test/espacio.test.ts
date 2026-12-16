@@ -1,6 +1,6 @@
 // La carpeta de trabajo (find_files, load_files, load_positions, load_example, clear_data), sobre una carpeta temporal.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EspacioCarpeta } from "../src/espacio-node.js";
@@ -81,6 +81,29 @@ describe("carpeta de trabajo", () => {
     // al volver a abrir la carpeta sale lo mismo
     const e2 = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
     expect(e2.cartera().movs.length).toBe(79);
+    // un extracto más reciente del segundo bróker sustituye solo al suyo
+    const nuevo = join(dir, "otro-broker-dic.csv");
+    writeFileSync(nuevo, readFileSync(otro, "utf8") + "2026-12-01;Ingreso;;Ingreso;;;EUR;100;0;0\n");
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [nuevo] })).rejects.toThrow(/otro-broker\.csv.*reemplazar: true/);
+    await ejecutarV2(ctx, "load_files", { rutas: [nuevo], reemplazar: true });
+    expect(ctx.cartera().movs.length).toBe(80);
+    expect(readdirSync(join(dir, "datos"))).toEqual(expect.arrayContaining(["Movimientos de la cartera.xlsx", "otro-broker-dic.csv"]));
+    expect(readdirSync(join(dir, "datos"))).not.toContain("otro-broker.csv");
+    // reemplazar sin nada que sustituir es un error, no un borrado
+    const tercero = join(dir, "tercero.csv");
+    writeFileSync(tercero, "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-11-01;Ingreso;;Ingreso;;;EUR;10;0;0\n");
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [tercero], reemplazar: true })).rejects.toThrow(/otro bróker/);
+  });
+
+  it("avisa de un traspaso de un bróker a otro", async () => {
+    const cab = "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n";
+    const a = join(dir, "a.csv");
+    const b = join(dir, "b.csv");
+    writeFileSync(a, cab + "2026-01-02;Ingreso;;Ingreso;;;EUR;1000;0;0\n2026-01-03;Compra;IE00B4L5Y983;Fondo;10;100;EUR;1000;0;0\n2026-06-01;Traspaso salida;IE00B4L5Y983;Fondo;10;120;EUR;1200;0;0\n");
+    writeFileSync(b, cab + "2026-06-04;Traspaso entrada;IE00B4L5Y983;Fondo;10;120;EUR;1200;0;0\n");
+    await ejecutarV2(ctx, "load_files", { rutas: [a, b] });
+    const o = ejecutar(ctx.cartera(), "get_overview", {}) as any;
+    expect(o.avisos.join(" ")).toMatch(/fila 4 de a\.csv \(2026-06-01\).*fila 2 de b\.csv \(2026-06-04\).*mismo traspaso entre dos brókers/);
   });
 
   it("si un fichero no vale, no cambia nada", async () => {

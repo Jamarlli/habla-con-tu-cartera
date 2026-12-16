@@ -80,8 +80,10 @@ export function clasificar(doc: DocumentoPdf, manifiesto?: Datos["manifiesto"]):
   if (manifiesto?.estrategia?.includes(doc.fichero)) return "estrategia";
   const inicio = normalizarBusqueda(doc.paginas.slice(0, 3).join("\n"));
   if (SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2) return "informe_cartera";
-  if (SENALES_ESTRATEGIA.some((s) => inicio.includes(s))) return "estrategia";
-  return SENALES_CLIENTE.some((s) => inicio.includes(s)) ? "cliente" : "estrategia";
+  // una palabra suelta no basta: «Estrategia Moderada» puede ser el nombre del fondo de un certificado, y «saldo» salir en un informe de mercado
+  const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length;
+  const estrategia = SENALES_ESTRATEGIA.filter((s) => inicio.includes(s)).length;
+  return cliente >= 2 && cliente > estrategia ? "cliente" : "estrategia";
 }
 
 function titulo(doc: DocumentoPdf): string {
