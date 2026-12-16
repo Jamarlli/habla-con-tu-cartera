@@ -237,3 +237,31 @@ describe("CSV de Scalable y Lightyear", () => {
     ]);
   });
 });
+
+describe("Operaciones de fondos de Inversis (MyInvestor)", () => {
+  // una tabla HTML guardada como .xls, con la cabecera en dos filas y dos columnas «Operación»
+  const fila = (f: string, tipo: string, isin: string, q: string, p: string, imp: string) =>
+    `<tr><td>${f}&nbsp;</td><td>${f}&nbsp;</td><td> 300000001</td><td>FONDOS EXTRANJEROS</td><td>${tipo}</td><td>${isin}</td><td>FONDO ${isin}</td><td x:num="${q}">${q}</td><td>EUR</td><td x:num="${p}">${p}</td><td x:num="${imp}">${imp}</td></tr>`;
+  const HTML =
+    '<html><head><meta http-equiv=Content-Type content="text/html; charset=iso-8859-1"></head><body><table border="1">' +
+    '<TR><th colspan="2">Fechas</th><th rowspan="2">Operación</th><th rowspan="2">Mercado</th><th rowspan="2">Operación</th><th rowspan="2">ISIN</th><th rowspan="2">Valor</th><th rowspan="2">Títulos/NOMINAL</th><th rowspan="2">Divisa</th><th rowspan="2">Precio Neto</th><th rowspan="2">Importe neto</th></TR>' +
+    "<tr><th>Operación</th><th>Liquidación</th></tr>" +
+    fila("2026-01-06", "SUSCRIPCION", "IE00B03HCZ61", "4.61000000", "11.6260000", "53.71") +
+    fila("2026-02-10", "REEMBOLSO", "IE00B03HCZ61", "2.00000000", "12.0000000", "24.00") +
+    fila("2026-05-05", "REEMB.POR TRASPASO I", "IE00B03HCZ61", "2.61000000", "12.0000000", "31.32") +
+    fila("2026-05-06", "SUSCR.POR TRASPASO I", "IE0032126645", "1.00000000", "31.3200000", "31.32") +
+    "</table></body></html>";
+  it("lee fechas, tipos y traspasos sin cambiar de día", async () => {
+    const x = join(dir, "salida.xls");
+    writeFileSync(x, Buffer.from(HTML, "latin1"));
+    await ejecutarV2(ctx, "load_files", { rutas: [x] });
+    expect(ctx.cartera().movs.map((m) => [m.fecha, m.tipo, m.isin, m.participaciones, m.importe])).toEqual([
+      ["2026-01-06", "Compra", "IE00B03HCZ61", 4.61, 53.71],
+      ["2026-02-10", "Venta", "IE00B03HCZ61", 2, 24],
+      ["2026-05-05", "Traspaso salida", "IE00B03HCZ61", 2.61, 31.32],
+      ["2026-05-06", "Traspaso entrada", "IE0032126645", 1, 31.32],
+    ]);
+    const p = ejecutar(ctx.cartera(), "get_positions", {}).datos as any;
+    expect(p.posiciones.map((x: any) => x.isin)).toEqual(["IE0032126645"]);
+  });
+});

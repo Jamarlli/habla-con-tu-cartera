@@ -503,7 +503,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
 
   if (!columnas.isin && !columnas.participaciones && (sinTipo > conTipo || comoProducto > 0))
     throw new ExtractoEfectivo(
-      "es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions.",
+      "es un extracto de efectivo: sus movimientos son nombres de fondos o conceptos con su importe, sin ISIN ni participaciones, así que no sirve para calcular la cartera. Carga los PDF sin este fichero y, si tienes un certificado o extracto de posiciones (ISIN, participaciones y valor), pasa sus posiciones con load_positions. Si es de MyInvestor, el fichero de operaciones de fondos con ISIN se descarga del portal de Inversis, que custodia sus fondos (inversis.com/cbmyinvestor, con el mismo usuario → Inversiones → Fondos → Operaciones y consultas → Consultar operaciones, desde la fecha de apertura): ese sí se puede cargar con load_files.",
     );
   if (anuladas.length) avisos.push(`Filas ${anuladas.join(", ")}: órdenes canceladas o rechazadas; no cuentan.`);
   if (bonos.length) avisos.push(`Filas ${bonos.join(", ")}: REFERRAL se ha contado como rendimiento (bono de invitación), no como dinero aportado.`);
