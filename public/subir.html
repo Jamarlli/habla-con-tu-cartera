@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sube tu cartera · Habla con tu cartera</title>
+<style>
+  body{font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1d1d1f}
+  h1{font-size:28px;margin-bottom:4px} h2{font-size:19px;margin-top:32px}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;background:#f4f4f6;border-radius:6px;padding:2px 5px}
+  .gris{color:#666} .error{color:#b00020}
+  #zona{display:block;margin-top:20px;border:2px dashed #bbb;border-radius:10px;padding:28px;text-align:center;cursor:pointer}
+  #zona.encima{border-color:#1d1d1f;background:#f4f4f6}
+  button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #1d1d1f;background:#1d1d1f;color:#fff;cursor:pointer}
+  button:disabled{opacity:.4;cursor:default} button.claro{background:#fff;color:#1d1d1f}
+  #enlace{width:100%;font:14px ui-monospace,Consolas,monospace;padding:10px;border:1px solid #ddd;border-radius:6px;box-sizing:border-box}
+  li{margin:4px 0}
+</style>
+</head>
+<body>
+<h1>Sube tu cartera</h1>
+<p class="gris">Para hablar con tu cartera desde cualquier asistente (Claude, ChatGPT, Gemini…) sin instalar nada.</p>
+
+<label id="zona">
+  <input id="ficheros" type="file" multiple accept=".xlsx,.xls,.csv,.pdf" hidden>
+  <b>Arrastra aquí tus ficheros</b> o pulsa para elegirlos<br>
+  <span class="gris">Los movimientos en Excel o CSV (uno por banco o bróker) y, si quieres, los PDF del banco</span>
+</label>
+<ul id="lista"></ul>
+<p><button id="enviar" disabled>Leer y crear mi enlace</button> <span id="estado" class="gris"></span></p>
+
+<section id="resultado" hidden>
+  <h2>Tu enlace</h2>
+  <div id="leido"></div>
+  <p><input id="enlace" readonly> </p>
+  <p><button id="copiar">Copiar enlace</button> <button id="borrar" class="claro">Borrar mis datos ya</button></p>
+  <p><b>Este enlace es tu llave:</b> quien lo tenga puede ver tu cartera. No lo compartas.</p>
+  <h2>Conéctalo a tu asistente</h2>
+  <ul>
+    <li><b>Claude</b> (web o escritorio): Ajustes → Conectores → Añadir conector personalizado → pega el enlace.</li>
+    <li><b>ChatGPT</b>: Ajustes → Aplicaciones → Ajustes avanzados → Modo desarrollador → Crear aplicación → pega el enlace (sin autenticación).</li>
+    <li><b>Gemini CLI</b>: <code>gemini mcp add --transport http cartera &lt;enlace&gt;</code></li>
+    <li><b>Otros</b>: cualquier asistente que acepte un servidor MCP remoto por URL.</li>
+  </ul>
+  <p>Después, pregúntale por ejemplo: «¿Cuánto he ganado?», «¿Qué tengo y cuánto vale?» o «¿En qué países estoy invertido?». Si tienes una captura de otra cuenta, dásela al chat: la puede guardar en este mismo enlace.</p>
+</section>
+
+<h2>Qué pasa con tus datos</h2>
+<ul>
+  <li>Los ficheros se leen <b>en tu navegador</b>. Al servidor solo llega lo leído (las filas de movimientos y el texto de los PDF).</li>
+  <li>Se guarda <b>cifrado con una clave que solo está en tu enlace</b>: sin él, el servidor no puede leerlo.</li>
+  <li>Se borra solo a los <b>7 días</b>, o cuando pulses «Borrar mis datos ya».</li>
+  <li>Las cifras que le pidas al asistente sí pasan por él, como cualquier cosa que le escribas. Si no quieres que vea tu nombre, borra esa hoja del Excel antes de subirlo.</li>
+</ul>
+<p class="gris"><a href="/">Volver</a></p>
+<script src="/subir.js"></script>
+</body>
+</html>

@@ -22,7 +22,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "empaquetar": "tsx scripts/empaquetar.ts data/reto",
-    "panel": "tsx scripts/panel.ts"
+    "panel": "tsx scripts/panel.ts",
+    "navegador": "esbuild src/navegador/subir.ts --bundle --format=iife --platform=browser --target=es2022 --minify --outfile=public/subir.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

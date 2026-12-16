@@ -87,8 +87,8 @@ export function trocear(texto, tam = 700, solape = 100) {
 }
 export class Biblioteca {
     info;
-    pasajes;
-    indice;
+    pasajes = new Map();
+    _indice = null;
     textos;
     constructor(docs, manifiesto) {
         // id = nombre del fichero; si dos PDF se llaman igual en carpetas distintas, la ruta entera
@@ -103,8 +103,12 @@ export class Biblioteca {
             paginas: d.paginas.length,
         }));
         this.textos = new Map(docs.map((d, i) => [this.info[i].id, d.paginas]));
-        this.pasajes = new Map();
-        this.indice = new MiniSearch({
+    }
+    /** El índice se construye la primera vez que se busca: en el Worker cada petición tiene poco tiempo de CPU. */
+    get indice() {
+        if (this._indice)
+            return this._indice;
+        this._indice = new MiniSearch({
             fields: ["texto"],
             storeFields: [],
             tokenize: (t) => tokens(t),
@@ -112,9 +116,8 @@ export class Biblioteca {
             searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
         });
         const todos = [];
-        docs.forEach((d, i) => {
-            const id = this.info[i].id;
-            d.paginas.forEach((p, k) => {
+        this.info.forEach(({ id }) => {
+            this.textoDe(id).forEach((p, k) => {
                 trocear(p).forEach((texto, j) => {
                     const pasaje = { id: `${id}#${k + 1}.${j}`, documento: id, pagina: k + 1, texto };
                     this.pasajes.set(pasaje.id, pasaje);
@@ -122,7 +125,8 @@ export class Biblioteca {
                 });
             });
         });
-        this.indice.addAll(todos);
+        this._indice.addAll(todos);
+        return this._indice;
     }
     doc(id) {
         const n = id.toLowerCase().replace(/\.pdf$/, "");

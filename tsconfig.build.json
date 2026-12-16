@@ -2,5 +2,5 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "declaration": false, "sourceMap": false },
   "include": ["src"],
-  "exclude": ["src/worker.ts", "src/pagina.ts", "src/generated"]
+  "exclude": ["src/worker.ts", "src/pagina.ts", "src/generated", "src/navegador", "src/remoto.ts"]
 }

@@ -26,6 +26,8 @@ export interface Contexto {
   cartera(): Cartera;
   precios: Precios | null;
   espacio: Espacio | null;
+  /** En la versión web, la página donde el cliente sube sus ficheros. */
+  subir?: string;
 }
 
 export interface HerramientaV2 {
@@ -53,7 +55,12 @@ function precios(ctx: Contexto): Precios {
 }
 
 function espacio(ctx: Contexto): Espacio {
-  if (!ctx.espacio) throw new Error("Este servidor no guarda datos: en la versión web solo están los datos de ejemplo. Para usar tus datos, instala el servidor en tu ordenador (ver README).");
+  if (!ctx.espacio)
+    throw new Error(
+      ctx.subir
+        ? `Este conector solo tiene la cartera de ejemplo. Para usar los datos del cliente: que suba sus ficheros en ${ctx.subir} y conecte el enlace personal que le da la página.`
+        : "Este servidor no guarda datos: en la versión web solo están los datos de ejemplo. Para usar tus datos, instala el servidor en tu ordenador (ver README).",
+    );
   if (ctx.espacio.soloLectura) throw new Error(ctx.espacio.soloLectura);
   return ctx.espacio;
 }

@@ -14,8 +14,13 @@ https://habla-con-tu-cartera.jamarlli.workers.dev/mcp
 
 - **Claude** (web o escritorio): Ajustes → Conectores → Añadir conector personalizado → pega la URL.
 - **Claude Code**: `claude mcp add --transport http cartera https://habla-con-tu-cartera.jamarlli.workers.dev/mcp`
+- **ChatGPT**: Ajustes → Aplicaciones → Ajustes avanzados → Modo desarrollador → Crear aplicación → pega la URL (sin autenticación).
+- **Gemini CLI**: `gemini mcp add --transport http cartera https://habla-con-tu-cartera.jamarlli.workers.dev/mcp`
+- **Cualquier otro asistente** que acepte un servidor MCP remoto por URL.
 
-**Con tus datos**, en local (Node 20 o posterior). Conecta tu asistente a:
+**Con tus datos, sin instalar nada**: en [habla-con-tu-cartera.jamarlli.workers.dev/subir](https://habla-con-tu-cartera.jamarlli.workers.dev/subir) arrastras el Excel o CSV de movimientos (uno por banco o bróker) y los PDF del banco. Se leen en tu navegador; la página te dice qué ha entendido y te da un enlace de conector personal, que se conecta igual que la URL de arriba en cualquiera de esos asistentes. Lo leído se guarda cifrado con una clave que solo está en tu enlace (en el servidor queda el hash del enlace, no la clave) y se borra solo a los 7 días o con el botón «Borrar mis datos ya». Con ese enlace el asistente también puede guardar una captura de otra cuenta (`load_positions`).
+
+**Con tus datos, en local** (Node 20 o posterior). Conecta tu asistente a:
 
 ```
 npx -y github:Jamarlli/habla-con-tu-cartera
@@ -25,7 +30,9 @@ En Claude Code: `claude mcp add cartera -- npx -y github:Jamarlli/habla-con-tu-c
 
 Arranca vacío y el asistente te pide tus datos: la ruta del Excel de movimientos y de los PDF del banco, o lo que ves en una captura de tu app (producto, valor y, si salen, participaciones y ganancia). Los guarda en tu ordenador, en `~/.habla-con-tu-cartera/datos/` (o en `HABLA_CARTERA_DIR`), y la caché de precios en `~/.habla-con-tu-cartera/cache/` (o en `HABLA_CARTERA_CACHE`). Con `--ejemplo` arranca con el material del reto, y con `--datos <carpeta>`, con los ficheros de esa carpeta; en los dos casos no se carga ni se borra nada.
 
-La URL pública solo sirve el material del reto. Para usar tus datos hay que usar el comando local; el código es el mismo.
+La URL pública general solo sirve el material del reto; tus datos van en tu enlace personal o en local. El código es el mismo.
+
+**Pensado para cualquier asistente, no solo Claude.** Los esquemas de las herramientas evitan lo que algunos clientes rechazan (Gemini no acepta un campo con dos tipos, por ejemplo) y una prueba lo vigila (`test/clientes.test.ts`). Las reglas que debe seguir el modelo van también en la descripción de `get_overview`, porque no todos los clientes leen las instrucciones del servidor. Las respuestas son texto (JSON), que entiende cualquier cliente.
 
 Preguntas para empezar:
 
@@ -124,7 +131,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 201 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 204 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
@@ -136,6 +143,7 @@ npm install
 npm test
 npm run mcp -- --ejemplo         # servidor por stdio con data/reto
 npm run empaquetar && npm run dev  # Worker en local (Cloudflare)
+npm run navegador                # public/subir.js, el código de la página de subida
 npm run build                    # dist/, que se versiona para que funcione npx
 npm run panel                    # panel de pruebas en http://127.0.0.1:4321
 ```

@@ -111,8 +111,8 @@ export function trocear(texto: string, tam = 700, solape = 100): string[] {
 
 export class Biblioteca {
   info: InfoDocumento[];
-  private pasajes: Map<string, Pasaje>;
-  private indice: MiniSearch<Pasaje>;
+  private pasajes = new Map<string, Pasaje>();
+  private _indice: MiniSearch<Pasaje> | null = null;
   private textos: Map<string, string[]>;
 
   constructor(docs: DocumentoPdf[], manifiesto?: Datos["manifiesto"]) {
@@ -128,8 +128,12 @@ export class Biblioteca {
       paginas: d.paginas.length,
     }));
     this.textos = new Map(docs.map((d, i) => [this.info[i].id, d.paginas]));
-    this.pasajes = new Map();
-    this.indice = new MiniSearch<Pasaje>({
+  }
+
+  /** El índice se construye la primera vez que se busca: en el Worker cada petición tiene poco tiempo de CPU. */
+  private get indice(): MiniSearch<Pasaje> {
+    if (this._indice) return this._indice;
+    this._indice = new MiniSearch<Pasaje>({
       fields: ["texto"],
       storeFields: [],
       tokenize: (t) => tokens(t),
@@ -137,9 +141,8 @@ export class Biblioteca {
       searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
     });
     const todos: Pasaje[] = [];
-    docs.forEach((d, i) => {
-      const id = this.info[i].id;
-      d.paginas.forEach((p, k) => {
+    this.info.forEach(({ id }) => {
+      this.textoDe(id).forEach((p, k) => {
         trocear(p).forEach((texto, j) => {
           const pasaje = { id: `${id}#${k + 1}.${j}`, documento: id, pagina: k + 1, texto };
           this.pasajes.set(pasaje.id, pasaje);
@@ -147,7 +150,8 @@ export class Biblioteca {
         });
       });
     });
-    this.indice.addAll(todos);
+    this._indice.addAll(todos);
+    return this._indice;
   }
 
   doc(id: string): InfoDocumento | undefined {
