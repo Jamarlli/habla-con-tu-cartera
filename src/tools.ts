@@ -25,7 +25,7 @@ export const REGLAS =
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
 Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
-Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
+Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor; si no sabe la ruta, find_files los busca en Descargas, Escritorio y Documentos) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
 Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history. No calcules valores con tus propios scripts.
 Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes), get_fund_fees.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
@@ -971,7 +971,7 @@ export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unk
 }
 
 const SIN_DATOS =
-  "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
+  "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador; si no la sabe, find_files los busca) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {

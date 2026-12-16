@@ -1,4 +1,4 @@
-// La carpeta de trabajo (load_files, load_positions, load_example, clear_data), sobre una carpeta temporal.
+// La carpeta de trabajo (find_files, load_files, load_positions, load_example, clear_data), sobre una carpeta temporal.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,6 +34,19 @@ describe("carpeta de trabajo", () => {
     expect(ctx.cartera().movs).toHaveLength(0);
     expect(() => ejecutar(ctx.cartera(), "get_positions", {})).toThrow(/No hay movimientos cargados/);
     expect(ejecutar(ctx.cartera(), "get_overview", {}).datos).toMatchObject({ movimientos: 0 });
+  });
+
+  it("find_files lista los Excel, CSV y PDF recientes de Descargas, Escritorio y Documentos", async () => {
+    const casa = join(dir, "casa");
+    mkdirSync(join(casa, "Downloads", "sub"), { recursive: true });
+    mkdirSync(join(casa, "OneDrive", "Escritorio"), { recursive: true });
+    writeFileSync(join(casa, "Downloads", "movimientos.xlsx"), "x");
+    writeFileSync(join(casa, "Downloads", "foto.png"), "x");
+    writeFileSync(join(casa, "Downloads", "sub", "dentro.csv"), "x");
+    writeFileSync(join(casa, "OneDrive", "Escritorio", "extracto.pdf"), "x");
+    const f = await ctx.espacio.buscarFicheros(90, casa);
+    expect(f.map((x) => x.ruta).sort()).toEqual([join(casa, "Downloads", "movimientos.xlsx"), join(casa, "OneDrive", "Escritorio", "extracto.pdf")]);
+    expect(await ctx.espacio.buscarFicheros(1, join(dir, "no-existe"))).toEqual([]);
   });
 
   it("load_files copia el Excel; el mismo extracto con otro nombre pide reemplazar", async () => {

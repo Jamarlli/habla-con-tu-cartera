@@ -15,7 +15,7 @@ const PREGUNTAS = [
   "¿Hice bien en traspasar el fondo en abril?",
 ];
 
-const CARGA = new Set(["load_files", "load_positions", "load_example", "clear_data"]);
+const CARGA = new Set(["find_files", "load_files", "load_positions", "load_example", "clear_data"]);
 
 export function pagina(origen: string, herramientas: { nombre: string; titulo: string }[], c: Cartera): string {
   const mcp = `${origen}/mcp`;

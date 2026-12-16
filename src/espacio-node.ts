@@ -1,6 +1,7 @@
 /** La carpeta de trabajo del usuario en su ordenador: lo que carga con load_files y load_positions. */
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { cargarCarpeta, leerExcel, leerPdf } from "./carga-node.js";
 import { Cartera } from "./tools.js";
@@ -21,7 +22,7 @@ export function espacioFijo(motivo: string): Espacio {
   const no = async (): Promise<never> => {
     throw new Error(motivo);
   };
-  return { soloLectura: motivo, cargarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
+  return { soloLectura: motivo, cargarFicheros: no, buscarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
 }
 
 const MANIFIESTO = "espacio.json";
@@ -69,6 +70,22 @@ export class EspacioCarpeta implements Espacio {
     const tmp = `${destino}.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`; // dos escrituras a la vez no comparten temporal
     await writeFile(tmp, contenido);
     await rename(tmp, destino);
+  }
+
+  /** Excel, CSV y PDF recientes de Descargas, Escritorio y Documentos (sin entrar en subcarpetas). */
+  async buscarFicheros(dias: number, casa = homedir()): Promise<{ ruta: string; kb: number; modificado: string }[]> {
+    const desde = Date.now() - dias * 86_400_000;
+    const sitios = ["Downloads", "Descargas", "Desktop", "Escritorio", "Documents", "Documentos"].flatMap((d) => [join(casa, d), join(casa, "OneDrive", d)]);
+    const vistos = new Map<string, { ruta: string; kb: number; modificado: string; t: number }>();
+    for (const d of sitios) {
+      for (const f of await readdir(d).catch(() => [] as string[])) {
+        if (!esExcel(f) && !esPdf(f)) continue;
+        const ruta = join(d, f);
+        const s = await stat(ruta).catch(() => null);
+        if (s?.isFile() && s.mtimeMs >= desde) vistos.set(ruta.toLowerCase(), { ruta, kb: Math.ceil(s.size / 1024), modificado: new Date(s.mtimeMs).toISOString().slice(0, 10), t: s.mtimeMs });
+      }
+    }
+    return [...vistos.values()].sort((a, b) => b.t - a.t).slice(0, 50).map(({ t, ...x }) => x);
   }
 
   async cargarFicheros(rutas: string[], reemplazar: boolean): Promise<string[]> {

@@ -93,7 +93,7 @@ let fallos = 0;
 const cliente = await conectar();
 const { tools } = await cliente.listTools();
 console.log(`${tools.length} herramientas: ${tools.map((t) => t.name).join(", ")}`);
-if (tools.length !== 21) fallos++;
+if (tools.length !== 22) fallos++;
 let primerAbierto: string | undefined;
 let conDatos = !vacio;
 for (const [nombre, argsFijos, espera] of LLAMADAS) {

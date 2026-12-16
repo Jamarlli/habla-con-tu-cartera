@@ -17,6 +17,7 @@ export interface Espacio {
   /** Por qué no se puede cargar nada aquí, o null. */
   soloLectura: string | null;
   cargarFicheros(rutas: string[], reemplazar: boolean): Promise<string[]>;
+  buscarFicheros(dias: number): Promise<{ ruta: string; kb: number; modificado: string }[]>;
   guardarCaptura(c: Captura): Promise<boolean>;
   cargarEjemplo(): Promise<void>;
   borrar(): Promise<string>;
@@ -480,6 +481,19 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         "No incluye lo que cobre el banco o el bróker (custodia, compra y venta) ni las comisiones de suscripción o reembolso.",
       );
       return res({ productos, coste_anual_total_eur: coste }, [...urls].map((u) => ({ fichero: `Morningstar (${u})` })), a_fecha, avisos);
+    },
+  },
+  {
+    nombre: "find_files",
+    titulo: "Buscar los ficheros del banco en el ordenador",
+    descripcion:
+      "Si el cliente no sabe la ruta de sus ficheros, lista los Excel, CSV y PDF de sus carpetas Descargas, Escritorio y Documentos cambiados en los últimos días (solo nombre, tamaño y fecha; no los abre). Enséñale los que parezcan del banco o del bróker y, cuando diga cuáles, cárgalos con load_files.",
+    esquema: { dias: z.number().int().min(1).max(3650).default(90).describe("Cuántos días hacia atrás.") },
+    anotaciones: { readOnlyHint: true, openWorldHint: false },
+    conDatos: false,
+    ejecutar: async (ctx, { dias }) => {
+      const ficheros = await espacio(ctx).buscarFicheros(dias);
+      return res({ ficheros }, [], null, ficheros.length ? [] : [`No hay Excel, CSV ni PDF de los últimos ${dias} días en Descargas, Escritorio ni Documentos: pide al cliente la ruta.`]);
     },
   },
   {
