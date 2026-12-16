@@ -91,7 +91,11 @@ describe("get_exposure", () => {
     const pais = await llamar(ctx(c, p), "get_exposure", { por: "pais" });
     expect(pais.datos.patrimonio_eur).toBe(2000);
     // USA: 1000 × 0,6 × 0,5 + 300 (Apple) = 600 → 30 %
-    expect(reparto(pais)).toEqual({ "Estados Unidos": 30, Alemania: 15, España: 20, "Sin país (oro/materias primas)": 25, "Sin país": 10 });
+    expect(reparto(pais)).toEqual({ "Estados Unidos": 30, Alemania: 15, España: 20, "Sin país (oro/materias primas)": 25, "Efectivo de las cuentas": 10 });
+    expect(pais.datos.invertido_eur).toBe(1800);
+    expect(pais.datos.reparto.find((x: any) => x.iso3 === "USA").peso_sobre_lo_invertido_pct).toBe(33.33);
+    const grupos = await llamar(ctx(c, p), "get_exposure", { por: "grupo" });
+    expect(grupos.datos.reparto.find((x: any) => x.grupo === "Unión Europea (27)").paises.map((x: any) => x.iso3)).toEqual(["ESP", "DEU"]);
     const fondo = pais.datos.por_producto.find((x: any) => x.isin === FONDO);
     expect(fondo.principales).toEqual([
       { pais: "España", iso3: "ESP", peso_pct: 40 },

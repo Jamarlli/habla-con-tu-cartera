@@ -98,6 +98,8 @@ const posicion = z.object({
   fecha_precio: fecha.optional().describe("Fecha del precio de esta posición si el documento la da y es anterior a la de la captura (p. ej. un fondo valorado a un día antes)."),
 });
 
+const EFECTIVO = "Efectivo de las cuentas";
+
 export const HERRAMIENTAS_V2: HerramientaV2[] = [
   {
     nombre: "get_price_history",
@@ -232,28 +234,40 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const k = await composiciones(c, p, f);
       const total = k.patrimonio;
       const peso = (v: number) => (total > 0 ? pct(v / total) : null);
+      // sin el efectivo de las cuentas (que no está en ningún país ni divisa de inversión)
+      const esEfectivo = (x: { isin: string | null; producto: string | null }) => !x.isin && x.producto === "Efectivo";
+      const efectivo = por === "pais" || por === "grupo" ? k.filas.filter(esEfectivo).reduce((s, x) => s + x.valor, 0) : 0;
+      const invertido = total - efectivo;
+      const pesoInv = (v: number) => (efectivo > 0 && invertido > 0 ? { peso_sobre_lo_invertido_pct: pct(v / invertido) } : {});
       const grupos = new Map<string, number>();
       for (const x of k.filas) {
+        if (efectivo > 0 && esEfectivo(x)) {
+          grupos.set(EFECTIVO, x.valor); // aparte del «sin país» de los fondos
+          continue;
+        }
         const m = por === "clase" ? x.clases : por === "divisa" ? x.divisas : x.paises;
         for (const [g, fr] of m) grupos.set(g, (grupos.get(g) ?? 0) + fr * x.valor);
       }
-      let reparto: { grupo: string; iso3?: string; valor_eur: number; peso_pct: number | null }[];
+      let reparto: { grupo: string; iso3?: string; valor_eur: number; peso_pct: number | null; paises?: { iso3: string; pais: string; valor_eur: number }[] }[];
       if (por === "grupo") {
         const conPais = [...grupos].filter(([g]) => /^[A-Z]{3}$/.test(g));
         reparto = GRUPOS.map((gr) => {
-          const v = conPais.filter(([g]) => (gr.paises ? gr.paises.has(g) : g !== "USA")).reduce((s, [, x]) => s + x, 0);
-          return { grupo: gr.nombre, valor_eur: eur(v), peso_pct: peso(v) };
+          const dentro = conPais.filter(([g]) => (gr.paises ? gr.paises.has(g) : g !== "USA")).sort((a, b) => b[1] - a[1]);
+          const v = dentro.reduce((s, [, x]) => s + x, 0);
+          // los países del grupo que hay en la cartera, para pintarlo en un mapa
+          return { grupo: gr.nombre, valor_eur: eur(v), peso_pct: peso(v), ...pesoInv(v), paises: dentro.map(([g, x]) => ({ iso3: g, pais: nombrePais(g), valor_eur: eur(x) })).filter((x) => x.valor_eur >= 0.01) };
         });
-        for (const [g, v] of grupos) if (!/^[A-Z]{3}$/.test(g)) reparto.push({ grupo: g, valor_eur: eur(v), peso_pct: peso(v) });
+        for (const [g, v] of grupos) if (!/^[A-Z]{3}$/.test(g)) reparto.push({ grupo: g, valor_eur: eur(v), peso_pct: peso(v), ...(g !== EFECTIVO ? pesoInv(v) : {}) });
       } else
         reparto = [...grupos]
           .sort((x, y) => y[1] - x[1])
-          .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v) }));
+          .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v), ...pesoInv(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v), ...(g !== EFECTIVO ? pesoInv(v) : {}) }));
       reparto = reparto.filter((r) => Math.abs(r.valor_eur) >= 0.005);
       const avisos = [
         "La composición de cada fondo es la última publicada (fecha en por_producto), no la de la fecha de las posiciones.",
         ...(por === "divisa" ? ["La divisa de cada parte sale del país de lo que hay dentro, no de la moneda en que cotiza o se emite (un bono en dólares de una empresa mexicana cuenta en pesos). Un fondo cubierto a euros cuenta entero en euros."] : []),
-        ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU."] : []),
+        ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU. Cada grupo trae sus países con valor (iso3), para un mapa."] : []),
+        ...(efectivo > 0 ? [`El efectivo de las cuentas va en su propia fila («${EFECTIVO}»); peso_pct es sobre todo el patrimonio y peso_sobre_lo_invertido_pct, sin ese efectivo.`] : []),
         ...k.avisos,
         ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
       ];
@@ -263,6 +277,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           por,
           fecha_posiciones: k.fecha,
           patrimonio_eur: eur(total),
+          ...(efectivo > 0 ? { efectivo_eur: eur(efectivo), invertido_eur: eur(invertido) } : {}),
           reparto,
           por_producto: k.filas
             .filter((x) => x.isin)
