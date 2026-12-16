@@ -171,7 +171,7 @@ describe("get_exposure", () => {
     const vacia = cartera({ documentos: [] } as any);
     const r = await llamar(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", { isines: [FONDO2, "XS0000000001"] });
     expect(r.datos.productos[0]).toMatchObject({ isin: FONDO2, gastos_corrientes_pct: 0.07 });
-    expect(r.datos.productos[1].sin_datos).toMatch(/no lo tiene/);
+    expect(r.datos.productos[1].sin_datos).toMatch(/no se ha encontrado/);
     await expect(ejecutarV2(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {})).rejects.toThrow(/isines/);
   });
 
