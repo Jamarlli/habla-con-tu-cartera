@@ -6,6 +6,7 @@ import { Cache, cerradoHasta } from "../src/precios/cache.js";
 import { Precios, comprobar } from "../src/precios/index.js";
 import { evaluarDecisiones, historia, valorHistorico } from "../src/historia.js";
 import { cartera, excel, llamar } from "./ayuda.js";
+import { ejecutarV2 } from "../src/tools-v2.js";
 
 const responder = (cuerpo: (url: string) => string | null): Fetch => async (url) => {
   const t = cuerpo(url);
@@ -164,6 +165,18 @@ const filas = [
 ];
 
 describe("evolución del valor (get_value_history)", () => {
+  it("con solo_resumen da una cifra, y con hasta, la de ese día", async () => {
+    const c = cartera(excel(filas));
+    const ctx = { cartera: () => c, precios: precios(), espacio: null };
+    const todo = (await ejecutarV2(ctx, "get_value_history", { desde: "2026-01-02", hasta: "2026-03-31" })).datos as any;
+    expect(todo.frecuencia).toBe("semanal"); // 64 días hábiles: más de 60
+    const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-03-04", solo_resumen: true })).datos as any;
+    expect(r.puntos).toBeUndefined();
+    expect(r.eventos).toBeUndefined();
+    const h = await historia(c, precios(), c.primera, "2026-03-04");
+    expect(r.resumen.valor_final_eur).toBe(h.diarios.at(-1)!.valor_eur);
+  });
+
   it("cuadra con get_performance, y una aportación no mueve el índice", async () => {
     const c = cartera(excel(filas));
     const h = await historia(c, precios(), "2026-01-02", "2026-03-31");

@@ -62,7 +62,7 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_bank_view` | Qué dice el banco de un producto o tema, y la posición del cliente en él |
 | `simulate_sale` | Qué pasaría al vender un producto o toda la cartera: lotes FIFO, ganancia y retención estimadas al último precio o a uno supuesto |
 | `get_price_history` | Precios de cierre de un producto (de la cartera o cualquier ISIN) entre dos fechas, con su fuente |
-| `get_value_history` | El valor de la cartera cada día con precios de mercado, lo aportado, la ganancia y un índice de rentabilidad que no se mueve con las aportaciones |
+| `get_value_history` | El valor de la cartera en el tiempo con precios de mercado (por días, semanas o meses, o solo el resumen), lo aportado, la ganancia y un índice de rentabilidad que no se mueve con las aportaciones |
 | `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
 | `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
 | `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
@@ -131,7 +131,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 210 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 211 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.

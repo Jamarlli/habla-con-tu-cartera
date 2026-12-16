@@ -181,17 +181,18 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
   },
   {
     nombre: "get_value_history",
-    titulo: "Evolución diaria del valor de la cartera",
+    titulo: "Evolución del valor de la cartera",
     descripcion:
-      "La serie entera en una llamada: valor de la cartera cada día hábil con precios de mercado, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (el último día con precios de mercado), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Úsala para gráficos, para «cuánto valía en tal fecha» y para lo que vale hoy (sin fechas).",
+      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (el último día con precios de mercado), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur.",
     esquema: {
       desde: fecha.optional(),
       hasta: fecha.optional(),
       frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
+      solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
     },
     anotaciones: { readOnlyHint: true, openWorldHint: true },
     conDatos: true,
-    ejecutar: async (ctx, { desde, hasta, frecuencia }) => {
+    ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen }) => {
       const p = precios(ctx);
       const c = ctx.cartera();
       const d = desde && desde > c.primera ? desde : c.primera;
@@ -199,7 +200,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const h = hasta ?? (masDias(p.hoy(), -1) < d ? d : masDias(p.hoy(), -1));
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const hi = await historia(c, p, d, h);
-      const datos = valorHistorico(c, hi, frecuencia);
+      const { puntos, eventos, ...resumen } = valorHistorico(c, hi, frecuencia);
+      const datos = solo_resumen === true ? resumen : { ...resumen, puntos, eventos };
       return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...hi.avisos, AVISO_FUENTES]);
     },
   },
