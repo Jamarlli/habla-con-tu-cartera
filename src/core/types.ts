@@ -32,6 +32,7 @@ export interface Movimiento {
   saldoHoja: number | null; // columna «Saldo efectivo», si viene
   estimadas?: boolean; // participaciones calculadas como importe / precio (con el importe redondeado a céntimos)
   origen?: string; // fichero del que sale si no es el Excel (p. ej. capturas/MyInvestor.json)
+  fechaPrecio?: string; // de una captura: la fecha del precio, si es anterior a la de la captura
 }
 
 export interface Fuente {

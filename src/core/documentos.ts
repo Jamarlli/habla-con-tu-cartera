@@ -1,7 +1,7 @@
 import MiniSearch from "minisearch";
 import type { Datos, DocumentoPdf } from "./types.js";
 
-export type ClaseDocumento = "informe_cartera" | "estrategia";
+export type ClaseDocumento = "informe_cartera" | "estrategia" | "cliente";
 
 export interface InfoDocumento {
   id: string; // nombre de fichero sin extensión
@@ -71,12 +71,17 @@ export function fechaPortada(texto: string): string | null {
 }
 
 const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
+const SENALES_ESTRATEGIA = ["estrategia", "perspectivas", "comite de inversiones"];
+// certificado de posiciones, extracto de cuenta, ficha de un fondo del cliente, x-ray…
+const SENALES_CLIENTE = ["certificado", "extracto", "titular", "saldo", "valor liquidativo", "participaciones", "x-ray"];
 
 export function clasificar(doc: DocumentoPdf, manifiesto?: Datos["manifiesto"]): ClaseDocumento {
   if (manifiesto?.informeCartera?.includes(doc.fichero)) return "informe_cartera";
   if (manifiesto?.estrategia?.includes(doc.fichero)) return "estrategia";
   const inicio = normalizarBusqueda(doc.paginas.slice(0, 3).join("\n"));
-  return SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2 ? "informe_cartera" : "estrategia";
+  if (SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2) return "informe_cartera";
+  if (SENALES_ESTRATEGIA.some((s) => inicio.includes(s))) return "estrategia";
+  return SENALES_CLIENTE.some((s) => inicio.includes(s)) ? "cliente" : "estrategia";
 }
 
 function titulo(doc: DocumentoPdf): string {

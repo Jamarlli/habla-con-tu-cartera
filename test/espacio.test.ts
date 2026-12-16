@@ -84,6 +84,14 @@ describe("capturas (load_positions)", () => {
     expect(o.totales_desde_el_inicio.aportaciones_eur).toBe(1150);
   });
 
+  it("un precio de un día anterior a la captura se guarda con su fecha", async () => {
+    const c = captura("MyInvestor");
+    await ejecutarV2(ctx, "load_positions", { ...c, posiciones: [{ ...c.posiciones[0], fecha_precio: "2026-11-27" }] });
+    const p = ejecutar(ctx.cartera(), "get_positions", {}).datos as any;
+    expect(p.posiciones[0].fecha_precio).toBe("2026-11-27");
+    await expect(ejecutarV2(ctx, "load_positions", { ...c, posiciones: [{ ...c.posiciones[0], fecha_precio: "2026-12-01" }] })).rejects.toThrow(/posterior/);
+  });
+
   it("una captura nueva de la misma cuenta sustituye a la anterior", async () => {
     await ejecutarV2(ctx, "load_positions", captura("MyInvestor"));
     const r = (await ejecutarV2(ctx, "load_positions", { ...captura("myinvestor"), posiciones: [{ ...captura("x").posiciones[0], valor_eur: 1200, ganancia_eur: undefined }], total_eur: 1250 })) as any;

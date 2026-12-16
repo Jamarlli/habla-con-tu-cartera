@@ -300,7 +300,7 @@ export function repasar(movsTodos: Movimiento[], hasta: string | null = null): R
       if (m.producto) e.productos.set(m.isin, m.producto);
       // Sin columna de precio vale el implícito: importe / participaciones.
       const precio = m.precio !== null && m.precio > 0 ? m.precio : m.participaciones ? m.importe / m.participaciones : null;
-      if (precio !== null && precio > 0) e.precios.set(m.isin, { precio, fecha: m.fecha, fila: m.fila });
+      if (precio !== null && precio > 0) e.precios.set(m.isin, { precio, fecha: m.fechaPrecio ?? m.fecha, fila: m.fila });
     }
     switch (m.tipo) {
       // De una captura: entran a su valor, como dinero que llega de fuera (en especie), no como ganancia.

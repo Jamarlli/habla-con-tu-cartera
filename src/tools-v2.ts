@@ -95,6 +95,7 @@ const posicion = z.object({
   coste_eur: z.number().optional().describe("Importe invertido que enseña la captura."),
   mercado: z.string().optional().describe("Bolsa (MIC, p. ej. XETR, XMAD) si es un ETF o una acción y la captura lo dice."),
   tipo: z.enum(["fondo", "etf", "etc", "accion"]).optional(),
+  fecha_precio: fecha.optional().describe("Fecha del precio de esta posición si el documento la da y es anterior a la de la captura (p. ej. un fondo valorado a un día antes)."),
 });
 
 export const HERRAMIENTAS_V2: HerramientaV2[] = [
@@ -518,7 +519,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           throw new Error(`${nombre || isin}: valor (${x.valor_eur}) ≠ invertido (${x.coste_eur}) + ganancia (${x.ganancia_eur}). Revisa la captura.`);
         let q = x.participaciones;
         let precio: number;
-        let fechaPrecio = a.fecha;
+        if (x.fecha_precio && x.fecha_precio > a.fecha) throw new Error(`${nombre || isin}: la fecha del precio (${x.fecha_precio}) es posterior a la de la captura (${a.fecha}).`);
+        let fechaPrecio = x.fecha_precio ?? a.fecha;
         if (q) precio = x.valor_eur / q;
         else {
           const ins = instrumento(c, isin);
@@ -526,7 +528,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           let s: Serie | null = null;
           let error = "";
           for (const k of clases) {
-            s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(a.fecha, -7), a.fecha).catch((e: Error) => ((error = e.message), null));
+            s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(fechaPrecio, -7), fechaPrecio).catch((e: Error) => ((error = e.message), null));
             if (s?.puntos.length) {
               if (!c.tipo(isin)) clase = k;
               break;
@@ -534,7 +536,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           }
           if (!s) throw new Error(error);
           const ult = s.puntos[s.puntos.length - 1];
-          if (!ult) throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${a.fecha}: pide las participaciones.`);
+          if (!ult) throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${fechaPrecio}: pide las participaciones.`);
           q = x.valor_eur / ult.precio_eur;
           precio = ult.precio_eur;
           fechaPrecio = ult.fecha;

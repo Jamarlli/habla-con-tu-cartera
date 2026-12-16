@@ -293,7 +293,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     ejecutar: (c) => {
       const documentos = c.bib.info.map((d: InfoDocumento) => ({
         id: d.id,
-        tipo: d.clase === "estrategia" ? "informe de estrategia del banco" : "informe de cartera",
+        tipo: { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)" }[d.clase],
         titulo: d.titulo,
         fecha: d.fecha,
         paginas: d.paginas,

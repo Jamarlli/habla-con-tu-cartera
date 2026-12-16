@@ -10,6 +10,7 @@ import { ejecutarV2, type Contexto } from "../src/tools-v2.js";
 import { ejecutar } from "../src/tools.js";
 import { Precios } from "../src/precios/index.js";
 import { CAB, cartera } from "./ayuda.js";
+import { clasificar } from "../src/core/documentos.js";
 
 const RAIZ = resolve(".");
 const PDF = join(RAIZ, "data", "reto", "Informes de estrategia", "04_Orvenza_Comite_Inversiones_18nov2026.pdf");
@@ -170,5 +171,16 @@ describe("CSV de Trade Republic", () => {
     writeFileSync(x, CSV);
     await ejecutarV2(ctx, "load_files", { rutas: [x] });
     expect(ctx.cartera().movs).toHaveLength(5);
+  });
+});
+
+describe("tipo de cada PDF", () => {
+  const doc = (texto: string) => ({ fichero: "x.pdf", paginas: [texto] });
+  it("un certificado, un extracto o la ficha de un fondo del cliente no son informes de estrategia", () => {
+    expect(clasificar(doc("Certificado de posiciones. Titular: …"))).toBe("cliente");
+    expect(clasificar(doc("Detalle del fondo. Valor liquidativo 7,21. Participaciones 60"))).toBe("cliente");
+    expect(clasificar(doc("Fecha Concepto Importe Saldo"))).toBe("cliente");
+    expect(clasificar(doc("Estrategia de inversión: perspectivas 2027"))).toBe("estrategia");
+    expect(clasificar(doc("Comentario semanal de mercados"))).toBe("estrategia");
   });
 });
