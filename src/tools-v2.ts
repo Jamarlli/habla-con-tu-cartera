@@ -426,7 +426,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           if (r === "tope") productos.push({ isin, sin_datos: "no se ha podido pedir en esta consulta: vuelve a preguntar" });
           else if (!r) productos.push({ isin, sin_datos: "no se ha encontrado en Morningstar como fondo ni como ETF (o no ha respondido)" });
           else if (!r.m) productos.push({ ...fila(isin, null, null, r.url), sin_datos: r.error ? "Morningstar no ha respondido" : "Morningstar no da su ficha o no trae los gastos" });
-          else productos.push(fila(isin, r.m.nombre, r.m, r.url));
+          else productos.push({ ...fila(isin, r.m.nombre, r.m, r.url), ...(r.m.gastos === null ? { sin_datos: "Morningstar no trae los gastos" } : {}) });
         }
       } else {
         const c = ctx.cartera();

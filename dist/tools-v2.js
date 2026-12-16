@@ -382,7 +382,7 @@ export const HERRAMIENTAS_V2 = [
                     else if (!r.m)
                         productos.push({ ...fila(isin, null, null, r.url), sin_datos: r.error ? "Morningstar no ha respondido" : "Morningstar no da su ficha o no trae los gastos" });
                     else
-                        productos.push(fila(isin, r.m.nombre, r.m, r.url));
+                        productos.push({ ...fila(isin, r.m.nombre, r.m, r.url), ...(r.m.gastos === null ? { sin_datos: "Morningstar no trae los gastos" } : {}) });
                 }
             }
             else {
