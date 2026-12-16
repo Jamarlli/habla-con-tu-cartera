@@ -8,6 +8,9 @@ import { puntuar, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalo
 import { movimientosDeCapturas } from "./core/capturas.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
 
+/** Primera fila de los demás ficheros de movimientos (por encima de las de las capturas). */
+export const FILA_OTRO = 10_000_000;
+
 const eur = redondear2;
 const pct = (x: number | null) => (x === null ? null : Math.round(x * 10000) / 100);
 const q6 = (x: number) => Math.round(x * 1e6) / 1e6;
@@ -44,6 +47,8 @@ export class Cartera {
   primera: string;
   /** El Excel de movimientos («» si no hay). */
   fichero: string;
+  /** Los demás ficheros de movimientos (el k-ésimo, con sus filas desde FILA_OTRO × k). */
+  otros: string[] = [];
   /** Fichero de cada fila que no es del Excel (las de las capturas). */
   origenDeFila = new Map<number, string>();
   /** Tipo y bolsa que dio la captura, para lo que no está en el catálogo. */
@@ -62,6 +67,21 @@ export class Cartera {
       throw e;
     }
     if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
+    // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
+    this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
+    (datos.otrosMovimientos ?? []).forEach((h, i) => {
+      let l: typeof lectura;
+      try {
+        l = leerMovimientos(h.filas, h.filaCabecera, h.formato);
+      } catch (e) {
+        if (e instanceof ExtractoEfectivo) throw new Error(`${h.fichero} ${e.message}`);
+        throw e;
+      }
+      if (!l.movimientos.length) throw new Error(`${h.fichero} no tiene ningún movimiento válido.`);
+      const k = i + 1;
+      lectura.movimientos.push(...l.movimientos.map((m) => ({ ...m, fila: m.fila + FILA_OTRO * k, hoja: k, saldoHoja: null })));
+      lectura.avisos.push(...l.avisos.map((a) => `${h.fichero}: ${a}`));
+    });
     const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
     for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
     for (const k of datos.capturas ?? [])
@@ -81,7 +101,7 @@ export class Cartera {
     this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
     const r = repasar(this.movs);
     this.final = r.estado;
-    this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos])];
+    this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a))])];
     this.avisosCarga = [...this.avisosDatos];
     this.bib = new Biblioteca(datos.documentos, datos.manifiesto);
     const productos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
@@ -120,6 +140,20 @@ export class Cartera {
   avisoDocumento(id: string): string | null {
     const c = this.coherencias.find((x) => x.documento === id);
     return c && c.veredicto !== "coherente" ? c.explicacion : null;
+  }
+
+  /** Fichero y fila real de una fila (las de los otros ficheros de movimientos van desplazadas). */
+  filaReal(fila: number): { fichero: string; fila: number } {
+    const k = Math.floor(fila / FILA_OTRO);
+    return k && this.otros[k - 1] ? { fichero: this.otros[k - 1], fila: fila % FILA_OTRO } : { fichero: this.origenDeFila.get(fila) ?? this.fichero, fila };
+  }
+
+  /** En un aviso, «fila 10000004» pasa a «fila 4 de otro.csv». */
+  citarFilas(t: string): string {
+    return this.otros.length ? t.replace(/\b\d{8,}\b/g, (n) => {
+      const r = this.filaReal(Number(n));
+      return `${r.fila} de ${r.fichero}`;
+    }) : t;
   }
 
   fuenteExcel(filas?: number[]): Fuente {
@@ -314,6 +348,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           primer_movimiento: c.primera,
           fecha_corte: c.corte,
           movimientos: c.movs.length,
+          ...(c.otros.length ? { ficheros_de_movimientos: [c.fichero, ...c.otros] } : {}),
           patrimonio_a_fecha_corte_eur: eur(pat.total),
           totales_desde_el_inicio: {
             aportaciones_eur: eur(c.final.aportaciones),
@@ -904,7 +939,7 @@ export function retencionFondos(texto: string): number | null {
 
 /** Las filas de las capturas se citan con su fichero, no con el del Excel. */
 function separarFuentes(c: Cartera, fuentes: Fuente[]): Fuente[] {
-  if (!c.origenDeFila.size) return fuentes;
+  if (!c.origenDeFila.size && !c.otros.length) return fuentes;
   const out: Fuente[] = [];
   for (const f of fuentes) {
     if (f.fichero !== c.fichero || f.documento) {
@@ -913,17 +948,15 @@ function separarFuentes(c: Cartera, fuentes: Fuente[]): Fuente[] {
     }
     if (!f.filas) {
       if (c.fichero) out.push(f);
-      for (const o of new Set(c.origenDeFila.values())) out.push({ fichero: o });
+      for (const o of new Set([...c.otros, ...c.origenDeFila.values()])) out.push({ fichero: o });
       continue;
     }
-    const excel = f.filas.filter((x) => !c.origenDeFila.has(x));
-    if (excel.length) out.push({ fichero: c.fichero, filas: excel });
-    const porOrigen = new Map<string, number[]>();
+    const porFichero = new Map<string, number[]>();
     for (const x of f.filas) {
-      const o = c.origenDeFila.get(x);
-      if (o) porOrigen.set(o, [...(porOrigen.get(o) ?? []), x]);
+      const r = c.filaReal(x);
+      porFichero.set(r.fichero, [...(porFichero.get(r.fichero) ?? []), r.fila]);
     }
-    for (const [o, filas] of porOrigen) out.push({ fichero: o, filas });
+    for (const [o, filas] of porFichero) out.push({ fichero: o, filas });
   }
   return out;
 }
@@ -943,11 +976,22 @@ const SIN_DATOS =
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c: Cartera, nombre: string, r0: Resultado<unknown>): Resultado<unknown> {
   const r0b = CON_CAPTURAS.has(nombre) && c.avisosCapturas.length ? { ...r0, avisos: [...r0.avisos, ...c.avisosCapturas] } : r0;
-  const r = { ...r0b, fuentes: separarFuentes(c, r0b.fuentes) };
+  const r = { ...r0b, fuentes: separarFuentes(c, r0b.fuentes), ...(c.otros.length ? { datos: conFicheros(c, r0b.datos), avisos: r0b.avisos.map((a) => c.citarFilas(a)) } : {}) };
   if (nombre === "get_overview" || !c.avisosDatos.length) return r;
   const extra = c.avisosDatos.slice(0, 5);
   if (c.avisosDatos.length > 5) extra.push(`Y ${c.avisosDatos.length - 5} avisos más sobre los datos en get_overview.`);
   return { ...r, avisos: [...new Set([...r.avisos, ...extra])] };
+}
+
+/** Con varios ficheros de movimientos, cada «fila» de la respuesta dice de qué fichero es. */
+function conFicheros(c: Cartera, x: unknown, clave = ""): unknown {
+  if (typeof x === "number" && clave.startsWith("fila")) {
+    const r = c.filaReal(x);
+    return `${r.fila} de ${r.fichero}`;
+  }
+  if (Array.isArray(x)) return x.map((y) => conFicheros(c, y, clave));
+  if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, conFicheros(c, v, k)]));
+  return x;
 }
 
 const CON_CAPTURAS = new Set(["get_overview", "get_positions", "get_performance", "get_realized_gains", "simulate_sale"]);

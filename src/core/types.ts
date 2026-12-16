@@ -33,6 +33,7 @@ export interface Movimiento {
   estimadas?: boolean; // participaciones calculadas como importe / precio (con el importe redondeado a céntimos)
   origen?: string; // fichero del que sale si no es el Excel (p. ej. capturas/MyInvestor.json)
   fechaPrecio?: string; // de una captura: la fecha del precio, si es anterior a la de la captura
+  hoja?: number; // de un segundo (tercer…) fichero de movimientos: su número (1, 2…); cada fichero lleva su propio efectivo
 }
 
 export interface Fuente {
@@ -54,11 +55,21 @@ export interface Resultado<T> {
 export interface Datos {
   /** Puede faltar si la cartera sale solo de capturas (o aún no hay nada cargado). */
   /** `formato`: el de los números, si lo dice el fichero (un CSV con comas va con punto decimal). */
-  movimientos?: { fichero: string; hoja: string; filas: Record<string, unknown>[]; filaCabecera: number; formato?: "es" | "en" };
+  movimientos?: Hoja;
+  /** Más ficheros de movimientos (otro banco u otro bróker). */
+  otrosMovimientos?: Hoja[];
   capturas?: Captura[];
   cuenta: Record<string, string> | null;
   documentos: DocumentoPdf[];
   manifiesto?: { informeCartera?: string[]; estrategia?: string[] };
+}
+
+export interface Hoja {
+  fichero: string;
+  hoja: string;
+  filas: Record<string, unknown>[];
+  filaCabecera: number;
+  formato?: "es" | "en";
 }
 
 export interface DocumentoPdf {

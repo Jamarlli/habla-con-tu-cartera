@@ -73,7 +73,7 @@ export async function leerPdf(buf: Uint8Array, fichero: string): Promise<Documen
 }
 
 /**
- * Lee una carpeta de datos: exactamente un Excel o CSV de movimientos y cualquier número de .pdf (en subcarpetas también).
+ * Lee una carpeta de datos: uno o más Excel o CSV de movimientos y cualquier número de .pdf (en subcarpetas también).
  * Con `espacio` (la carpeta de trabajo del usuario) el Excel puede faltar, la carpeta puede no existir aún
  * y se leen también las capturas (capturas/*.json).
  */
@@ -87,14 +87,12 @@ export async function cargarCarpeta(dir: string, espacio = false): Promise<Datos
   const capturas = espacio
     ? ficheros.filter((f) => rel(dir, f).startsWith("capturas/") && f.toLowerCase().endsWith(".json")).map((f) => JSON.parse(readFileSync(f, "utf8")) as Captura)
     : [];
-  if (xlsx.length !== 1 && !(espacio && xlsx.length === 0)) {
-    throw new Error(
-      xlsx.length === 0
-        ? `No hay ningún Excel o CSV de movimientos en ${dir}.`
-        : `Hay ${xlsx.length} ficheros de movimientos (Excel o CSV) en ${dir} (${xlsx.map((f) => rel(dir, f)).join(", ")}); debe haber uno solo.`,
-    );
-  }
-  const base = xlsx.length ? leerExcel(readFileSync(xlsx[0]), rel(dir, xlsx[0])) : { cuenta: null };
+  if (!xlsx.length && !espacio) throw new Error(`No hay ningún Excel o CSV de movimientos en ${dir}.`);
+  // varios ficheros de movimientos (uno por banco o bróker): el primero por nombre es el principal
+  const hojas = xlsx.sort().map((f) => leerExcel(readFileSync(f), rel(dir, f)));
+  const base = hojas.length
+    ? { ...hojas[0], cuenta: hojas.find((h) => h.cuenta)?.cuenta ?? null, ...(hojas.length > 1 ? { otrosMovimientos: hojas.slice(1).map((h) => h.movimientos) } : {}) }
+    : { cuenta: null };
   const documentos: DocumentoPdf[] = [];
   for (const f of ficheros.filter((f) => /\.pdf$/i.test(f)).sort()) {
     try {

@@ -36,13 +36,38 @@ describe("carpeta de trabajo", () => {
     expect(ejecutar(ctx.cartera(), "get_overview", {}).datos).toMatchObject({ movimientos: 0 });
   });
 
-  it("load_files copia el Excel; otro Excel pide reemplazar", async () => {
+  it("load_files copia el Excel; el mismo extracto con otro nombre pide reemplazar", async () => {
     const r = (await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] })) as any;
     expect(r.datos.cargados).toEqual(["Movimientos de la cartera.xlsx"]);
     expect(ctx.cartera().movs.length).toBe(77);
-    await expect(ejecutarV2(ctx, "load_files", { rutas: [EXCEL] })).rejects.toThrow(/reemplazar: true/);
-    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL], reemplazar: true });
+    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] }); // el mismo fichero: se sustituye
     expect(ctx.cartera().movs.length).toBe(77);
+    const copia = join(dir, "movimientos-nuevos.xlsx");
+    copyFileSync(EXCEL, copia);
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [copia] })).rejects.toThrow(/reemplazar: true/);
+    await ejecutarV2(ctx, "load_files", { rutas: [copia], reemplazar: true });
+    expect(ctx.cartera().movs.length).toBe(77);
+    expect(readdirSync(join(dir, "datos"))).not.toContain("Movimientos de la cartera.xlsx");
+  });
+
+  it("un fichero de movimientos por bróker: se suman, cada uno con su efectivo, y se cita su fila", async () => {
+    const otro = join(dir, "otro-broker.csv");
+    writeFileSync(otro, "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-10-01;Ingreso;;Ingreso;;;EUR;500;0;0\n2026-10-02;Compra;US0378331005;Apple;2;200;EUR;400;1;0\n");
+    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
+    const antes = (ejecutar(ctx.cartera(), "get_positions", {}).datos as any).efectivo_eur;
+    await ejecutarV2(ctx, "load_files", { rutas: [otro] });
+    expect(ctx.cartera().movs.length).toBe(79);
+    const p = ejecutar(ctx.cartera(), "get_positions", {}) as any;
+    expect(p.datos.efectivo_eur).toBeCloseTo(antes + 99, 2);
+    expect(p.datos.posiciones.some((x: any) => x.isin === "US0378331005")).toBe(true);
+    const t = ejecutar(ctx.cartera(), "get_transactions", { isin: "US0378331005" }) as any;
+    expect(JSON.stringify(t.datos)).toContain("3 de otro-broker.csv");
+    expect(t.fuentes).toContainEqual({ fichero: "otro-broker.csv", filas: [3] });
+    const o = ejecutar(ctx.cartera(), "get_overview", {}).datos as any;
+    expect(o.ficheros_de_movimientos).toEqual(["Movimientos de la cartera.xlsx", "otro-broker.csv"]);
+    // al volver a abrir la carpeta sale lo mismo
+    const e2 = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
+    expect(e2.cartera().movs.length).toBe(79);
   });
 
   it("si un fichero no vale, no cambia nada", async () => {

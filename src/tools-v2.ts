@@ -459,10 +459,10 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     nombre: "load_files",
     titulo: "Cargar ficheros del cliente",
     descripcion:
-      "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls, .csv (movimientos) y .pdf. Con reemplazar: true sustituye el Excel anterior (conserva PDF y capturas). Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
+      "Copia a la carpeta de trabajo el Excel de movimientos y los PDF del banco que indique el cliente, por su ruta en este ordenador (un fichero adjunto al chat no llega al servidor: pide la ruta, p. ej. C:\\Users\\…\\Descargas\\movimientos.xlsx). Solo .xlsx, .xls, .csv (movimientos) y .pdf. Puede haber un fichero de movimientos por cada banco o bróker (p. ej. Trade Republic y Degiro): se suman, cada uno con su efectivo. Con reemplazar: true se quitan los ficheros de movimientos anteriores (se conservan PDF y capturas): úsalo para cargar un extracto más reciente del mismo bróker. Si algo falla, no cambia nada. Devuelve el resumen de la cartera.",
     esquema: {
       rutas: z.array(z.string()).min(1).describe("Rutas completas de los ficheros."),
-      reemplazar: z.boolean().default(false).describe("true para sustituir el Excel que ya hay."),
+      reemplazar: z.boolean().default(false).describe("true para sustituir los ficheros de movimientos que ya hay."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
