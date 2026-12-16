@@ -59,7 +59,19 @@ describe("la web con datos propios", () => {
     const c2 = await conectar(env, j.enlace);
     expect(JSON.stringify((await c2.callTool({ name: "get_positions", arguments: {} })).content)).toContain("ES0113900J37");
 
+    // un enlace inventado no borra nada ni gasta escrituras
+    let borrados = 0;
+    const borrarDe = env.PRECIOS.delete;
+    env.PRECIOS.delete = async (k) => {
+      borrados++;
+      await borrarDe(k);
+    };
+    const token = j.enlace.split("/")[4];
+    const inventado = j.borrar.replace(token, (token.startsWith("A") ? "B" : "A") + token.slice(1));
+    expect((await worker.fetch(new Request(inventado, { method: "POST" }), env as never)).status).toBe(404);
+    expect(borrados).toBe(0);
     expect((await worker.fetch(new Request(j.borrar, { method: "POST" }), env as never)).status).toBe(200);
+    expect(borrados).toBe(1);
     expect(env.PRECIOS.datos.size).toBe(0);
     await expect(conectar(env, j.enlace)).rejects.toThrow(/404|ya no tiene datos/);
     await c.close();

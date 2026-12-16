@@ -83,9 +83,11 @@ function mostrar(j: Respuesta) {
   $<HTMLInputElement>("enlace").value = j.enlace;
   $<HTMLButtonElement>("borrar").onclick = async () => {
     if (!confirm("¿Borrar los datos del servidor? El enlace dejará de funcionar.")) return;
-    const b = await fetch(j.borrar, { method: "POST" });
-    $("leido").innerHTML = b.ok ? "<p><b>Borrado.</b> El enlace ya no funciona.</p>" : "<p class='error'>No se pudo borrar; prueba otra vez.</p>";
-    $<HTMLInputElement>("enlace").value = "";
+    const b = await fetch(j.borrar, { method: "POST" }).catch(() => null);
+    if (b?.ok || b?.status === 404) {
+      $("leido").innerHTML = "<p><b>Borrado.</b> El enlace ya no funciona.</p>";
+      $<HTMLInputElement>("enlace").value = "";
+    } else $("leido").innerHTML = "<p class='error'>No se pudo borrar; prueba otra vez (el enlace sigue abajo).</p>";
   };
 }
 

@@ -78,8 +78,12 @@ export async function leer(kv: KV, token: string): Promise<Datos | null> {
   return (await leerVersion(kv, token))?.datos ?? null;
 }
 
-export async function borrar(kv: KV, token: string): Promise<void> {
-  await kv.delete((await claves(token)).id);
+/** Borra los datos de un enlace; false si no había nada (así un enlace inventado no gasta escrituras del almacén). */
+export async function borrar(kv: KV, token: string): Promise<boolean> {
+  const { id } = await claves(token);
+  if ((await kv.get(id)) === null) return false;
+  await kv.delete(id);
+  return true;
 }
 
 /** La carpeta de trabajo de un enlace: se pueden guardar capturas y borrarlo todo; los ficheros se suben en la página. */

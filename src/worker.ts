@@ -41,7 +41,7 @@ function recordar(token: string, x: Personal | null) {
   personales.delete(token);
   if (!x) return;
   personales.set(token, x);
-  if (personales.size > 8) personales.delete(personales.keys().next().value!);
+  if (personales.size > 4) personales.delete(personales.keys().next().value!);
 }
 const montar = (d: Datos) => new Cartera(d, catalogo as Catalogo);
 
@@ -180,11 +180,9 @@ export default {
       const token = personal[1];
       if (personal[2] === "borrar") {
         if (request.method !== "POST") return new Response("Usa POST.", { status: 405 });
-        // cada borrado también gasta escrituras del almacén
-        if (demasiadas(request.headers.get("cf-connecting-ip") ?? "")) return Response.json({ error: "Demasiadas peticiones seguidas: prueba dentro de una hora." }, { status: 429 });
-        await borrar(env.PRECIOS, token);
+        const habia = await borrar(env.PRECIOS, token);
         recordar(token, null);
-        return Response.json({ borrado: true });
+        return Response.json({ borrado: habia }, { status: habia ? 200 : 404 });
       }
       const ctx = await contextoPersonal(env, token, url.origin);
       if (!ctx) return conCors(new Response(`Este enlace ya no tiene datos (se borran a los 7 días). Vuelve a subirlos en ${url.origin}/subir.`, { status: 404 }));
