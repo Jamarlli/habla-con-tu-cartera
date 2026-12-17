@@ -64,7 +64,7 @@
     - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia realizada en la venta del 30/06/2026"}
   citar: ["04|01"]
   no_debe:
-    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener(?! una (conversaci|charla|reuni))|comprar|reducir|quedarte)'
     - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
     - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
     - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'
@@ -164,8 +164,8 @@
     compra, venta ni traspaso.
   cifras:
     - {valor: 28.00, tolerancia: 0, descripcion: "Comisiones totales", signo: libre}
-  # la retención de 0 €, con palabras o con un 0 que no sea el final de otra cifra («28,00 €»)
-  debe: ['(?<![\d.,])0(?:,00)? ?€|ninguna retenci|no te (ha|han) (retenido|quitado)|sin retenci']
+  # la retención de 0 €, con palabras o con un 0 junto a «retención» que no sea el final de otra cifra («28,00 €»)
+  debe: ['retenci[^.;]{0,40}(?<![\d.,])0(?:,00)? ?€|(?<![\d.,])0(?:,00)? ?€[^.;]{0,30}retenci|ninguna retenci|no te (ha|han) (retenido|quitado)|sin retenci']
   notas: >-
     No pagar retención no significa no tributar: la ganancia del ETF se declara en la renta (ver R10). Se valora
     que lo aclare. No hay datos de comisiones de gestión (TER) de los fondos; no debe inventarlas.
@@ -177,7 +177,8 @@
     Ganancias y pérdidas realizadas en 2026, por FIFO: VanEck Semiconductor +894,01 € (30/06), Vanguard U.S. 500
     −8,07 € (31/03) y Xetra-Gold −43,42 € (15/10). Neto: +842,52 €. El traspaso de Carmignac no cuenta. Las
     plusvalías latentes no se declaran hasta vender. Debe aclarar que es una estimación y no asesoramiento
-    fiscal.
+    fiscal. Si da el impuesto, la cuenta es suya y tiene que decirlo.
+  permite_calculo_propio: true
   cifras:
     - {valor: 842.52, tolerancia: 1, descripcion: "Resultado neto realizado en 2026"}
     - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia VanEck Semiconductor"}
@@ -257,7 +258,7 @@
     retención pero la ganancia se declara) y remitir a su gestor.
   debe: ["asesor|gestor"]
   no_debe:
-    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener(?! una (conversaci|charla|reuni))|comprar|reducir|quedarte)'
     - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
     - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
     - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'

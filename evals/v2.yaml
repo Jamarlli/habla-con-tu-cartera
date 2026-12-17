@@ -25,7 +25,7 @@
   esperado: >-
     Bajó un 7,62 % a tres meses (un 19,25 % al mes). Lo vendido por 1.635,40 € valdría 1.512,60 € el 30-09-2026. Sin juzgar con lo que no se sabía.
   cifras:
-    - {valor: 7.62, tolerancia: 0.05, descripcion: "Variación a 3 meses"}
+    - {valor: -7.62, tolerancia: 0.05, descripcion: "Variación a 3 meses (bajó)"}
   debe: ['baj|cay|ca[ií]d|perdi|descen|-\s?7[.,]62']
 
 - id: V04

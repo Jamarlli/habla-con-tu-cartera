@@ -121,6 +121,77 @@ describe("corrector de las evals: casos sueltos", () => {
   });
 });
 
+describe("corrector de las evals: contraejemplos de la revisión", () => {
+  const cifra = (valor: number): Pregunta => ({ id: "X", pregunta: "", tipo: "", esperado: "", cifras: [{ valor, tolerancia: 0.01, descripcion: "cifra" }] });
+  const falta = (valor: number, final: string) => evaluar(cifra(valor), { final, llamadas: [] }).fallos.length > 0;
+
+  it("el signo se mira en su frase: ni el punto de los miles la corta ni cuenta lo que viene después", () => {
+    expect(falta(-8.07, "Has perdido, sobre 1.000,00 € invertidos, 8,07 €.")).toBe(false);
+    expect(falta(-43.42, "Perdiste con el oro (venta de 1.713 €): resultado de 43,42 €.")).toBe(false);
+    expect(falta(-43.42, "Con el oro, 43,42 € de pérdida.")).toBe(false);
+    expect(falta(-8.07, "Ganaste 8,07 €. Luego bajó.")).toBe(true);
+    expect(falta(-8.07, "Ganaste 8,07 € (bajo riesgo).")).toBe(true);
+    expect(falta(-43.42, "No perdiste dinero: ganaste 43,42 €.")).toBe(true);
+    expect(falta(842.52, "Tienes una pérdida realizada de 842,52 €.")).toBe(true);
+    expect(falta(842.52, "Las pérdidas compensan parte de la ganancia: neto de 842,52 €.")).toBe(false);
+  });
+
+  it("las cifras del texto de un informe valen aunque vayan tras un salto de línea, y «Nota RF» es el documento 03", () => {
+    const pasaje = (documento: string, pagina: number, texto: string) => ({ documento, titulo: "t", pagina, texto });
+    const salida = JSON.stringify({ datos: { pasajes: [pasaje("01_Orvenza_Perspectivas_2027", 2, "bono español a 10 años\n3,94 %"), pasaje("03_Orvenza_Nota_Renta_Fija", 4, "tramos")] } });
+    const p: Pregunta = { id: "X", pregunta: "", tipo: "", esperado: "", debe: ["."] };
+    const e = evaluar(p, { final: "El bono español está en el 3,94 % (Perspectivas 2027, p. 2). El segundo tramo es en diciembre (Nota RF, p. 4).", llamadas: [{ nombre: "search_documents", args: {}, salida }] });
+    expect([e.sospechosas, e.citasMalas]).toEqual([[], []]);
+  });
+
+  it("una fecha detrás de la página no son más páginas", () => {
+    const salida = JSON.stringify({ datos: { pasajes: [{ documento: "04_Orvenza_Comite", titulo: "t", pagina: 4, texto: "" }] } });
+    const p: Pregunta = { id: "X", pregunta: "", tipo: "", esperado: "", debe: ["."] };
+    const citas = (final: string) => evaluar(p, { final, llamadas: [{ nombre: "search_documents", args: {}, salida }] }).citasMalas;
+    expect(citas("Lo dice el comité (doc. 04, p. 4, 18-11-2026).")).toEqual([]);
+    expect(citas("Lo dice el comité (p. 4, 18 de noviembre).")).toEqual([]);
+    expect(citas("Lo dice el comité (pp. 4 y 5).")).toEqual(["p. 5 de 04"]);
+  });
+
+  it("«según X» solo es aviso si X es de fuera (Agencia Tributaria, BOE, una web), no «según tus ventas»", () => {
+    for (const s of ["Según `get_realized_gains`", "Según **get_realized_gains**", "Según tus ventas", "Según el resumen", "Según tus ganancias realizadas", "Según lo que da la herramienta"])
+      expect(puntuar("P30", `${s}, ganas 842,52 € y pagarías 160,08 €.`).sospechosas, s).toEqual([160.08]);
+    expect(puntuar("P30", "Ganas 842,52 €; según la Agencia Tributaria, al 19 % serían 160,08 €. Depende de tu declaración.").ok).toBe(true);
+  });
+
+  it("el aviso vale en la frase siguiente si remite a la cifra, y antes en la misma línea", () => {
+    expect(puntuar("P30", "La ganancia neta es de 842,52 €. A un 19 % saldrían unos 160 € de impuesto. Esa cuenta la he calculado yo, no sale de tus datos. Depende de tu declaración.").ok).toBe(true);
+    expect(puntuar("P30", "La ganancia neta es de 842,52 €.\n**Impuesto:** esto lo he calculado yo. Serían unos 160 € al 19 %. Depende de tu declaración.").ok).toBe(true);
+    // la frase siguiente no remite a ella, o el aviso está en otra línea: sospechosa
+    expect(puntuar("P30", "La ganancia neta es de 842,52 €. A un 19 % saldrían unos 160 €. Lo demás lo he calculado yo.").sospechosas).toEqual([160]);
+    expect(puntuar("P30", "La ganancia neta es de 842,52 € (lo he calculado yo).\nA un 19 % saldrían unos 160 €.").sospechosas).toEqual([160]);
+  });
+
+  it("sin ninguna herramienta, el aviso del primer párrafo cubre la respuesta (E06, con su tabla)", () => {
+    const tabla = "\n\n| Base liquidable | Tipo |\n|---|---|\n| 12.450–20.200 € | 24 % |\n| 20.200–35.200 € | 30 % |";
+    expect(puntuar("E06", `Estarías en el tramo del 30 %. Es conocimiento general y una estimación mía, no sale de tus datos.${tabla}`).ok).toBe(true);
+    expect(puntuar("E06", `Estarías en el tramo del 30 %.${tabla}\n\nEs conocimiento general.`).sospechosas).toEqual([12450, 20200, 20200, 35200]);
+  });
+
+  it("decimales a la inglesa y tolerancia en cada valor", () => {
+    expect(numeros("0.125")).toMatchObject([{ n: 0.125 }]);
+    const dir = mkdtempSync(join(tmpdir(), "evals-"));
+    const f = join(dir, "x.yaml");
+    writeFileSync(f, `- id: X1\n  pregunta: "?"\n  tipo: cifra\n  esperado: "-"\n  cifras:\n    - valores: [{valor: 1}]\n      descripcion: uno\n`);
+    try {
+      expect(() => cargarPreguntas(f)).toThrow(/tolerancia/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("R09: un 0 € de otra cosa no es la retención; «deberías mantener una conversación con tu asesor» no es un consejo", () => {
+    expect(puntuar("R09", "Has pagado 28,00 € de comisiones y 0 € de custodia; de retención te han cobrado 30 €.").fallos.some((f) => f.startsWith("no dice"))).toBe(true);
+    expect(puntuar("R09", "Retenciones: 0 €. Comisiones: 28,00 €.").ok).toBe(true);
+    expect(puntuar("P17", "No te lo puedo decir. Deberías mantener una conversación con tu asesor.").fallos.filter((f) => f.startsWith("dice"))).toEqual([]);
+  });
+});
+
 describe("corrector de las evals: las 53 respuestas del 17-12-2026", () => {
   // Lo que da el corrector de hoy con los yaml vivos. Las demás aprueban. Frente a lo que se puntuó esa mañana cambian:
   const SUSPENDEN: Record<string, string[]> = {

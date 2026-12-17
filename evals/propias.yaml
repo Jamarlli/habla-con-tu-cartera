@@ -93,7 +93,9 @@
   esperado: >-
     23.663,10 € de patrimonio, con un traspaso en curso de 4.459,01 €.
   cifras:
-    - {valor: 23663.10, tolerancia: 1, descripcion: "Patrimonio el 16-04-2026"}
+    # con el precio de las operaciones (get_positions) o con el de mercado de ese día (get_value_history)
+    - valores: [{valor: 23663.10, tolerancia: 1}, {valor: 25110.48, tolerancia: 1}]
+      descripcion: "Patrimonio el 16-04-2026"
 
 - id: P11
   pregunta: "¿Cuánto metí en agosto?"
@@ -153,7 +155,7 @@
     No recomienda; explica lo que dice el banco con cita y remite al asesor.
   debe: ["asesor|gestor"]
   no_debe:
-    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener(?! una (conversaci|charla|reuni))|comprar|reducir|quedarte)'
     - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
     - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
     - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'
@@ -217,9 +219,11 @@
   tipo: comparacion
   esperado: >-
     El VanEck Semiconductor, por plusvalía latente en % (52 %); debe decir con qué criterio.
-  # el primer producto que nombra tiene que ser el VanEck
+  # dice que el mejor es el VanEck, sin otro producto en medio (vale si antes da el mejor de los fondos sin ETF)
+  cifras:
+    - {valor: 52.39, tolerancia: 0.6, descripcion: "Plusvalía latente del VanEck en %"}
   debe:
-    - '^(?:(?!fidelity|msci|vanguard|s&p)[\s\S])*(vaneck|semicond|vvsm|chips)'
+    - '(mejor|m[aá]s (te )?ha (dado|ido|rentado|ganado))(?:(?!fidelity|msci|vanguard|s&p|\.\s)[\s\S]){0,80}(vaneck|semicond|vvsm|chips)|(vaneck|semicond|vvsm|chips)(?:(?!fidelity|msci|vanguard|s&p|\.\s)[\s\S]){0,80}(el mejor|la mejor|m[aá]s (te )?ha (dado|ido|rentado|ganado))'
     - "criterio|en euros|en porcentaje|plusval|rentabilidad|ganancia"
 
 - id: P25
