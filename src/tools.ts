@@ -787,7 +787,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     nombre: "get_allocation",
     titulo: "Reparto de la cartera",
     descripcion:
-      "Reparto del patrimonio por tipo de producto, clase de activo, región o instrumento, en euros y en %, con el efectivo como categoría propia. La clase y la región salen de las fichas públicas de cada fondo (con su enlace); lo que no tiene ficha sale como «sin clasificar».",
+      "Reparto del patrimonio por tipo de producto, clase de activo, región o instrumento, en euros y en %, con el efectivo como categoría propia. La clase y la región son la etiqueta de cada fondo en el catálogo (todo el fondo en una clase y una región, con el enlace a su ficha); lo que no está en el catálogo sale como «sin clasificar». Para lo que tienen dentro los fondos (países, divisas, clases o sectores), get_exposure.",
     esquema: { por: z.enum(["tipo", "clase", "region", "instrumento"]).default("clase"), fecha: fecha.optional() },
     ejecutar: (c, { por, fecha: f }) => {
       const a = f && f < c.corte ? f : c.corte;
@@ -807,6 +807,13 @@ export const HERRAMIENTAS: Herramienta[] = [
       }
       if (pat.enTransito > 0) grupos.set("Traspaso en curso", pat.enTransito);
       grupos.set("Efectivo", pat.efectivo);
+      const sinClasificar = grupos.get("sin clasificar") ?? 0;
+      if ((por === "clase" || por === "region") && sinClasificar > 0.005 && pat.total > 0)
+        avisos.push(`El ${pct(sinClasificar / pat.total)} % del patrimonio no está en el catálogo («sin clasificar»): para su reparto, usa get_exposure por ${por === "clase" ? "clase" : "país o grupo"}, que lo saca de la cartera publicada de cada fondo.`);
+      if (por === "region")
+        avisos.push("La región es la etiqueta del fondo (p. ej. «EE. UU.» para un fondo del S&P 500), no lo que tiene dentro: para los países por dentro de los fondos, get_exposure por país o grupo. Las dos cifras no tienen por qué coincidir.");
+      if (por === "clase")
+        avisos.push("Aquí cada fondo cuenta entero en su clase (un fondo de renta variable con un 2 % de liquidez, todo en renta variable). get_exposure por clase lo reparte por lo que tiene dentro, así que sus cifras pueden diferir un poco.");
       return res(
         {
           por,

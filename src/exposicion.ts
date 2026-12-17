@@ -6,6 +6,8 @@ import { claseDe, type Precios } from "./precios/index.js";
 import type { Cartera } from "./tools.js";
 
 export const SIN_PAIS_ORO = "Sin país (oro/materias primas)";
+export const ACCIONES_SIN_SECTOR = "Acciones sueltas (sector sin consultar)";
+export const RV_SIN_SECTOR = "Renta variable sin sector";
 export type ClaseActivo = "Renta variable" | "Renta fija" | "Liquidez" | "Otros";
 
 export interface Composicion {
@@ -16,6 +18,10 @@ export interface Composicion {
   clases: Map<ClaseActivo | typeof SIN_DATOS, number>;
   paises: Map<string, number>; // iso3, SIN_PAIS, SIN_PAIS_ORO o SIN_DATOS
   divisas: Map<string, number>;
+  /** Sectores de la renta variable; el resto, por su clase (Renta fija, Liquidez, Otros). */
+  sectores: Map<string, number>;
+  /** Cómo sale la divisa de su renta fija, si tiene. */
+  divisaRf: string | null;
   cubierta: boolean;
   fecha: string | null;
   fuente: string | null;
@@ -23,6 +29,8 @@ export interface Composicion {
   sri: number | null;
   gastos: number | null; // % anual
   gestion: number | null;
+  /** Día en que se pidió la ficha a Morningstar. */
+  consultado: string | null;
   sinDatos: string | null; // por qué no hay datos
 }
 
@@ -57,7 +65,7 @@ async function cartaMs(p: Precios, isin: string, clase: ReturnType<typeof claseD
   if (!f) return { m: null, url: null };
   const url = urlMs(f.secId, clase !== "fondo");
   const hoy = p.hoy();
-  const clave = `ms-cartera2:${f.secId}:${hoy.slice(0, 7)}`;
+  const clave = `ms-cartera3:${f.secId}:${hoy.slice(0, 7)}`;
   const guardada = await p.cache.dato(clave);
   if (guardada) {
     const g = JSON.parse(guardada);
@@ -69,7 +77,7 @@ async function cartaMs(p: Precios, isin: string, clase: ReturnType<typeof claseD
   pedido.nuevos++;
   try {
     // con o sin cartera publicada: el SRRI sirve igual
-    const m = await morningstarCartera(p.red, f.secId);
+    const m = { ...(await morningstarCartera(p.red, f.secId)), consultado: hoy };
     await p.cache.guardarDato(clave, JSON.stringify(m));
     return { m, url };
   } catch (e) {
@@ -94,7 +102,11 @@ export async function fichaFondo(p: Precios, isin: string, pedido: Pedido): Prom
   return null;
 }
 
-function deCartera(base: Omit<Composicion, "clases" | "paises" | "divisas">, m: CarteraMs & { clases: NonNullable<CarteraMs["clases"]> }, avisos: string[]): Composicion {
+/** Moneda de un fondo por su nombre: «$» o «USD» → USD, «€» o «EUR» → EUR, o el código ISO. */
+const enNombre = (moneda: string, ...nombres: (string | null | undefined)[]) =>
+  nombres.some((n) => !!n && (new RegExp(`\\b${moneda}\\b`).test(n) || (moneda === "USD" && n.includes("$")) || (moneda === "EUR" && n.includes("€"))));
+
+function deCartera(base: Omit<Composicion, "clases" | "paises" | "divisas" | "sectores" | "divisaRf">, m: CarteraMs & { clases: NonNullable<CarteraMs["clases"]> }, avisos: string[]): Composicion {
   const { rv, rf, liquidez, otros } = m.clases;
   const total = rv + rf + liquidez + otros;
   const fr = { rv: rv / total, rf: rf / total, liquidez: liquidez / total, otros: otros / total };
@@ -116,10 +128,41 @@ function deCartera(base: Omit<Composicion, "clases" | "paises" | "divisas">, m: 
     } else for (const [iso3, v] of lista) sumar(paises, iso3, (fr[parte] * v) / s);
   }
   sumar(paises, SIN_PAIS, fr.liquidez + fr.otros);
+  const sectores = new Map<string, number>();
+  const ss = (m.sectores ?? []).reduce((a, [, v]) => a + v, 0);
+  if (ss >= 1) for (const [n, v] of m.sectores!) sumar(sectores, n, (fr.rv * v) / ss);
+  else sumar(sectores, RV_SIN_SECTOR, fr.rv);
+  sumar(sectores, "Renta fija", fr.rf);
+  sumar(sectores, "Liquidez", fr.liquidez);
+  sumar(sectores, "Otros", fr.otros);
+  // divisa: la renta variable por el país de cada empresa; la renta fija, por la moneda de los bonos si se sabe
   const divisas = new Map<string, number>();
+  let divisaRf: string | null = null;
+  const porPais = (lista: [string, number][], parte: number) => {
+    const s = lista.reduce((a, [, v]) => a + v, 0);
+    if (s < 1) sumar(divisas, "Sin asignar", parte);
+    else for (const [k, v] of lista) sumar(divisas, divisaPais(k) ?? "Otras", (parte * v) / s);
+  };
   if (base.cubierta) divisas.set("EUR", 1);
-  else for (const [k, v] of paises) sumar(divisas, k === SIN_PAIS ? "Sin asignar" : (divisaPais(k) ?? "Otras"), v);
-  return { ...base, clases, paises, divisas };
+  else {
+    if (fr.rv) porPais(m.paises.rv, fr.rv);
+    if (fr.rf) {
+      const bonos = m.bonos ?? [];
+      const sb = bonos.reduce((a, [, v]) => a + v, 0);
+      const [moneda, peso] = [...bonos].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+      if (sb > 0 && peso / sb >= 0.95 && (enNombre(moneda, base.producto, m.nombre) || m.divisa === moneda)) {
+        sumar(divisas, moneda, fr.rf);
+        divisaRf = `${moneda}: sus mayores bonos (${Math.round(sb * 10) / 10} % del fondo) están en ${moneda} y el fondo es en ${moneda}; se supone toda su renta fija en ${moneda} (aproximación)`;
+      } else {
+        porPais(m.paises.rf, fr.rf);
+        divisaRf = "aproximada por el país del emisor (Morningstar no publica la moneda de todos sus bonos): un bono en dólares de un emisor mexicano cuenta en pesos";
+      }
+    }
+    // la liquidez del fondo, en la divisa del fondo
+    sumar(divisas, m.divisa ?? "Sin asignar", fr.liquidez);
+    sumar(divisas, "Sin asignar", fr.otros);
+  }
+  return { ...base, clases, paises, divisas, sectores, divisaRf };
 }
 
 export interface Composiciones {
@@ -127,6 +170,8 @@ export interface Composiciones {
   patrimonio: number;
   filas: Composicion[];
   avisos: string[];
+  /** Productos sin composición en esta consulta (tope de peticiones o Morningstar sin responder): con ellos, cualquier total es parcial. */
+  faltan: string[];
 }
 
 /** Composición de todo el patrimonio en una fecha: cada posición, el efectivo y los traspasos en curso. */
@@ -135,6 +180,7 @@ export async function composiciones(c: Cartera, p: Precios, fecha?: string): Pro
   const e = c.estado(a);
   const pat = patrimonio(e);
   const avisos: string[] = [];
+  if (fecha && c.primera && fecha < c.primera) avisos.push(`El ${fecha.split("-").reverse().join("-")} la cartera aún no existía (empieza el ${c.primera.split("-").reverse().join("-")}).`);
   const pedido: Pedido = { nuevos: 0, tope: [], errores: [] };
   const filas: Composicion[] = [];
   const ps = posiciones(e)
@@ -145,10 +191,10 @@ export async function composiciones(c: Cartera, p: Precios, fecha?: string): Pro
     const tipo = c.tipo(x.isin);
     const clase = claseDe(tipo);
     const ficha = c.ficha(x.isin);
-    const base = { isin: x.isin, producto: x.producto, valor: x.valor!, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: null };
+    const base = { isin: x.isin, producto: x.producto, valor: x.valor!, divisaRf: null, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, consultado: null, sinDatos: null };
     const accion = () => {
       const iso3 = paisDeIsin(x.isin);
-      filas.push({ ...base, clases: unico("Renta variable"), paises: unico(iso3 ?? SIN_PAIS), divisas: unico((iso3 && divisaPais(iso3)) || "Sin asignar") });
+      filas.push({ ...base, clases: unico("Renta variable"), paises: unico(iso3 ?? SIN_PAIS), divisas: unico((iso3 && divisaPais(iso3)) || "Sin asignar"), sectores: unico(ACCIONES_SIN_SECTOR) });
     };
     if (tipo && clase === "accion") {
       accion();
@@ -173,28 +219,29 @@ export async function composiciones(c: Cartera, p: Precios, fecha?: string): Pro
     }
     if (r === "tope") {
       pedido.tope.push(x.producto);
-      filas.push({ ...base, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), sinDatos: "no se ha podido pedir en esta consulta" });
+      filas.push({ ...base, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), sectores: unico(SIN_DATOS), sinDatos: "no se ha podido pedir en esta consulta" });
       continue;
     }
-    const conIndicador = { ...base, fuente: r.url, fecha: r.m?.fecha ?? null, srri: r.m?.srri ?? null, sri: r.m?.sri ?? null, gastos: r.m?.gastos ?? null, gestion: r.m?.gestion ?? null, cubierta: cubiertaEur(x.producto, ficha?.nombre, r.m?.nombre) };
+    const conIndicador = { ...base, fuente: r.url, fecha: r.m?.fecha ?? null, srri: r.m?.srri ?? null, sri: r.m?.sri ?? null, gastos: r.m?.gastos ?? null, gestion: r.m?.gestion ?? null, consultado: r.m?.consultado ?? null, cubierta: cubiertaEur(x.producto, ficha?.nombre, r.m?.nombre) };
     if (conCartera(r.m)) filas.push(deCartera(conIndicador, r.m, avisos));
     else if (clase === "etc" || ficha?.clase === "materia prima")
-      filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico(conIndicador.cubierta ? "EUR" : "USD") });
+      filas.push({ ...conIndicador, clases: unico("Otros"), paises: unico(SIN_PAIS_ORO), divisas: unico(conIndicador.cubierta ? "EUR" : "USD"), sectores: unico("Otros") });
     else
       filas.push({
         ...conIndicador,
         clases: unico(SIN_DATOS),
         paises: unico(SIN_DATOS),
         divisas: unico(SIN_DATOS),
+        sectores: unico(SIN_DATOS),
         sinDatos: pedido.errores.includes(x.isin) ? "Morningstar no ha respondido" : r.url ? "Morningstar no publica su cartera" : "no se ha encontrado en Morningstar (o no ha respondido)",
       });
   }
-  if (e.efectivo) filas.push({ isin: null, producto: "Efectivo", valor: e.efectivo, clases: unico("Liquidez"), paises: unico(SIN_PAIS), divisas: unico("EUR"), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: null });
+  if (e.efectivo) filas.push({ isin: null, producto: "Efectivo", valor: e.efectivo, clases: unico("Liquidez"), paises: unico(SIN_PAIS), divisas: unico("EUR"), sectores: unico("Liquidez"), divisaRf: null, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, consultado: null, sinDatos: null });
   const transito = e.enTransito.reduce((s, t) => s + valorEnCurso(t), 0);
   if (transito)
-    filas.push({ isin: null, producto: "Traspaso en curso", valor: transito, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, sinDatos: "traspaso en curso" });
+    filas.push({ isin: null, producto: "Traspaso en curso", valor: transito, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), sectores: unico(SIN_DATOS), divisaRf: null, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, consultado: null, sinDatos: "traspaso en curso" });
   if (pedido.tope.length)
     avisos.push(`Sin composición en esta consulta (van a «${SIN_DATOS}»): ${pedido.tope.join("; ")}. Vuelve a preguntar: la composición se va guardando y la siguiente consulta sigue por donde se quedó.`);
   if (pedido.errores.length) avisos.push(`Morningstar no ha respondido para ${pedido.errores.join(", ")}: va a «${SIN_DATOS}».`);
-  return { fecha: a, patrimonio: pat.total, filas, avisos };
+  return { fecha: a, patrimonio: pat.total, filas, avisos, faltan: [...pedido.tope, ...filas.filter((x) => x.isin && pedido.errores.includes(x.isin)).map((x) => x.producto)] };
 }

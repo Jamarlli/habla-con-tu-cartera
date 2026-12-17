@@ -13,6 +13,34 @@ export function perfilDe(texto: string | null | undefined): Perfil | null {
   return hallados.sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
 }
 
+// palabras de perfiles parecidos (en minúsculas, sin tildes; se busca que el texto las contenga)
+const PARECIDOS: [string, Perfil][] = [
+  ["prudente", "conservador"],
+  ["cauto", "conservador"],
+  ["defensivo", "conservador"],
+  ["conservative", "conservador"],
+  ["moderad", "moderado"],
+  ["moderate", "moderado"],
+  ["equilibrad", "equilibrado"],
+  ["balanced", "equilibrado"],
+  ["dinamic", "dinamico"],
+  ["dynamic", "dinamico"],
+  ["growth", "dinamico"],
+  ["agresiv", "agresivo"],
+  ["aggressive", "agresivo"],
+  ["arriesgad", "agresivo"],
+];
+
+/** Perfil de lo que diga el cliente o los datos, aceptando los parecidos («muy conservador», «moderada», «balanced»); exacto: false si no es el nombre tal cual. */
+export function perfilParecido(texto: string | null | undefined): { perfil: Perfil; exacto: boolean } | null {
+  if (!texto) return null;
+  const t = normalizar(texto.replace(/\(.*?\)/g, ""));
+  const p = perfilDe(t);
+  if (p) return { perfil: p, exacto: t === p };
+  const k = PARECIDOS.find(([w]) => t.includes(w));
+  return k ? { perfil: k[1], exacto: false } : null;
+}
+
 export interface Reparto {
   liquidez: number;
   renta_fija: number;
