@@ -1,5 +1,6 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { carteraReto, llamar } from "./ayuda.js";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { cartera, carteraReto, datosReto, llamar } from "./ayuda.js";
+import { Biblioteca, limpiar } from "../src/core/documentos.js";
 import type { Cartera } from "../src/tools.js";
 
 let c: Cartera;
@@ -61,5 +62,93 @@ describe("identificar productos", () => {
     const r = resolver("letra del tesoro");
     expect(r.datos.no_encontrado).toBe(true);
     expect(r.datos.relacionados_por_tema).toEqual([]);
+  });
+});
+
+const docs = (...ds: { fichero: string; paginas: string[] }[]) => cartera({ documentos: ds } as any);
+const LEGAL = "Advertencias legales: este documento no constituye una oferta ni asesoramiento financiero de ningún tipo.";
+
+describe("buscar en los informes", () => {
+  it("«inteligencia artificial» encuentra la página de la IA (sinónimos y títulos con letras separadas)", () => {
+    const r = llamar(c, "search_documents", { consulta: "inteligencia artificial" });
+    expect(r.datos.pasajes[0]).toMatchObject({ documento: "01_Orvenza_Perspectivas_2027", pagina: 7 });
+    expect(llamar(c, "get_bank_view", { tema: "inteligencia artificial" }).datos.pasajes[0].pagina).toBe(7);
+    const b = new Biblioteca([{ fichero: "x.pdf", paginas: ["T E M A D E L A Ñ O · I N T E L I G E N C I A\nLo que dice el comité de los mercados."] }]);
+    expect(b.buscar("inteligencia").length).toBe(1);
+  });
+
+  it("las cabeceras y avisos legales repetidos no puntúan", () => {
+    const pag = (t: string) => `${t}\n${LEGAL}`;
+    const c2 = docs({ fichero: "e.pdf", paginas: [pag("Estrategia: el comité prefiere Europa."), pag("Bancos centrales en pausa."), pag("Inflación a la baja."), "Asesoramiento financiero: el comité recomienda hablar con su gestor."] });
+    const r = llamar(c2, "search_documents", { consulta: "asesoramiento financiero" });
+    expect(r.datos.pasajes[0].pagina).toBe(4);
+    expect(r.datos.pasajes).toHaveLength(1);
+  });
+
+  it("pasajes de una página juntos, en orden, sin repetir el solape y empezando en palabra entera", () => {
+    const filas = Array.from({ length: 30 }, (_, i) => `Riesgo ${i + 1}: una subida de tipos de interés más dura de lo previsto por el mercado`);
+    const b = new Biblioteca([{ fichero: "r.pdf", paginas: [filas.join(" ")] }]);
+    const [p] = b.buscar("riesgo tipos", { max: 10 });
+    expect(p.texto).toBe(filas.join(" "));
+    // también con la página en líneas
+    const b2 = new Biblioteca([{ fichero: "r.pdf", paginas: [filas.join("\n")] }]);
+    expect(b2.buscar("riesgo tipos", { max: 10 })[0].texto).toBe(filas.join("\n"));
+  });
+
+  it("conserva el guion de una palabra compuesta y une el de corte de línea", () => {
+    expect(limpiar("Carta franco-\nalemana")).toBe("Carta franco-alemana");
+    expect(limpiar("la gestión indexa‐\nda")).toBe("la gestión indexada");
+  });
+
+  it("mensajes distintos según por qué no hay pasajes", () => {
+    expect(llamar(docs(), "search_documents", { consulta: "renta fija" }).avisos.join(" ")).toMatch(/No hay ningún informe PDF/);
+    expect(llamar(c, "search_documents", { consulta: "Nvidia", documento: "06_Orvenza_Calendario_eventos_y_riesgos" }).avisos.join(" ")).toMatch(/no dice nada sobre «Nvidia», pero otros informes sí: 05_Orvenza_Pulso_Semanal_18nov2026, p. 1/);
+    expect(llamar(c, "search_documents", { consulta: "what does the bank say about bonds" }).avisos.join(" ")).toMatch(/repite la búsqueda .* en castellano/);
+    expect(llamar(c, "get_bank_view", { tema: "interest rates outlook" }).avisos.join(" ")).toMatch(/en castellano/);
+    expect(llamar(c, "search_documents", { consulta: "criptomonedas dogecoin" }).avisos.join(" ")).toMatch(/Los informes no dicen nada/);
+  });
+
+  it("el único informe es de otro cliente", async () => {
+    const d = await datosReto();
+    const solo = cartera({ ...d, documentos: d.documentos.filter((x) => x.fichero.includes("Informe de la cartera")) });
+    expect(llamar(solo, "search_documents", { consulta: "renta fija" }).avisos.join(" ")).toMatch(/El único informe cargado .* es de otro cliente/);
+  });
+
+  it("la visión del banco de un producto trae sus decisiones expresas y no artículos sin relación", () => {
+    const r = llamar(c, "get_bank_view", { isin: "semiconductores" });
+    const d = r.datos.decisiones_del_banco_sobre_su_sector;
+    expect(d.some((p: any) => p.pagina === 6 && /Sale · Semiconductores[\s\S]*Recogemos\nbeneficios/.test(p.texto))).toBe(true);
+    // la fila de la matriz lleva la cabecera de sus columnas y la nota de la convicción
+    const fila = d.find((p: any) => p.pagina === 4 && /Semiconductores y\nhardware IA/.test(p.texto));
+    expect(fila.texto.split("\n")[0]).toBe("Activo Visión actual Convicción Anterior Motivo");
+    expect(fila.nota).toMatch(/no es una convicción de 5 sobre 5/);
+    expect(r.datos.busquedas).not.toContain("renta variable");
+    // el oro: solo frases con «oro», no con «tesoro»
+    const oro = llamar(c, "get_bank_view", { isin: "el oro" }).datos.decisiones_del_banco_sobre_su_sector;
+    expect(oro.every((p: any) => /\boro\b/i.test(p.texto))).toBe(true);
+  });
+
+  it("avisa de la antigüedad de los informes cuando hablan de citas próximas", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    try {
+      const r = llamar(c, "search_documents", { consulta: "agenda esta semana" });
+      expect(r.avisos.join(" ")).toMatch(/son del 18-11-2026 \(hace 29 días\)/);
+      vi.setSystemTime(new Date("2026-11-19T12:00:00Z"));
+      expect(llamar(c, "search_documents", { consulta: "agenda esta semana" }).avisos.join(" ")).not.toMatch(/hace \d+ días/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("un PDF que no es del banco o sin texto no entra como informe de estrategia", () => {
+    const c2 = docs({ fichero: "receta.pdf", paginas: ["Tortilla de patatas\nIngredientes: huevos, patatas, aceite y sal."] }, { fichero: "escaneado.pdf", paginas: ["", " "] });
+    const o = llamar(c2, "get_overview");
+    expect(o.datos.documentos.map((d: any) => d.tipo)).toEqual(["PDF que no parece del banco", "PDF sin texto (escaneado): no se puede leer"]);
+    expect(o.avisos.join(" ")).toMatch(/«receta» no parece un informe del banco/);
+    expect(o.avisos.join(" ")).toMatch(/«escaneado» no tiene texto/);
+    expect(llamar(c2, "search_documents", { consulta: "huevos" }).datos.pasajes).toEqual([]);
+    expect(llamar(c2, "search_documents", { consulta: "huevos", documento: "escaneado" }).avisos.join(" ")).toMatch(/no se puede leer, no es que no lo diga/);
+    expect(new Biblioteca([{ fichero: "m.pdf", paginas: ["Comentario semanal de mercados"] }]).info[0].clase).toBe("estrategia");
   });
 });

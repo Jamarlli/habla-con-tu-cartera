@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
-import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
+import { Biblioteca, ampliar, enIngles, tokens, type InfoDocumento, type Pasaje } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
 import { parecido, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
 import { movimientosDeCapturas, totalesCaptura, type Captura } from "./core/capturas.js";
@@ -69,7 +69,7 @@ export class Cartera {
       .map((d) => coherencia(d.id, this.bib.textoDe(d.id), this.productosVistos)));
   }
   get avisosCarga(): string[] {
-    return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion)];
+    return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion), ...this.bib.avisos];
   }
 
   /** comoSecundario: la hoja principal se trata como un fichero de los «otros» (sin saldo por fila y con su nombre en los avisos). */
@@ -295,6 +295,32 @@ function resolver(c: Cartera, texto: string) {
   return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
 }
 
+/** Por qué una búsqueda en los informes no da nada: no hay informes del banco, el único es de otro cliente, o lo dice otro documento. */
+function avisoSinPasajes(c: Cartera, consulta: string, documento?: string): string {
+  if (!c.bib.info.length) return "No hay ningún informe PDF cargado. Si el cliente quiere saber qué dice su banco, pídele los PDF.";
+  if (documento && c.bib.doc(documento)?.sin_texto) return `«${documento}» no tiene texto (parece escaneado): no se puede leer, no es que no lo diga.`;
+  if (documento) {
+    const otros = c.bib.buscar(consulta, { documentos: c.documentosPorDefecto(), max: 3 });
+    if (otros.length)
+      return `«${documento}» no dice nada sobre «${consulta}», pero otros informes sí: ${otros.map((p) => `${p.documento}, p. ${p.pagina}`).join("; ")}. Busca sin documento para verlos.`;
+  } else if (!c.documentosPorDefecto().length) {
+    const ajenos = c.coherencias.filter((x) => x.veredicto === "de_otro_cliente").map((x) => `«${x.documento}»`);
+    return ajenos.length === c.bib.info.length
+      ? `El único informe cargado (${ajenos.join(", ")}) es de otro cliente y no se usa. No hay informes de estrategia del banco: pídeselos al cliente.`
+      : `No hay informes de estrategia del banco cargados (solo ${c.bib.info.map((d) => `«${d.id}»`).join(", ")}). Pídeselos al cliente.`;
+  }
+  return `Los informes no dicen nada sobre «${consulta}». Dilo así; no lo completes con conocimiento propio.`;
+}
+
+/** Los informes hablan de citas «próximas» desde su fecha: si ya ha pasado tiempo, se avisa. */
+function avisoAntiguedad(c: Cartera, pasajes: Pasaje[], hoy = new Date().toISOString().slice(0, 10)): string[] {
+  const fechas = [...new Set(pasajes.filter((p) => /pr[oó]xim|esta semana|mañana|\bhoy\b/i.test(p.texto)).map((p) => c.bib.doc(p.documento)?.fecha).filter((f): f is string => !!f))].sort();
+  const dias = fechas.length ? diasEntre(fechas[0], hoy) : 0;
+  return dias > 7
+    ? [`Estos informes son del ${fechas.map(fmt).join(", ")} (hace ${dias} días): lo que llaman «próximo», «esta semana» u «hoy» es respecto a esa fecha y puede haber pasado ya. Dilo al citarlo.`]
+    : [];
+}
+
 /** ISIN de un producto que el cliente ha tenido, a partir de su ISIN o de cómo lo nombra. */
 export function idProducto(c: Cartera, texto: string): string {
   const t = texto.trim().toUpperCase();
@@ -412,7 +438,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     ejecutar: (c) => {
       const documentos = c.bib.info.map((d: InfoDocumento) => ({
         id: d.id,
-        tipo: { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)" }[d.clase],
+        tipo: d.sin_texto ? "PDF sin texto (escaneado): no se puede leer" : { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)", otro: "PDF que no parece del banco" }[d.clase],
         titulo: d.titulo,
         fecha: d.fecha,
         paginas: d.paginas,
@@ -423,7 +449,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           { movimientos: 0, documentos, que_hacer: SIN_DATOS },
           c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })),
           null,
-          [],
+          c.bib.avisos,
         );
       const pat = patrimonio(c.final);
       return res(
@@ -854,7 +880,9 @@ export const HERRAMIENTAS: Herramienta[] = [
         if (av) avisos.push(av);
       } else docs = c.documentosPorDefecto();
       const pasajes = c.bib.buscar(consulta, { documentos: docs, max });
-      if (!pasajes.length) avisos.push(`Los informes no dicen nada sobre «${consulta}». Dilo así; no lo completes con conocimiento propio.`);
+      if (enIngles(consulta)) avisos.push("Los informes están en castellano: repite la búsqueda con las palabras en castellano.");
+      else if (!pasajes.length) avisos.push(avisoSinPasajes(c, consulta, documento));
+      avisos.push(...avisoAntiguedad(c, pasajes));
       const info = new Map(c.bib.info.map((d) => [d.id, d]));
       return res(
         {
@@ -863,7 +891,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             titulo: info.get(p.documento)?.titulo,
             fecha_documento: info.get(p.documento)?.fecha ?? null,
             pagina: p.pagina,
-            texto: p.texto,
+            ...c.bib.contexto(p),
             puntuacion: p.puntuacion,
           })),
         },
@@ -959,6 +987,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       const avisos: string[] = ["Esto es lo que dicen los informes del banco, no una recomendación personal. Si el cliente pregunta si comprar o vender, explica lo que dice el banco con cita y remítelo a su asesor."];
       let producto: { isin: string; nombre: string } | null = null;
       let consultas: string[] = [];
+      let generales: string[] = [];
       if (isin) {
         const cands = resolver(c, isin);
         if (!cands.length || cands[0].puntuacion < 0.5) {
@@ -970,24 +999,46 @@ export const HERRAMIENTAS: Herramienta[] = [
           if (empatados.length > 1)
             avisos.push(`«${isin}» puede ser varios productos (${empatados.map((x) => `${x.nombre}, ${x.isin}`).join("; ")}); se ha tomado ${producto.nombre}. Si el cliente se refería a otro, vuelve a llamar con su ISIN.`);
           const f = c.ficha(producto.isin);
+          // primero lo que define el producto (sector y palabras clave); clase y región, solo si con eso no hay bastante
           consultas = f
-            ? [...f.palabras_clave, f.clase, f.region, f.sector].filter((x): x is string => !!x && x !== "Sin región")
+            ? // sin repetir sinónimos: «IA» e «inteligencia artificial» son la misma búsqueda
+              [...new Map([f.sector, ...f.palabras_clave].filter((x): x is string => !!x).map((x) => [[...new Set(tokens(ampliar(x)))].sort().join(" "), x])).values()]
             : producto.nombre.split(/\s+/).filter((w) => w.length > 3);
+          generales = f ? [f.clase, f.region?.replace(/\(.*?\)/g, "").trim()].filter((x): x is string => !!x && x !== "Sin región") : [];
           if (!f) avisos.push(`${producto.nombre} no tiene ficha en el catálogo: se busca por las palabras de su nombre.`);
         }
       }
       if (tema) consultas.unshift(tema);
       const docs = c.documentosPorDefecto();
-      const vistos = new Map<string, ReturnType<Biblioteca["buscar"]>[number]>();
-      for (const q of consultas) {
-        for (const p of c.bib.buscar(q, { documentos: docs, max: 3 })) {
-          const k = `${p.documento}#${p.pagina}`;
-          const prev = vistos.get(k);
-          if (!prev || prev.puntuacion < p.puntuacion) vistos.set(k, p);
+      // Cada página puntúa por cuántas de las búsquedas la encuentran y por su puntuación relativa en cada una.
+      const vistos = new Map<string, { p: ReturnType<Biblioteca["buscar"]>[number]; nota: number }>();
+      const sector = isin && producto ? c.ficha(producto.isin)?.sector : null;
+      const juntar = (qs: string[], base: number) => {
+        for (const q of qs) {
+          // el sector es lo que más define el producto
+          const peso = q === sector ? 2 * base : base;
+          const ps = c.bib.buscar(q, { documentos: docs, max: 6 });
+          for (const p of ps) {
+            const k = `${p.documento}#${p.pagina}`;
+            const prev = vistos.get(k);
+            const nota = peso * (1 + p.puntuacion / ps[0].puntuacion);
+            if (!prev) vistos.set(k, { p, nota });
+            else vistos.set(k, { p: prev.p.texto.length >= p.texto.length ? prev.p : p, nota: prev.nota + nota });
+          }
         }
+      };
+      juntar(consultas, 1);
+      if (vistos.size < 3) {
+        juntar(generales, 0.5);
+        consultas.push(...generales);
       }
-      const pasajes = [...vistos.values()].sort((a, b) => b.puntuacion - a.puntuacion).slice(0, 6);
-      if (!pasajes.length) avisos.push("Los informes no dicen nada sobre esto. Dilo así.");
+      const pasajes = [...vistos.values()].sort((a, b) => b.nota - a.nota).slice(0, 6).map((x) => x.p);
+      // las frases donde el banco decide algo sobre su sector («Sale · Semiconductores… Recogemos beneficios»)
+      const termino = sector;
+      const decisiones = termino ? c.bib.decisiones(termino, docs) : [];
+      if (tema && enIngles(tema)) avisos.push("Los informes están en castellano: repite el tema en castellano.");
+      else if (!pasajes.length && !decisiones.length) avisos.push(avisoSinPasajes(c, consultas.join(", ")));
+      avisos.push(...avisoAntiguedad(c, [...pasajes, ...decisiones]));
       const info = new Map(c.bib.info.map((d) => [d.id, d]));
       let posicion = null;
       if (producto) {
@@ -1001,15 +1052,16 @@ export const HERRAMIENTAS: Herramienta[] = [
           ficha: producto ? c.ficha(producto.isin) : null,
           busquedas: consultas,
           posicion_del_cliente: posicion,
+          ...(termino ? { decisiones_del_banco_sobre_su_sector: decisiones.map((p) => ({ documento: p.documento, fecha_documento: info.get(p.documento)?.fecha ?? null, pagina: p.pagina, ...c.bib.contexto(p) })) } : {}),
           pasajes: pasajes.map((p) => ({
             documento: p.documento,
             titulo: info.get(p.documento)?.titulo,
             fecha_documento: info.get(p.documento)?.fecha ?? null,
             pagina: p.pagina,
-            texto: p.texto,
+            ...c.bib.contexto(p),
           })),
         },
-        pasajes.map((p) => ({ fichero: info.get(p.documento)!.fichero, documento: p.documento, pagina: p.pagina })),
+        [...pasajes, ...decisiones].map((p) => ({ fichero: info.get(p.documento)!.fichero, documento: p.documento, pagina: p.pagina })),
         c.corte,
         avisos,
       );
