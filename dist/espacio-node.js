@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, extname, join } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { cargarCarpeta, leerExcel, leerPdf } from "./carga-node.js";
 import { Cartera } from "./tools.js";
 import { ficheroCaptura } from "./core/capturas.js";
@@ -19,6 +19,35 @@ export function espacioFijo(motivo) {
     };
     return { soloLectura: motivo, cargarFicheros: no, buscarFicheros: no, guardarCaptura: no, cargarEjemplo: no, borrar: no };
 }
+/**
+ * Datos fijos (--datos o --ejemplo): no se carga ni se borra nada. Solo se pueden leer al revés, mientras siga el servidor,
+ * las fechas ambiguas de un fichero de movimientos de la carpeta (load_files con fechas), que es lo que pide su aviso.
+ */
+export async function abrirFija(dir, raiz, motivo) {
+    const datos = await cargarCarpeta(dir);
+    const catalogo = catalogoDe(raiz, dir);
+    let cartera = new Cartera(datos, catalogo);
+    const hojas = [datos.movimientos, ...(datos.otrosMovimientos ?? [])].filter((h) => !!h);
+    const espacio = espacioFijo(motivo);
+    espacio.cargarFicheros = async (rutas, _reemplazar, fechas) => {
+        // el fichero, por su ruta en la carpeta o por su nombre
+        const igual = (a, b) => a.toLowerCase() === b.toLowerCase();
+        const elegidas = rutas.map((r) => hojas.find((h) => igual(resolve(dir, h.fichero), resolve(dir, r))) ?? hojas.find((h) => igual(basename(h.fichero), basename(r))));
+        if (!fechas || elegidas.some((h) => !h))
+            throw new Error(`${motivo} Solo se puede cambiar el orden de las fechas (fechas) de un fichero de movimientos de la carpeta: ${hojas.map((h) => h.fichero).join(", ") || "no hay ninguno"}.`);
+        const antes = elegidas.map((h) => h.fechas);
+        elegidas.forEach((h) => (h.fechas = fechas));
+        try {
+            cartera = new Cartera(datos, catalogo);
+        }
+        catch (e) {
+            elegidas.forEach((h, i) => (h.fechas = antes[i]));
+            throw e;
+        }
+        return elegidas.map((h) => h.fichero);
+    };
+    return { cartera: () => cartera, espacio };
+}
 const MANIFIESTO = "espacio.json";
 const esExcel = (f) => /^\.(xlsx?|csv)$/i.test(extname(f)); // el fichero de movimientos: Excel o CSV
 const esPdf = (f) => /^\.pdf$/i.test(extname(f));
@@ -34,7 +63,7 @@ export class EspacioCarpeta {
     }
     static async abrir(dir, raiz) {
         const e = new EspacioCarpeta(dir, raiz);
-        e.propia = await e.construir(await cargarCarpeta(dir, true));
+        e.propia = await e.construir(await e.leerCarpeta());
         return e;
     }
     cartera() {
@@ -43,13 +72,29 @@ export class EspacioCarpeta {
     async construir(datos) {
         return new Cartera(datos, catalogoDe(this.raiz, this.dir));
     }
-    /** Ficheros que copió el servidor (rutas relativas a la carpeta). */
-    async copiados() {
+    /** Ficheros que copió el servidor (rutas relativas a la carpeta) y el orden de las fechas que dio el cliente para alguno. */
+    async manifiesto() {
         const t = await readFile(join(this.dir, MANIFIESTO), "utf8").catch(() => null);
-        return t ? JSON.parse(t).ficheros : [];
+        const m = t ? JSON.parse(t) : {};
+        return { ficheros: m.ficheros ?? [], fechas: m.fechas ?? {} };
     }
-    async apuntar(ficheros) {
-        await this.escribir(MANIFIESTO, JSON.stringify({ ficheros: [...new Set(ficheros)].sort() }, null, 1));
+    async copiados() {
+        return (await this.manifiesto()).ficheros;
+    }
+    async apuntar(ficheros, fechas) {
+        const lista = [...new Set(ficheros)].sort();
+        // también el de los ficheros que el cliente dejó a mano y siguen en la carpeta
+        const orden = Object.fromEntries(Object.entries(fechas ?? (await this.manifiesto()).fechas).filter(([f]) => lista.includes(f) || existsSync(join(this.dir, f))));
+        await this.escribir(MANIFIESTO, JSON.stringify({ ficheros: lista, ...(Object.keys(orden).length ? { fechas: orden } : {}) }, null, 1));
+    }
+    /** Los datos de la carpeta, cada fichero de movimientos con el orden de fechas que dio el cliente al cargarlo. */
+    async leerCarpeta() {
+        const datos = await cargarCarpeta(this.dir, true);
+        const { fechas } = await this.manifiesto();
+        for (const h of [datos.movimientos, ...(datos.otrosMovimientos ?? [])])
+            if (h && fechas[h.fichero])
+                h.fechas = fechas[h.fichero];
+        return datos;
     }
     /** Escribe primero a un temporal y luego lo renombra, para no dejar un fichero a medias. */
     async escribir(rel, contenido) {
@@ -76,7 +121,7 @@ export class EspacioCarpeta {
         }
         return [...vistos.values()].sort((a, b) => b.t - a.t).slice(0, 50).map(({ t, ...x }) => x);
     }
-    async cargarFicheros(rutas, reemplazar) {
+    async cargarFicheros(rutas, reemplazar, fechas) {
         // Cada fichero se lee antes de tocar nada; si alguno falla no se carga ninguno, pero se dicen todos los que fallan y cuáles valen.
         const fallos = [];
         const leidos = new Map();
@@ -88,6 +133,9 @@ export class EspacioCarpeta {
                     throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
                 const buf = readFileSync(r);
                 leidos.set(r, esExcel(r) ? leerExcel(buf, basename(r)) : await leerPdf(buf, basename(r))); // sus errores ya dicen qué fichero es
+                const l = leidos.get(r);
+                if (fechas && "movimientos" in l)
+                    l.movimientos.fechas = fechas;
             }
             catch (e) {
                 fallos.push(e.message);
@@ -102,15 +150,17 @@ export class EspacioCarpeta {
         }
         // Windows y macOS no distinguen mayúsculas en los nombres: se comparan en minúsculas
         const mismo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-        const actual = await cargarCarpeta(this.dir, true);
+        const actual = await this.leerCarpeta();
         const hojasAntes = [actual.movimientos, ...(actual.otrosMovimientos ?? [])].filter((h) => !!h);
-        const copiados = await this.copiados();
+        const { ficheros: copiados, fechas: ordenes } = await this.manifiesto();
         // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
         const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r) }));
         if (new Set(nuevos.map((n) => n.rel.toLowerCase())).size < nuevos.length)
             throw new Error("Hay dos ficheros con el mismo nombre: cambia el nombre de uno.");
+        // el mismo fichero que el cliente dejó a mano en la carpeta (igual byte a byte): se vuelve a leer, sin copiarlo ni darlo por del servidor
+        const aMano = nuevos.filter((n) => existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)) && readFileSync(join(this.dir, n.rel)).equals(readFileSync(n.origen)));
         for (const n of nuevos)
-            if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)))
+            if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)) && !aMano.includes(n))
                 throw new Error(`Ya hay un ${n.rel} en ${this.dir} que no cargó el servidor: no se sobrescribe. Cambia el nombre del fichero que quieres cargar.`);
         let quitar = [];
         const fuera = (f) => nuevos.some((n) => mismo(f, n.rel)) || quitar.some((q) => mismo(f, q));
@@ -174,14 +224,22 @@ export class EspacioCarpeta {
             if (antes && antes !== n.rel)
                 await rename(join(this.dir, antes), join(this.dir, n.rel));
         }
-        for (const n of nuevos) {
+        for (const n of nuevos.filter((n) => !aMano.includes(n))) {
             await copyFile(n.origen, join(this.dir, n.rel + ".tmp"));
             await rename(join(this.dir, n.rel + ".tmp"), join(this.dir, n.rel));
         }
         for (const q of quitar)
             if (!nuevos.some((n) => mismo(n.rel, q)))
                 await rm(join(this.dir, q), { force: true });
-        await this.apuntar([...copiados.filter((f) => !fuera(f)), ...nuevos.map((n) => n.rel)]);
+        // el orden de las fechas se guarda con el fichero, para leerlo igual al volver a abrir la carpeta
+        for (const k of Object.keys(ordenes))
+            if (nuevos.some((n) => mismo(k, n.rel)))
+                delete ordenes[k];
+        if (fechas)
+            for (const n of nuevos)
+                if (esExcel(n.rel))
+                    ordenes[n.rel] = fechas;
+        await this.apuntar([...copiados.filter((f) => !fuera(f)), ...nuevos.filter((n) => !aMano.includes(n)).map((n) => n.rel)], ordenes);
         this.propia = cartera;
         this.ejemplo = null;
         return nuevos.map((n) => n.rel);
@@ -190,7 +248,7 @@ export class EspacioCarpeta {
         if (this.ejemplo)
             throw new Error("Está cargado el ejemplo: llama a clear_data para volver a los datos del cliente y luego carga la captura.");
         const rel = ficheroCaptura(c.cuenta);
-        const actual = await cargarCarpeta(this.dir, true);
+        const actual = await this.leerCarpeta();
         const otras = (actual.capturas ?? []).filter((x) => x.cuenta.toLowerCase() !== c.cuenta.toLowerCase());
         const cartera = await this.construir({ ...actual, capturas: [...otras, c] });
         // la misma cuenta con otras mayúsculas: se quita el fichero anterior
@@ -229,7 +287,7 @@ export class EspacioCarpeta {
         for (const f of copiados)
             await rm(join(this.dir, f), { force: true });
         await rm(join(this.dir, MANIFIESTO), { force: true });
-        this.propia = await this.construir(await cargarCarpeta(this.dir, true));
+        this.propia = await this.construir(await this.leerCarpeta());
         return copiados.length
             ? `Borrados ${copiados.length === 1 ? "1 fichero" : `${copiados.length} ficheros`} de ${this.dir}: ${copiados.join(", ")}. La caché de precios se conserva.`
             : "No había nada cargado.";

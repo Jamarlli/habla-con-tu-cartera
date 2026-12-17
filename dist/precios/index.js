@@ -47,16 +47,18 @@ const NOMBRE_CLASE = { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción"
 export class Precios {
     red;
     cache;
+    segundoPlano;
     ahora;
     fichasMs = new Map();
     sin;
     /** Búsquedas en Morningstar que fallaron por la red (no porque no exista). */
     msSinRespuesta = new Set();
     constructor(o) {
-        this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs });
+        this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs, caidas: o.caidas });
         this.cache = o.cache ?? new Cache(o.almacen ?? null);
         this.ahora = o.ahora ?? Date.now;
         this.sin = new Set(o.sin ?? []);
+        this.segundoPlano = o.segundoPlano;
     }
     /** Hoy en Madrid, no en UTC. */
     hoy() {
@@ -237,8 +239,10 @@ export class Precios {
         const cadena = await this.cadena(i, mic);
         const probadas = [];
         const fallos = [];
-        let sinRespuesta = !cadena.length && this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
-        let caidas = 0;
+        const msCaida = this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
+        let sinRespuesta = !cadena.length && msCaida;
+        // la búsqueda en Morningstar que no ha respondido cuenta como una fuente caída
+        let caidas = msCaida ? 1 : 0;
         for (const c of cadena) {
             if (!this.red.quedaTiempo())
                 break;

@@ -122,8 +122,7 @@ function leerLibro(buf, fichero) {
             throw new Error("no es un Excel válido: está dañado, protegido con contraseña o es de otro tipo. Pide al cliente que lo abra y lo vuelva a guardar como .xlsx (sin contraseña) o que lo exporte como CSV.");
         }
     }
-    const hojas = hojasMovimientos(wb, /\.csv$/i.test(fichero));
-    const { nombre, filaCabecera } = hojas[0];
+    const todas = hojasMovimientos(wb, /\.csv$/i.test(fichero));
     const leer = (h, desde) => {
         const filas = XLSX.utils.sheet_to_json(wb.Sheets[h.nombre], { raw: true, range: h.filaCabecera - 1, defval: null });
         // sheet_to_json se salta las filas en blanco: se guarda la fila real para citarla bien
@@ -131,6 +130,9 @@ function leerLibro(buf, fichero) {
             f[FILA] = desde + (f.__rowNum__ ?? 0) + 1;
         return filas;
     };
+    // una hoja con solo la cabecera (la del año nuevo, aún vacía) no cuenta si otras tienen filas
+    const hojas = todas.some((h) => leer(h, 0).length) ? todas.filter((h) => leer(h, 0).length) : todas;
+    const { nombre, filaCabecera } = hojas[0];
     const filas = leer(hojas[0], 0);
     if (!filas.length && hojas.length === 1)
         throw new Error(`solo tiene la cabecera${/\.csv$/i.test(fichero) ? "" : ` (hoja «${nombre}»)`}, sin ningún movimiento.`);
@@ -153,10 +155,14 @@ function leerLibro(buf, fichero) {
             vistas.set(k, Math.max(v, vistas.get(k) ?? 0));
     };
     anotar(filas);
+    // otra hoja puede escribir las cabeceras distinto («FECHA», «Operacion»): sus filas pasan a los nombres de la primera
+    const nombres = new Map(Object.keys(filas[0] ?? {}).filter((k) => k !== FILA).map((k) => [normalizar(k), k]));
+    const renombrar = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k === FILA || k.startsWith("__EMPTY") ? k : (nombres.get(normalizar(k)) ?? k), v]));
     hojas.slice(1).forEach((h, i) => {
         const desde = FILA_JUNTA * (i + 1);
-        const otras = leer(h, desde);
+        let otras = leer(h, desde);
         if (columnas(otras) === base) {
+            otras = otras.map(renombrar);
             const usadas = new Map();
             const repetidas = [];
             const nuevas = otras.filter((f) => {

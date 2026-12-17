@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
 import { HERRAMIENTAS_V2, ejecutarV2, esquemaDe } from "./tools-v2.js";
 import { VALORADAS, ejecutarValorada } from "./valoracion.js";
+import { corregirFechas } from "./core/movimientos.js";
 export const NOMBRE = "habla-con-tu-cartera";
 export const VERSION = "0.2.0";
 /** En la versión web el servidor no ve el ordenador del cliente ni tiene el ejemplo aparte: estas no se ofrecen. */
@@ -16,6 +17,8 @@ export function instruccionesWeb(subir, ejemplo) {
         .map((l) => (l.startsWith("Si no hay datos,") ? sinDatosWeb(subir, ejemplo) : l))
         .join("\n");
 }
+/** En la web no hay load_files: unas fechas leídas al revés se arreglan subiendo otra vez los ficheros con el orden elegido. */
+export const fechasWeb = (t, subir) => ["dia/mes", "mes/dia"].reduce((x, o) => x.replaceAll(corregirFechas(o), `hay que volver a subir los ficheros en ${subir} eligiendo «${o === "mes/dia" ? "mes/día" : "día/mes"}» en «Orden de las fechas» junto a ese fichero, y conectar el enlace nuevo.`), t);
 const AVISO_EJEMPLO = (subir) => `Es la cartera de ejemplo del servidor público (una clienta ficticia), no la del cliente. Para la suya, que cree su enlace personal en ${subir} y lo añada como conector.`;
 async function responder(f, adaptar, aviso) {
     try {
@@ -35,9 +38,11 @@ export function crearServidor(ctx, ejemplo = false) {
     const server = new McpServer({ name: NOMBRE, version: VERSION }, { instructions: web ? instruccionesWeb(web, ejemplo) : INSTRUCCIONES });
     // lo que se dice sin datos manda a load_files y find_files, que en la web no están
     const sinDatos = web ? `Que suba sus ficheros en ${web} y conecte el enlace nuevo, o dale una captura de sus posiciones y cárgala con load_positions; no calcules valores por tu cuenta.` : "";
-    const adaptar = web ? (t) => t.replaceAll(SIN_DATOS, sinDatos) : (t) => t;
+    const adaptar = web ? (t) => fechasWeb(t.replaceAll(SIN_DATOS, sinDatos), web) : (t) => t;
     for (const h of HERRAMIENTAS)
-        server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } }, (args) => responder(async () => {
+        server.registerTool(h.nombre, 
+        // las que valoran a mercado piden los cierres a fuentes de internet
+        { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: VALORADAS.has(h.nombre) } }, (args) => responder(async () => {
             const r = VALORADAS.has(h.nombre) ? await ejecutarValorada(ctx, h.nombre, args) : ejecutar(ctx.cartera(), h.nombre, args);
             return ejemplo && web && h.nombre === "get_overview" ? { ...r, avisos: [AVISO_EJEMPLO(web), ...r.avisos] } : r;
         }, adaptar, ctx.aviso));
