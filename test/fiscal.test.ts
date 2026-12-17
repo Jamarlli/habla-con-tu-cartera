@@ -1,0 +1,178 @@
+// Fiscalidad (cuota orientativa, recompra de valores homogéneos), simulate_sale a precio de mercado y avisos de fin de datos.
+import { describe, expect, it } from "vitest";
+import { cartera, carteraReto, excel, llamar } from "./ayuda.js";
+import { baseAhorro, cuotaAhorro } from "../src/core/fiscal.js";
+import { Precios } from "../src/precios/index.js";
+import type { Fetch } from "../src/precios/red.js";
+import { ejecutarV2 } from "../src/tools-v2.js";
+import type { Cartera } from "../src/tools.js";
+
+const FONDO = "IE00BYX5NX33"; // fondo indexado en el catálogo
+const ETF = "IE00BMC38736"; // ETF en el catálogo
+const ing = (f: string, x: number) => [f, "Ingreso", "", "Aportación", "", "", "EUR", x, 0, 0];
+const compra = (f: string, isin: string, q: number, p: number, com = 0) => [f, "Compra", isin, isin === ETF ? "VanEck Semiconductor UCITS ETF" : "Fidelity MSCI World Index Fund", q, p, "EUR", q * p, com, 0];
+const venta = (f: string, isin: string, q: number, p: number, com = 0) => [f, "Venta", isin, isin === ETF ? "VanEck Semiconductor UCITS ETF" : "Fidelity MSCI World Index Fund", q, p, "EUR", q * p, com, 0];
+
+describe("cuota del ahorro", () => {
+  it("escala desde 2025: 19, 21, 23, 27 y 30 %", () => {
+    expect(cuotaAhorro(1000)).toBeCloseTo(190, 6);
+    expect(cuotaAhorro(6000)).toBeCloseTo(1140, 6);
+    expect(cuotaAhorro(50000)).toBeCloseTo(1140 + 44000 * 0.21, 6);
+    expect(cuotaAhorro(250000)).toBeCloseTo(10380 + 150000 * 0.23 + 50000 * 0.27, 6);
+    expect(cuotaAhorro(400000)).toBeCloseTo(10380 + 34500 + 27000 + 100000 * 0.3, 6);
+  });
+
+  it("las pérdidas compensan dividendos hasta el 25 %", () => {
+    expect(baseAhorro(-100, 200).base).toBeCloseTo(150, 6);
+    expect(baseAhorro(-100, 200).perdidas_para_los_4_años_siguientes).toBeCloseTo(-50, 6);
+    expect(baseAhorro(300, 50).base).toBeCloseTo(350, 6);
+  });
+});
+
+describe("ganancias realizadas: recompra y cuota (data/reto)", () => {
+  it("la pérdida del Vanguard U.S. 500 no computa: base de 2026, 850,59 €", async () => {
+    const c = await carteraReto();
+    const r = llamar(c, "get_realized_gains", { anio: 2026 });
+    const v = r.datos.ventas.find((x: any) => x.fecha === "2026-03-31");
+    expect(v.perdida_no_computable_eur).toBe(-8.07);
+    expect(r.datos.ventas.find((x: any) => x.fecha === "2026-10-15").perdida_no_computable_eur).toBe(0);
+    expect(r.datos.totales.ventas_ganancia_neta_eur).toBe(842.52);
+    expect(r.datos.totales.ventas_ganancia_computable_eur).toBe(850.59);
+    const f = r.datos.fiscal_por_anio[0];
+    expect(f).toMatchObject({ anio: 2026, base_del_ahorro_eur: 850.59, cuota_irpf_orientativa_eur: 161.61, retenciones_eur: 0, diferencia_a_pagar_en_la_renta_eur: 161.61 });
+    expect(r.datos.supuestos_irpf).toMatch(/19 % hasta 6.000/);
+    expect(r.avisos.join(" ")).toMatch(/art\. 33\.5\.g/);
+    expect(r.avisos.join(" ")).toMatch(/Los datos llegan hasta el 30-10-2026; no se conocen movimientos posteriores/);
+  });
+
+  it("un año sin datos lo dice, en vez de dar 0 sin más", async () => {
+    const c = await carteraReto();
+    expect(llamar(c, "get_realized_gains", { anio: 2027 }).avisos.join(" ")).toMatch(/Los datos llegan hasta el 30-10-2026; no se conocen movimientos posteriores/);
+  });
+});
+
+describe("recompra de valores homogéneos (art. 33.5 f y g)", () => {
+  const base = [ing("2025-01-02", 10000)];
+  it("fondo: una compra en el año anterior que sigue en cartera difiere la pérdida, en proporción", () => {
+    const c = cartera(excel([...base, compra("2025-01-10", FONDO, 10, 100), compra("2025-06-10", FONDO, 4, 90), venta("2025-09-10", FONDO, 10, 80)]));
+    const v = llamar(c, "get_realized_gains", {}).datos.ventas[0];
+    expect(v.ganancia_eur).toBe(-200);
+    expect(v.perdida_no_computable_eur).toBe(-80); // 4 de las 10 vendidas tienen homogéneas en cartera
+  });
+
+  it("ETF: solo cuentan las compras de 2 meses antes o después", () => {
+    const lejos = cartera(excel([...base, compra("2025-01-10", ETF, 10, 100), compra("2025-05-10", ETF, 10, 90), venta("2025-09-10", ETF, 10, 80)]));
+    expect(llamar(lejos, "get_realized_gains", {}).datos.ventas[0].perdida_no_computable_eur).toBe(0);
+    const cerca = cartera(excel([...base, compra("2025-01-10", ETF, 10, 100), venta("2025-09-10", ETF, 10, 80), compra("2025-10-20", ETF, 10, 85)]));
+    expect(llamar(cerca, "get_realized_gains", {}).datos.ventas[0].perdida_no_computable_eur).toBe(-200);
+  });
+
+  it("dividendos en la base y sus retenciones; la ganancia de un ETF tributa aunque no retenga", () => {
+    const c = cartera(
+      excel([...base, compra("2025-01-10", ETF, 10, 100), ["2025-03-01", "Dividendo", ETF, "VanEck", "", "", "EUR", 100, 0, 19], venta("2025-09-10", ETF, 10, 150)]),
+    );
+    const f = llamar(c, "get_realized_gains", { anio: 2025 }).datos.fiscal_por_anio[0];
+    expect(f).toMatchObject({ dividendos_eur: 100, base_del_ahorro_eur: 600, cuota_irpf_orientativa_eur: 114, retenciones_eur: 19, diferencia_a_pagar_en_la_renta_eur: 95 });
+  });
+});
+
+// Precios falsos: el fondo vale 120 y el ETF 30 cada día hábil (Morningstar simulado).
+const habiles = (d: string, h: string) => {
+  const out: string[] = [];
+  for (let t = Date.parse(d); t <= Date.parse(h); t += 86400_000) if (new Date(t).getUTCDay() % 6) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
+const red =
+  (precio: (isin: string) => number | null): Fetch =>
+  async (url) => {
+    const u = new URL(url);
+    let t: string | null = null;
+    if (u.pathname.includes("/screener")) {
+      const isin = u.searchParams.get("term")!;
+      t = JSON.stringify({ rows: [{ SecId: `MS${isin}`, Name: isin, Isin: isin, Universe: "FOESP$$ALL" }] });
+    } else if (u.pathname.includes("timeseries_price")) {
+      const isin = u.searchParams.get("id")!.split("]")[0].slice(2);
+      const p = precio(isin);
+      if (p !== null) t = JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: habiles(u.searchParams.get("startDate")!, u.searchParams.get("endDate")!).map((f) => ({ EndDate: f, Value: String(p) })) }] } });
+    }
+    return new Response(t ?? "", { status: t === null ? 404 : 200 });
+  };
+const ahora = () => Date.parse("2026-06-01T12:00:00Z");
+const ctx = (c: Cartera, precio: (isin: string) => number | null) => ({ cartera: () => c, precios: new Precios({ fetch: red(precio), ahora }), espacio: null });
+const simular = async (c: Cartera, precio: (isin: string) => number | null, args: unknown) => (await ejecutarV2(ctx(c, precio), "simulate_sale", args)) as any;
+
+describe("simulate_sale con precios de mercado", () => {
+  // el fondo se compró a 100 y su última operación es de enero; el mercado dice 120
+  const c = cartera(excel([ing("2026-01-02", 5000), compra("2026-01-05", FONDO, 10, 100), venta("2026-03-02", FONDO, 2, 110), ["2026-03-31", "Ingreso", "", "Aportación", "", "", "EUR", 100, 0, 0]]));
+
+  it("valora al último cierre de mercado, con su fecha y fuente, y da la cuota orientativa del año", async () => {
+    const r = await simular(c, () => 120, { isin: FONDO });
+    expect(r.datos).toMatchObject({ precio: 120, fecha_precio: "2026-05-29", participaciones_vendidas: 8, importe_bruto_eur: 960, coste_fifo_eur: 800, ganancia_estimada_eur: 160, retencion_estimada_eur: 30.4 });
+    expect(r.datos.precio_de).toMatch(/cierre de mercado \(Morningstar/);
+    // venta de marzo (+20, sin retención en el Excel) y la simulada (+160, retiene 30,40): 180 € al 19 %
+    expect(r.datos.irpf_orientativo).toMatchObject({ anio: 2026, ventas_ganancia_neta_eur: 20, base_del_ahorro_eur: 180, cuota_irpf_orientativa_eur: 34.2, retenciones_eur: 30.4, diferencia_a_pagar_en_la_renta_eur: 3.8 });
+    expect(r.avisos.join(" ")).toMatch(/último cierre de mercado/);
+    expect(r.avisos.join(" ")).toMatch(/Los datos llegan hasta el 31-03-2026; no se conocen movimientos posteriores/);
+    expect(r.avisos.join(" ")).not.toMatch(/no hay cotización de hoy/);
+    expect(r.fuentes.map((f: any) => f.fichero).join(" ")).toMatch(/Morningstar/);
+  });
+
+  it("con «todo», cada producto a su cierre de mercado", async () => {
+    const r = await simular(c, () => 120, { isin: "todo" });
+    expect(r.datos.importe_bruto_eur).toBe(960);
+    expect(r.datos.productos[0].fecha_precio).toBe("2026-05-29");
+    expect(r.datos.irpf_orientativo.base_del_ahorro_eur).toBe(180);
+  });
+
+  it("sin precio de mercado, el de la última operación, y lo dice", async () => {
+    const r = await simular(c, () => null, { isin: FONDO });
+    expect(r.datos).toMatchObject({ precio: 110, fecha_precio: "2026-03-02", ganancia_estimada_eur: 80 });
+    expect(r.datos.precio_de).toMatch(/última operación/);
+    expect(r.avisos.join(" ")).toMatch(/Sin precio de mercado/);
+  });
+
+  it("el precio indicado manda", async () => {
+    const r = await simular(c, () => 120, { isin: FONDO, participaciones: 1, precio: 200 });
+    expect(r.datos).toMatchObject({ precio: 200, precio_supuesto: true, fecha_precio: null, ganancia_estimada_eur: 100 });
+  });
+
+  it("una pérdida con compras del mismo fondo en el último año que siguen en cartera no computa", async () => {
+    const r = await simular(c, () => 80, { isin: FONDO, participaciones: 4 });
+    expect(r.datos.ganancia_estimada_eur).toBe(-80);
+    expect(r.datos.perdida_no_computable_estimada_eur).toBe(-80); // quedan 4 compradas en enero
+    expect(r.datos.irpf_orientativo.base_del_ahorro_eur).toBe(20);
+    expect(r.avisos.join(" ")).toMatch(/80,00 € de la pérdida no computan en la renta: hay 4 participaciones/);
+    // si vende todo no queda nada comprado antes, pero las compras futuras también cuentan
+    const todo = await simular(c, () => 80, { isin: "todo" });
+    expect(todo.datos.perdida_no_computable_estimada_eur).toBe(0);
+    expect(todo.avisos.join(" ")).toMatch(/si compra participaciones del mismo producto hasta el 01-06-2027 \(1 año antes o después, art\. 33\.5\.g LIRPF\), esa parte de la pérdida tampoco computará/);
+  });
+});
+
+describe("ETF: sin retención, pero tributa", () => {
+  it("lo dice y lo cuenta en la cuota", () => {
+    const c = cartera(excel([ing("2026-01-02", 5000), compra("2026-01-05", ETF, 10, 20, 2)]));
+    const r = llamar(c, "simulate_sale", { isin: ETF, precio: 30 });
+    expect(r.datos.retencion_estimada_eur).toBe(0);
+    expect(r.datos.irpf_orientativo).toMatchObject({ base_del_ahorro_eur: 96, cuota_irpf_orientativa_eur: 18.24, diferencia_a_pagar_en_la_renta_eur: 18.24 });
+    expect(r.avisos.join(" ")).toMatch(/no hay retención al vender, pero la ganancia tributa/);
+  });
+});
+
+describe("avisos de fin de datos y comisiones", () => {
+  it("get_cash_flows y get_transactions de después de los datos no dan 0 sin más", async () => {
+    const c = await carteraReto();
+    const msg = /Los datos llegan hasta el 30-10-2026; no se conocen movimientos posteriores/;
+    expect(llamar(c, "get_cash_flows", { desde: "2026-11-01", hasta: "2026-11-30" }).avisos.join(" ")).toMatch(msg);
+    expect(llamar(c, "get_transactions", { desde: "2026-11-01", hasta: "2026-11-30" }).avisos.join(" ")).toMatch(msg);
+    expect(llamar(c, "get_cash_flows", { desde: "2026-10-01", hasta: "2026-10-30" }).avisos.join(" ")).not.toMatch(msg);
+  });
+
+  it("tipo «Comisión» da las comisiones de las compras y ventas", async () => {
+    const c = await carteraReto();
+    const r = llamar(c, "get_transactions", { tipo: "Comisión" });
+    expect(r.datos.comisiones_de_compraventa_eur).toBe(28);
+    expect(r.datos.comisiones_totales_eur).toBe(28);
+    expect(r.avisos.join(" ")).toMatch(/28 € de comisiones dentro de 14 compras y ventas/);
+  });
+});
