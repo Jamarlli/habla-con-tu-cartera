@@ -1,7 +1,7 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, avisosValor, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { cierresDelReparto } from "./valoracion.js";
+import { cierresDelReparto, ejecutarValorada } from "./valoracion.js";
 import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, recortarATamano, valorHistorico } from "./historia.js";
 import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
 import { mercado, precioEn } from "./historia.js";
@@ -672,7 +672,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const esp = espacio(ctx);
       const conEjemplo = esp.hayEjemplo?.() ?? false;
       const copiados = await esp.cargarFicheros(rutas, reemplazar);
-      const r = ejecutar(ctx.cartera(), "get_overview", {});
+      const r = await ejecutarValorada(ctx, "get_overview", {});
       const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
       return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
@@ -818,7 +818,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const sustituye = await esp.guardarCaptura(captura);
       if (sustituye) avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
       avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");
-      const r = ejecutar(ctx.cartera(), "get_overview", {});
+      const r = await ejecutarValorada(ctx, "get_overview", {});
       return { ...r, datos: { guardada: esp.dondeCaptura?.() ?? ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },
@@ -831,7 +831,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     conDatos: false,
     ejecutar: async (ctx) => {
       await espacio(ctx).cargarEjemplo();
-      const r = ejecutar(ctx.cartera(), "get_overview", {});
+      const r = await ejecutarValorada(ctx, "get_overview", {});
       return r.avisos.some((x) => x.startsWith("Es la cartera de ejemplo")) ? r : { ...r, avisos: ["Es la cartera de ejemplo, no la del cliente.", ...r.avisos] };
     },
   },
