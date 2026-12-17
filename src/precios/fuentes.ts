@@ -83,12 +83,16 @@ export async function euronext(red: Red, isin: string, mic: string, desde: strin
   return { divisa: "EUR", puntos: puntos.filter((p) => enRango(p, desde, hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha)) };
 }
 
+/** Plazo de las fuentes rápidas (Nasdaq y Yahoo): si tardan más, no van a responder; Morningstar, más lenta, tiene el general de 8 s. */
+export const PLAZO_RAPIDAS_MS = 4_000;
+
 /** Nasdaq devuelve 0 filas con tramos cortos: se piden al menos 60 días. Viene ajustado por desdoblamientos. */
 export async function nasdaq(red: Red, ticker: string, clase: "stocks" | "etf", desde: string, hasta: string): Promise<Bruto> {
   const ini = new Date(Math.min(Date.parse(desde), Date.parse(hasta) - 60 * 86400_000));
   const r = await red.json(
     `https://api.nasdaq.com/api/quote/${encodeURIComponent(ticker)}/historical?assetclass=${clase}&fromdate=${iso(ini)}&limit=9999&todate=${hasta}`,
     { headers: { Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" } },
+    PLAZO_RAPIDAS_MS,
   );
   const rows: { date: string; close: string; high: string; low: string }[] = r?.data?.tradesTable?.rows ?? [];
   if (!rows.length) throw new SinDatos("Nasdaq no tiene datos de ese valor");
@@ -219,7 +223,7 @@ export async function yahoo(red: Red, simbolo: string, desde: string, hasta: str
   const p1 = Date.parse(desde) / 1000 - 86400;
   // hasta hoy: Yahoo ajusta por todos los desdoblamientos hasta hoy, y solo los trae si caen en lo pedido
   const p2 = Math.floor(Date.now() / 1000) + 86400;
-  const r = await red.json(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(simbolo)}?period1=${p1}&period2=${p2}&interval=1d&events=split`);
+  const r = await red.json(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(simbolo)}?period1=${p1}&period2=${p2}&interval=1d&events=split`, {}, PLAZO_RAPIDAS_MS);
   const x = r?.chart?.result?.[0];
   if (!x?.timestamp?.length) throw new SinDatos("Yahoo no tiene datos de ese símbolo");
   const q = x.indicators.quote[0];

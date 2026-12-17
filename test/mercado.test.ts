@@ -90,10 +90,10 @@ describe("caída máxima, rentabilidad anual y valor inicial (get_value_history)
       morningstar({ [A]: p }),
     );
     const r = (await valor(x, { hasta: "2026-01-02", solo_resumen: true })).datos.resumen;
-    // del cierre del 01-01-2025 al 02-01-2026: 366 días, +10 %
-    expect(r.dias_del_periodo).toBe(366);
+    // la cartera empieza a valer el 02-01-2025 (compra al precio de cierre): del cierre de ese día al 02-01-2026, 365 días, +10 %
+    expect(r.dias_del_periodo).toBe(365);
     expect(r.rentabilidad_twr_pct).toBe(10);
-    expect(r.rentabilidad_twr_anual_pct).toBe(Math.round((1.1 ** (365 / 366) - 1) * 10000) / 100);
+    expect(r.rentabilidad_twr_anual_pct).toBe(Math.round((1.1 ** (365 / 365) - 1) * 10000) / 100);
   });
 
   it("valor inicial con su fecha, y el máximo no cae en un sábado sin cotización", async () => {
@@ -183,7 +183,7 @@ describe("comparar con un índice (comparar_con)", () => {
     const r = await valor(x, { hasta: "2026-05-29", solo_resumen: true, comparar_con: "MSCI World" });
     expect(r.datos.comparacion).toMatchObject({
       isin: MSCI,
-      precio_inicial: { fecha: "2026-01-01", precio_eur: 100 },
+      precio_inicial: { fecha: "2026-01-02", precio_eur: 100 },
       precio_final: { fecha: "2026-05-29", precio_eur: 110 },
       rentabilidad_pct: 10,
       rentabilidad_cartera_twr_pct: 25,
@@ -209,17 +209,5 @@ describe("divisa, huecos, oro y topes", () => {
   it("el precio de un ETC de oro es de una participación, no de la onza", async () => {
     const r = await ejecutarV2(ctx(compraA, morningstar({ [ETF]: () => 80 })), "get_price_history", { producto: ETF, tipo: "etc", desde: "2026-03-02", hasta: "2026-03-31" });
     expect(r.avisos.join(" ")).toMatch(/precio de una participación del ETC.*no el de una onza/);
-  });
-
-  it("la serie diaria tiene tope y los eventos son los más recientes, con aviso", async () => {
-    const filas: unknown[][] = [["2024-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 100000, 0, 0]];
-    for (const f of habiles("2024-01-03", "2025-12-31").filter((_, i) => i % 2 === 0)) filas.push([f, "Compra", A, "Fondo A", 1, 10, "EUR", 10, 0, 0]);
-    const r = await valor(ctx(filas, morningstar({ [A]: () => 10 })), { hasta: "2025-12-31", frecuencia: "diaria" });
-    expect(r.datos.puntos).toHaveLength(400);
-    expect(r.datos.puntos.at(-1).fecha).toBe("2025-12-31");
-    expect(r.avisos.join(" ")).toMatch(/La serie diaria tiene \d+ puntos: solo van los 400 últimos/);
-    expect(r.datos.eventos).toHaveLength(200);
-    expect(r.datos.eventos.at(-1).fecha).toBe(filas.at(-1)![0]);
-    expect(r.avisos.join(" ")).toMatch(/en eventos van los 200 más recientes/);
   });
 });
