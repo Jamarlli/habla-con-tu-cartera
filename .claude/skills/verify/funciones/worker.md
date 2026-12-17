@@ -4,7 +4,7 @@ La URL pública sirve el MCP por HTTP sin sesiones, una página que explica cóm
 
 ## Partes
 
-- `mcp`: `POST /mcp` responde a las 11 herramientas; `GET /mcp` da 405.
+- `mcp`: `POST /mcp` responde a las 22 herramientas; `GET /mcp` da 405.
 - `pagina`: `/` explica cómo conectarlo.
 - `salud`: `/salud` dice cuántos movimientos tiene cargados.
 

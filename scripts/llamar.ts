@@ -12,7 +12,7 @@ const [destino, nombre, json = "{}"] = args.filter((a, i) => a !== "--datos" && 
 const cliente = new Client({ name: "llamar", version: "1.0.0" });
 await cliente.connect(
   destino === "stdio"
-    ? new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", "src/mcp-stdio.ts", ...(datos ? ["--datos", datos] : ["--ejemplo"])] })
+    ? new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", "src/mcp-stdio.ts", ...(datos ? ["--datos", datos] : ["--ejemplo"])], env: { ...process.env } as Record<string, string> })
     : new StreamableHTTPClientTransport(new URL(destino)),
 );
 const r = (await cliente.callTool({ name: nombre, arguments: JSON.parse(json) })) as { isError?: boolean; content: { text: string }[] };
