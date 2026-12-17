@@ -41,7 +41,9 @@ export async function ejecutarValorada(ctx: Contexto, nombre: string, args: unkn
     if (fin) {
       const hi = await historia(c, p, a.desde && a.desde > c.primera ? a.desde : c.primera, fin);
       const ult = hi.diarios.at(-1);
-      m = aMercado(hi.mercado, tope, ult ? ult.indice_twr / 100 - 1 : null);
+      // como get_value_history: si a algún producto le falta el cierre algún día, no hay TWR de mercado
+      const completo = !hi.mercado.errores.size && !hi.diarios.some((d) => d.sin_mercado?.length);
+      m = aMercado(hi.mercado, tope, ult && completo ? ult.indice_twr / 100 - 1 : null);
     } else {
       const pedida: string = a.fecha ?? c.corte;
       const f = pedida > tope ? tope : pedida;

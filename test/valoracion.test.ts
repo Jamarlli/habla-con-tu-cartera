@@ -125,6 +125,17 @@ describe("valoración a precios de mercado (get_positions y get_performance)", (
     expect(r.avisos.join(" ")).toMatch(/Sin precio de mercado para .*última operación/);
   });
 
+  it("si a un producto le falta el cierre de mercado, get_performance no da TWR, como get_value_history", async () => {
+    const c = cartera(excel(filas));
+    // B no está en ninguna fuente
+    const soloA: Fetch = async (url) => (url.includes(B) || url.includes(`MS${B}`) ? new Response("", { status: 404 }) : morningstar(url));
+    const ctx = ctxDe(c, "2026-06-01", soloA);
+    const p = ((await ejecutarValorada(ctx, "get_performance", { desde: "2026-01-05", hasta: "2026-03-31" })) as any).datos;
+    const vh = ((await ejecutarV2(ctx, "get_value_history", { desde: "2026-01-05", hasta: "2026-03-31", solo_resumen: true })) as any).datos;
+    expect(vh.resumen.rentabilidad_twr_pct).toBeNull();
+    expect(p.rentabilidad_twr_pct).toBeNull();
+  });
+
   it("sin precios de mercado, un periodo posterior a los datos da un error claro y un periodo de un día funciona", () => {
     const c = cartera(excel(filas));
     expect(() => llamar(c, "get_performance", { desde: "2026-04-01" })).toThrow(/Los datos llegan hasta el 31-03-2026 y aquí no hay precios de mercado/);
