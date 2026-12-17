@@ -4,7 +4,7 @@ La URL pública sirve el MCP por HTTP sin sesiones, una página que explica cóm
 
 ## Partes
 
-- `mcp`: `POST /mcp` responde a las 22 herramientas; `GET /mcp` da 405.
+- `mcp`: `POST /mcp` responde a 19 herramientas (las 22 menos find_files, load_files y load_example, que solo tienen sentido en local); `GET /mcp` da 405.
 - `pagina`: `/` explica cómo conectarlo.
 - `salud`: `/salud` dice cuántos movimientos tiene cargados.
 
@@ -16,7 +16,7 @@ La URL pública sirve el MCP por HTTP sin sesiones, una página que explica cóm
 
 Requisitos: `wrangler dev --port 8799` arrancado por esta verify y `/salud` en verde (ver SKILL.md).
 
-- **MCP.** `node --import tsx scripts/humo.ts http http://localhost:8799/mcp` → 21 «ok», «GET /mcp → 405» y «todo bien».
+- **MCP.** `node --import tsx scripts/humo.ts http http://localhost:8799/mcp` → 19 «ok», «GET /mcp → 405» y «todo bien».
 - **Seguidas.** Cinco `curl -s -X POST http://localhost:8799/mcp -H "content-type: application/json" -H "accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_positions","arguments":{}}}'` → las cinco con `"result"`.
 - **Página.** `curl -s http://localhost:8799/` → HTML con la URL `/mcp` y «77 movimientos».
 - **Desplegado.** Lo mismo contra `https://habla-con-tu-cartera.jamarlli.workers.dev`, solo lectura.
