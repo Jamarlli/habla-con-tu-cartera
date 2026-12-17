@@ -67,6 +67,7 @@ const RETO: [string, Esperado][] = [
   ["los bonos", BONOS], ["el de renta fija", BONOS], ["el de bonos del estado", BONOS], ["la deuda pública", BONOS],
   ["el conservador", CARM], ["el Carmignac", CARM], ["el de corto plazo", CARM], ["el de gestión activa", CARM],
   ["el de la zona euro", [BONOS, CARM]], ["el ETF de oro", ORO],
+  ["el de deuda pública europea", BONOS], ["bonos del Estado europeos", BONOS], ["los bonos europeos", BONOS], ["el Euro Stoxx", null], ["el Eurostoxx", null],
   ["renta variable", [US, FID, EUR, SEMI]], ["acciones", [US, FID, EUR, SEMI]],
   ["el de emergentes", null], ["el de Japón", null], ["el asiático", null], ["el monetario", null], ["la plata", null],
   ["Apple", null], ["Tesla", null], ["iShares Core MSCI World", null], ["All World", null], ["Vanguard Emerging Markets", null],
@@ -76,7 +77,7 @@ const RETO: [string, Esperado][] = [
   ["the American fund", US], ["the S&P 500 fund", US], ["my US stocks", US],
   ["the world fund", FID], ["the global equity fund", FID],
   ["the European fund", EUR], ["european equities", EUR],
-  ["government bonds", BONOS], ["the bond fund", BONOS],
+  ["government bonds", BONOS], ["the bond fund", BONOS], ["the European government bond fund", BONOS], ["the Euro Stoxx fund", null],
   ["the emerging markets fund", null], ["the Japan fund", null], ["money market", null],
   // «shares» de un fondo son participaciones, no acciones
   ["my bond fund shares", BONOS], ["how many shares of the bond fund do I have", BONOS], ["my shares of the gold ETC", ORO], ["the gold ETF", ORO],

@@ -105,7 +105,7 @@ const GENERICAS = new Set([...BOLSAS, "etf", "etc", "ucits", "acc", "dist", "usd
  * vienen reducidos). Se comparan con la ficha o, si falta, con el nombre. `txt`: cómo se le explica al cliente.
  */
 const RASGOS: { rasgo: string; re: RegExp; txt: string }[] = [
-  { rasgo: "clase:rv", re: /\bacciones\b/g, txt: "renta variable" },
+  { rasgo: "clase:rv", re: /\b(acciones|euro stoxx|eurostoxx)\b/g, txt: "renta variable" },
   { rasgo: "clase:rf", re: /\b(bonos|deuda)\b/g, txt: "renta fija" },
   { rasgo: "clase:mp", re: /\b(materias primas|oro|plata)\b/g, txt: "materias primas" },
   { rasgo: "clase:monetario", re: /\bmonetario\b/g, txt: "monetario" },
@@ -113,7 +113,7 @@ const RASGOS: { rasgo: string; re: RegExp; txt: string }[] = [
   { rasgo: "metal:plata", re: /\bplata\b/g, txt: "plata" },
   { rasgo: "region:eeuu", re: /\beeuu\b/g, txt: "EE. UU." },
   { rasgo: "region:europa", re: /\beuropa\b/g, txt: "Europa" },
-  { rasgo: "region:zonaeuro", re: /\b(zona euro|euro stoxx)\b/g, txt: "zona euro" },
+  { rasgo: "region:zonaeuro", re: /\b(zona euro|euro stoxx|eurostoxx)\b/g, txt: "zona euro" },
   { rasgo: "region:global", re: /\b(global|acwi)\b/g, txt: "global" },
   { rasgo: "region:emergentes", re: /\bemergentes\b/g, txt: "emergentes" },
   { rasgo: "region:japon", re: /\bjapon\b/g, txt: "Japón" },
@@ -286,7 +286,8 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
     else if (parecida(w, vocab)) aciertos += 0.8;
     else if ((deClave = clave.has(w) || parecida(w, clave))) aciertos += 0.4;
     // una palabra de rasgo que el producto no dice cuenta 0, no se quita: «el Amundi mundial» no es el monetario de Amundi
-    else if (deRasgo.has(w) && !contra.has(w) && !alargada(comoDijo(w))) aciertos += cumple(w);
+    // «europea» frente a «Euro»: si el producto cumple el rasgo, no es otro nombre
+    else if (deRasgo.has(w) && !contra.has(w) && (cumple(w) > 0 || !alargada(comoDijo(w)))) aciertos += cumple(w);
     else if (!RELLENO.has(w)) sueltas.push(comoDijo(w));
     if (deClase.has(w) && !deClave) porRasgo += aciertos - antes;
     if ((MARCAS.has(w) || GENERICAS.has(w)) && aciertos > antes) {
