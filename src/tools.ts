@@ -4,7 +4,7 @@ import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patri
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
-import { puntuar, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
+import { parecido, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
 import { movimientosDeCapturas, totalesCaptura, type Captura } from "./core/capturas.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
 
@@ -289,7 +289,8 @@ function resolver(c: Cartera, texto: string) {
   const candidatos = [...c.final.productos].map(([isin, nombre]) => {
     const f = c.ficha(isin);
     const abierta = c.final.lotes.has(isin);
-    return { isin, nombre, abierta, puntuacion: Math.round(puntuar(texto, isin, nombre, f) * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null };
+    const { puntuacion, no_coincide, otra_marca } = parecido(texto, isin, nombre, f);
+    return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null, no_coincide, otra_marca };
   });
   return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
 }
@@ -300,6 +301,8 @@ export function idProducto(c: Cartera, texto: string): string {
   if (c.final.productos.has(t)) return t;
   const cands = resolver(c, texto).filter((x) => x.puntuacion >= 0.5);
   if (!cands.length) throw new Error(`«${texto}» no es ningún producto que haya tenido esta cartera.`);
+  if (cands[0].no_coincide.length)
+    throw new Error(`«${texto}» no coincide del todo con ${cands[0].nombre} (no tiene «${cands[0].no_coincide.join(" ")}»): puede ser otro producto. Si es ese, pasa su ISIN (${cands[0].isin}).`);
   const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
   if (empatados.length > 1) {
     throw new Error(`«${texto}» puede ser varios productos: ${empatados.map((x) => `${x.nombre} (${x.isin})`).join("; ")}. Pregunta al cliente cuál, o pasa el ISIN.`);
@@ -463,10 +466,16 @@ export const HERRAMIENTAS: Herramienta[] = [
     esquema: { texto: z.string().min(1).describe("Cómo lo ha dicho el cliente") },
     ejecutar: (c, { texto }) => {
       const cands = resolver(c, texto);
-      const buenos = cands.filter((x) => x.puntuacion >= 0.5).slice(0, 3);
+      // hasta 3, y los empatados con el tercero («renta variable» puede ser cuatro fondos)
+      const buenos = cands.filter((x) => x.puntuacion >= 0.5).filter((x, i, xs) => i < 3 || x.puntuacion === xs[2].puntuacion);
+      const marcas = [...new Set(cands.flatMap((x) => x.otra_marca))].filter((m) => cands.every((x) => x.otra_marca.includes(m)));
+      const fuera = ({ no_coincide, otra_marca, ...x }: (typeof cands)[number]) => (no_coincide.length ? { ...x, no_coincide } : x);
       if (!buenos.length) {
         const relacionados = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
         const avisos = [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`];
+        if (marcas.length) avisos.push(`Ningún producto de la cartera es de ${marcas.join(" ni de ")}: es otro producto.`);
+        for (const x of relacionados.filter((x) => x.no_coincide.length && !x.otra_marca.length))
+          avisos.push(`El nombre no coincide con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
         if (relacionados.length) {
           avisos.push(
             `No es el nombre de ningún producto, pero se relaciona por tema (región, sector…) con: ${relacionados.map((x) => x.nombre).join("; ")}. Para saber cuánto pesa en la cartera, usa get_allocation.`,
@@ -487,7 +496,9 @@ export const HERRAMIENTAS: Herramienta[] = [
       const avisos = buenos.some((x) => !x.abierta)
         ? ["Las posiciones con abierta=false ya no están en la cartera: su resultado (venta o traspaso) está en get_realized_gains."]
         : [];
-      return res({ candidatos: buenos }, [c.fuenteExcel()], c.corte, avisos);
+      for (const x of buenos.filter((x) => x.no_coincide.length))
+        avisos.push(`El nombre no coincide del todo con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto. Pregunta al cliente antes de darlo por ese.`);
+      return res({ candidatos: buenos.map(fuera) }, [c.fuenteExcel()], c.corte, avisos);
     },
   },
   {
