@@ -11,7 +11,7 @@ const pct = (x: number | null) => (x === null || !Number.isFinite(x) ? null : Ma
 const suma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const fmtFecha = (f: string) => `${f.slice(8, 10)}-${f.slice(5, 7)}-${f.slice(0, 4)}`;
 /** 1234.5 → «1.234,50» */
-const fmtEur = (x: number) => {
+export const fmtEur = (x: number) => {
   const [e, d] = Math.abs(x).toFixed(2).split(".");
   return `${x < 0 ? "-" : ""}${e.replace(/\B(?=(\d{3})+$)/g, ".")},${d}`;
 };

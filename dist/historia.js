@@ -9,7 +9,7 @@ const pct = (x) => (x === null || !Number.isFinite(x) ? null : Math.round(x * 10
 const suma = (xs) => xs.reduce((a, b) => a + b, 0);
 const fmtFecha = (f) => `${f.slice(8, 10)}-${f.slice(5, 7)}-${f.slice(0, 4)}`;
 /** 1234.5 → «1.234,50» */
-const fmtEur = (x) => {
+export const fmtEur = (x) => {
     const [e, d] = Math.abs(x).toFixed(2).split(".");
     return `${x < 0 ? "-" : ""}${e.replace(/\B(?=(\d{3})+$)/g, ".")},${d}`;
 };

@@ -310,3 +310,51 @@ describe("capturas (load_positions)", () => {
     await expect(ejecutarV2(ctx, "load_positions", mala)).rejects.toThrow(/Revisa la captura/);
   });
 });
+
+describe("totales de una captura (load_positions y get_positions)", () => {
+  // certificado inventado: 6 posiciones que valen 480 €, 25 € de efectivo y un total impreso con 3 céntimos de redondeo
+  const ganancias = [-4.2, 2.35, -7.8, 1.15, -3.05, -0.4];
+  const valores = [100, 90, 80, 70, 60, 80];
+  const certificado = {
+    cuenta: "Banco Y",
+    fecha: "2026-12-01",
+    posiciones: valores.map((v, i) => ({ isin: `ES000000000${i}`, nombre: `Fondo ${i}`, participaciones: 10, valor_eur: v, ganancia_eur: ganancias[i] })),
+    efectivo_eur: 25,
+    total_eur: 505.03,
+  };
+
+  it("da la suma, la ganancia previa y la diferencia con el total impreso", async () => {
+    const r = (await ejecutarV2(ctx, "load_positions", certificado)) as any;
+    expect(r.datos.totales).toEqual({
+      suma_posiciones_eur: 480,
+      efectivo_eur: 25,
+      suma_con_efectivo_eur: 505,
+      total_impreso_eur: 505.03,
+      diferencia_con_impreso_eur: 0.03,
+      ganancia_previa_eur: -11.95,
+      coste_previo_eur: 491.95,
+      ganancia_previa_pct: -2.43,
+    });
+    expect(r.avisos).toContain("El total impreso es 505,03 € y la suma con efectivo es 505,00 €: diferencia de 0,03 €, probablemente de redondeo del documento. Da el total impreso.");
+  });
+
+  it("get_positions trae los totales de las capturas hasta la fecha pedida", async () => {
+    await ejecutarV2(ctx, "load_positions", certificado);
+    const p = ejecutar(ctx.cartera(), "get_positions", {}).datos as any;
+    expect(p.capturas).toEqual([
+      expect.objectContaining({ cuenta: "Banco Y", fecha: "2026-12-01", suma_posiciones_eur: 480, total_impreso_eur: 505.03, ganancia_previa_eur: -11.95, ganancia_previa_pct: -2.43 }),
+    ]);
+    expect((ejecutar(ctx.cartera(), "get_positions", { fecha: "2026-11-30" }).datos as any).capturas).toBeUndefined();
+  });
+
+  it("sin ganancias da null, y si solo las traen algunas, lo avisa", async () => {
+    const sin = { ...certificado, posiciones: certificado.posiciones.map(({ ganancia_eur, ...x }) => x), total_eur: undefined };
+    const r = (await ejecutarV2(ctx, "load_positions", sin)) as any;
+    expect(r.datos.totales).toMatchObject({ total_impreso_eur: null, diferencia_con_impreso_eur: null, ganancia_previa_eur: null, coste_previo_eur: null, ganancia_previa_pct: null });
+    expect(r.avisos.join(" ")).not.toMatch(/ganancia previa/);
+    const algunas = { ...sin, posiciones: [...sin.posiciones.slice(0, 4), ...certificado.posiciones.slice(4)] };
+    const r2 = (await ejecutarV2(ctx, "load_positions", algunas)) as any;
+    expect(r2.datos.totales.ganancia_previa_eur).toBe(-3.45);
+    expect(r2.avisos).toContain("La ganancia previa es la de 2 de 6 posiciones: las demás no la traen.");
+  });
+});

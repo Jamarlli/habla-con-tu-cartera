@@ -1,11 +1,11 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { clasesDe, evaluarDecisiones, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { clasesDe, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
-import { ficheroCaptura, type Captura } from "./core/capturas.js";
+import { ficheroCaptura, totalesCaptura, type Captura } from "./core/capturas.js";
 import type { Fuente, Resultado } from "./core/types.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe, type Perfil, type Reparto } from "./perfil.js";
@@ -529,7 +529,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       fecha: fecha.describe("Fecha de la captura."),
       posiciones: z.array(posicion).min(1),
       efectivo_eur: z.number().min(0).optional(),
-      total_eur: z.number().min(0).optional().describe("Total que enseña la captura (con o sin el efectivo), para comprobar."),
+      total_eur: z.number().min(0).optional().describe("Copia el total impreso en el documento o la captura (con o sin el efectivo). Si no trae ninguno, no lo pongas. Nunca lo sumes tú: si lo sumas, la comprobación no sirve."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
     conDatos: false,
@@ -612,11 +612,19 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       // el total de la captura puede ser con o sin el efectivo (un certificado de posiciones suele darlo sin él)
       if (total !== undefined && Math.abs(suma - total) > 1 && Math.abs(invertido - total) > 1)
         throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${total} €. Revisa que no falte nada.`);
-      const sustituye = await esp.guardarCaptura({ cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null });
+      const captura: Captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null };
+      const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
+      const d = totales.diferencia_con_impreso_eur;
+      if (d)
+        avisos.push(
+          `El total impreso es ${fmtEur(total!)} € y la suma ${comparada_con_efectivo ? "con efectivo" : "de las posiciones"} es ${fmtEur(comparada_con_efectivo ? totales.suma_con_efectivo_eur : totales.suma_posiciones_eur)} €: diferencia de ${fmtEur(d)} €, probablemente de redondeo del documento. Da el total impreso.`,
+        );
+      if (con_ganancia && con_ganancia < posiciones.length) avisos.push(`La ganancia previa es la de ${con_ganancia} de ${posiciones.length} posiciones: las demás no la traen.`);
+      const sustituye = await esp.guardarCaptura(captura);
       if (sustituye) avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
       avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");
       const r = ejecutar(ctx.cartera(), "get_overview", {});
-      return { ...r, datos: { guardada: ficheroCaptura(cuenta), posiciones, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
+      return { ...r, datos: { guardada: ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },
   {

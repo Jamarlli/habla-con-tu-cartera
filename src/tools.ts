@@ -5,7 +5,7 @@ import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
 import { puntuar, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
-import { movimientosDeCapturas, type Captura } from "./core/capturas.js";
+import { movimientosDeCapturas, totalesCaptura, type Captura } from "./core/capturas.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
 
 /** Primera fila de los demás ficheros de movimientos (por encima de las de las capturas). */
@@ -492,7 +492,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     nombre: "get_positions",
     titulo: "Posiciones",
     descripcion:
-      "Posiciones abiertas en una fecha (por defecto, la última de los datos): participaciones, coste fiscal FIFO, precio y su fecha, valor, plusvalía latente y peso sobre el patrimonio (efectivo incluido), más el efectivo, los traspasos en curso y los totales ya calculados. " +
+      "Posiciones abiertas en una fecha (por defecto, la última de los datos): participaciones, coste fiscal FIFO, precio y su fecha, valor, plusvalía latente y peso sobre el patrimonio (efectivo incluido), más el efectivo, los traspasos en curso y los totales ya calculados. Si hay capturas o certificados cargados, sus totales tal como se leyeron (suma, efectivo, total impreso y ganancia previa). " +
       REGLAS,
     esquema: { fecha: fecha.optional() },
     ejecutar: (c, { fecha: f }) => {
@@ -503,6 +503,14 @@ export const HERRAMIENTAS: Herramienta[] = [
       const e = c.estado(a);
       const pat = patrimonio(e);
       const ps = posiciones(e);
+      // los totales de cada captura, como se leyeron: no se revalora nada
+      const capturas = c
+        .capturas()
+        .filter((k) => k.fecha <= a)
+        .map((k) => {
+          const { comparada_con_efectivo, con_ganancia, ...t } = totalesCaptura(k);
+          return { cuenta: k.cuenta, fecha: k.fecha, ...t };
+        });
       return res(
         {
           posiciones: ps.map((p) => filaPosicion(p, pat.total, c, e)),
@@ -524,6 +532,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             patrimonio_eur: eur(pat.total),
           },
           posiciones_cerradas: [...e.productos].filter(([isin]) => !e.lotes.has(isin)).map(([isin, producto]) => ({ isin, producto })),
+          ...(capturas.length ? { capturas } : {}),
         },
         [c.fuenteExcel()],
         e.hasta && e.hasta < c.corte ? a : c.corte,

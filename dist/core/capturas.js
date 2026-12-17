@@ -1,3 +1,27 @@
+import { redondear2 } from "./movimientos.js";
+/** Totales de una captura: se suma sin redondear y se redondea al final. La diferencia con el total impreso es con la suma que más se acerca (con o sin efectivo). */
+export function totalesCaptura(c) {
+    const suma = c.posiciones.reduce((s, x) => s + x.valor_eur, 0);
+    const conEfectivo = suma + (c.efectivo_eur ?? 0);
+    const conGanancia = c.posiciones.filter((x) => x.ganancia_previa_eur !== null);
+    const ganancia = conGanancia.length ? conGanancia.reduce((s, x) => s + x.ganancia_previa_eur, 0) : null;
+    const coste = conGanancia.length ? conGanancia.reduce((s, x) => s + x.valor_eur - x.ganancia_previa_eur, 0) : null;
+    const t = c.total_eur;
+    const cercana = t === null ? null : Math.abs(conEfectivo - t) <= Math.abs(suma - t) ? conEfectivo : suma;
+    return {
+        suma_posiciones_eur: redondear2(suma),
+        efectivo_eur: c.efectivo_eur === null ? null : redondear2(c.efectivo_eur),
+        suma_con_efectivo_eur: redondear2(conEfectivo),
+        total_impreso_eur: t,
+        diferencia_con_impreso_eur: t === null || cercana === null ? null : redondear2(t - cercana),
+        ganancia_previa_eur: ganancia === null ? null : redondear2(ganancia),
+        coste_previo_eur: coste === null ? null : redondear2(coste),
+        ganancia_previa_pct: ganancia === null || !coste ? null : redondear2((ganancia / coste) * 100),
+        // para el aviso: qué suma se comparó con el total impreso, y cuántas posiciones traían ganancia
+        comparada_con_efectivo: cercana !== null && cercana !== suma,
+        con_ganancia: conGanancia.length,
+    };
+}
 /** Primera fila de las capturas: así nunca chocan con las del Excel. */
 export const FILA_CAPTURA = 100000;
 export const ficheroCaptura = (cuenta) => `capturas/${cuenta}.json`;
