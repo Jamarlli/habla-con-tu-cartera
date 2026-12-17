@@ -1,5 +1,6 @@
 /** Composición de cada producto (clase de activo, países, divisa) según su última cartera publicada en Morningstar. */
 import { patrimonio, posiciones, valorEnCurso } from "./core/ledger.js";
+import { aMercado } from "./core/rentabilidad.js";
 import { SIN_DATOS, SIN_PAIS, divisaPais, paisDeIsin } from "./core/paises.js";
 import { morningstarCartera, SinDatos } from "./precios/fuentes.js";
 import { claseDe } from "./precios/index.js";
@@ -143,16 +144,17 @@ function deCartera(base, m, avisos) {
     }
     return { ...base, clases, paises, divisas, sectores, divisaRf };
 }
-/** Composición de todo el patrimonio en una fecha: cada posición, el efectivo y los traspasos en curso. */
-export async function composiciones(c, p, fecha) {
+/** Composición de todo el patrimonio en una fecha: cada posición (a su cierre de mercado si `m` lo tiene), el efectivo y los traspasos en curso. */
+export async function composiciones(c, p, fecha, m) {
     const a = fecha && fecha < c.corte ? fecha : c.corte;
-    const e = c.estado(a);
+    const e = aMercado(c.estado(a), a, m);
     const pat = patrimonio(e);
     const avisos = [];
     if (fecha && c.primera && fecha < c.primera)
         avisos.push(`El ${fecha.split("-").reverse().join("-")} la cartera aún no existía (empieza el ${c.primera.split("-").reverse().join("-")}).`);
     const pedido = { nuevos: 0, tope: [], errores: [] };
     const filas = [];
+    const sinSector = [];
     const ps = posiciones(e)
         .filter((x) => (x.valor ?? 0) !== 0)
         .sort((x, y) => (y.valor ?? 0) - (x.valor ?? 0));
@@ -162,12 +164,18 @@ export async function composiciones(c, p, fecha) {
         const clase = claseDe(tipo);
         const ficha = c.ficha(x.isin);
         const base = { isin: x.isin, producto: x.producto, valor: x.valor, divisaRf: null, cubierta: false, fecha: null, fuente: null, srri: null, sri: null, gastos: null, gestion: null, consultado: null, sinDatos: null };
-        const accion = () => {
+        const accion = async (sector) => {
+            if (sector === undefined)
+                sector = p.red.quedan() < 5 ? null : ((await p.fichaMs(x.isin, "accion", null).catch(() => null))?.sector ?? null);
+            if (!sector)
+                sinSector.push(x.producto);
+            if (!tipo)
+                c.deMercado.set(x.isin, "acción");
             const iso3 = paisDeIsin(x.isin);
-            filas.push({ ...base, clases: unico("Renta variable"), paises: unico(iso3 ?? SIN_PAIS), divisas: unico((iso3 && divisaPais(iso3)) || "Sin asignar"), sectores: unico(ACCIONES_SIN_SECTOR) });
+            filas.push({ ...base, clases: unico("Renta variable"), paises: unico(iso3 ?? SIN_PAIS), divisas: unico((iso3 && divisaPais(iso3)) || "Sin asignar"), sectores: unico(sector || ACCIONES_SIN_SECTOR) });
         };
         if (tipo && clase === "accion") {
-            accion();
+            await accion();
             continue;
         }
         // sin tipo conocido puede ser un fondo, un ETF o una acción: se busca como fondo y como ETF
@@ -177,18 +185,28 @@ export async function composiciones(c, p, fecha) {
                 pedido.errores.push(x.isin);
                 return { m: null, url: null };
             });
-            if (r === "tope" || r.url)
+            if (r === "tope" || r.url) {
+                // fuera del catálogo, el tipo es el del universo de Morningstar donde está (fondos o ETF)
+                if (!tipo && r !== "tope")
+                    c.deMercado.set(x.isin, cl === "fondo" ? "fondo" : "ETF");
                 break;
+            }
         }
         // ni fondo ni ETF: solo es una acción si Morningstar la tiene como tal; si no, sin datos (un fondo no encontrado no es una acción)
         if (!tipo && r !== "tope" && !r.url) {
             if (p.red.quedan() < 5)
                 r = "tope";
-            else if (await p.fichaMs(x.isin, "accion", null).catch(() => null)) {
-                accion();
-                continue;
+            else {
+                const fa = await p.fichaMs(x.isin, "accion", null).catch(() => null);
+                if (fa) {
+                    await accion(fa.sector ?? null);
+                    continue;
+                }
             }
         }
+        // sin ficha porque Morningstar no ha respondido (no porque no exista): falta, y vale la pena volver a intentarlo
+        if (r !== "tope" && !r.url && p.msNoResponde(x.isin) && !pedido.errores.includes(x.isin))
+            pedido.errores.push(x.isin);
         if (r === "tope") {
             pedido.tope.push(x.producto);
             filas.push({ ...base, clases: unico(SIN_DATOS), paises: unico(SIN_DATOS), divisas: unico(SIN_DATOS), sectores: unico(SIN_DATOS), sinDatos: "no se ha podido pedir en esta consulta" });
@@ -217,6 +235,6 @@ export async function composiciones(c, p, fecha) {
     if (pedido.tope.length)
         avisos.push(`Sin composición en esta consulta (van a «${SIN_DATOS}»): ${pedido.tope.join("; ")}. Vuelve a preguntar: la composición se va guardando y la siguiente consulta sigue por donde se quedó.`);
     if (pedido.errores.length)
-        avisos.push(`Morningstar no ha respondido para ${pedido.errores.join(", ")}: va a «${SIN_DATOS}».`);
-    return { fecha: a, patrimonio: pat.total, filas, avisos, faltan: [...pedido.tope, ...filas.filter((x) => x.isin && pedido.errores.includes(x.isin)).map((x) => x.producto)] };
+        avisos.push(`Las fuentes (Morningstar) no han respondido para ${pedido.errores.map((i) => filas.find((x) => x.isin === i)?.producto ?? i).join("; ")}: va a «${SIN_DATOS}». Vuelve a intentarlo dentro de un rato y no estimes su composición por tu cuenta.`);
+    return { fecha: a, patrimonio: pat.total, filas, avisos, sinSector, faltan: [...pedido.tope, ...filas.filter((x) => x.isin && pedido.errores.includes(x.isin)).map((x) => x.producto)] };
 }

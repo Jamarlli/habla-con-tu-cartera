@@ -1,22 +1,22 @@
 /** get_positions y get_performance a precios de mercado: los mismos cierres que get_value_history. */
 import { z } from "zod";
-import { historia, mercado, precioEn } from "./historia.js";
+import { cierres, cierresA, historia } from "./historia.js";
 import { HERRAMIENTAS, ejecutar, finPeriodo } from "./tools.js";
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f, n) => dia(Date.parse(f) + n * 86400_000);
 /** Las herramientas de tools.ts que valoran con precios de mercado cuando el servidor los tiene. */
-export const VALORADAS = new Set(["get_positions", "get_performance"]);
-function aMercado(m, tope, twr) {
-    return {
-        tope,
-        twr,
-        precio: (isin, f) => {
-            const p = precioEn(m, isin, f);
-            const s = m.series.get(isin);
-            return p && s ? { precio: p.precio, fecha: p.fecha, fuente: `${s.fuente} (${s.web})`, oficial: s.oficial } : null;
-        },
-        fuentes: [...m.series.values()].map((s) => ({ fichero: `${s.fuente} (${s.web})` })),
-    };
+export const VALORADAS = new Set(["get_positions", "get_performance", "get_overview", "get_allocation"]);
+/** Los cierres de la fecha de los datos (o de `fecha`, si es anterior), para las herramientas que reparten el patrimonio; sin precios, el aviso. */
+export async function cierresDelReparto(ctx, fecha) {
+    const c = ctx.cartera();
+    if (!ctx.precios || !c.movs.length)
+        return { avisos: [] };
+    try {
+        return { m: await cierresA(c, ctx.precios, fecha && fecha < c.corte ? fecha : c.corte), avisos: [] };
+    }
+    catch (e) {
+        return { avisos: [`No se han podido pedir los precios de mercado (${e.message}): se valora con el precio de la última operación.`] };
+    }
 }
 /** Como `ejecutar`, pero antes busca los cierres de mercado que necesita la herramienta (hasta ayer: el de hoy aún no es un cierre). */
 export async function ejecutarValorada(ctx, nombre, args) {
@@ -35,12 +35,14 @@ export async function ejecutarValorada(ctx, nombre, args) {
         if (fin) {
             const hi = await historia(c, p, a.desde && a.desde > c.primera ? a.desde : c.primera, fin);
             const ult = hi.diarios.at(-1);
-            m = aMercado(hi.mercado, tope, ult ? ult.indice_twr / 100 - 1 : null);
+            // como get_value_history: si a algún producto le falta el cierre algún día, no hay TWR de mercado
+            const completo = !hi.mercado.errores.size && !hi.diarios.some((d) => d.sin_mercado?.length);
+            m = cierres(hi.mercado, tope, ult && completo ? ult.indice_twr / 100 - 1 : null);
         }
         else {
-            const pedida = a.fecha ?? c.corte;
-            const f = pedida > tope ? tope : pedida;
-            m = aMercado(await mercado(c, p, [...c.estado(pedida).lotes.keys()], masDias(f, -31), f), tope);
+            // get_positions puede pasar de la fecha de los datos; get_overview y get_allocation, no
+            const pedida = nombre === "get_positions" ? (a.fecha ?? c.corte) : a.fecha && a.fecha < c.corte ? a.fecha : c.corte;
+            m = await cierresA(c, p, pedida);
         }
     }
     catch (e) {

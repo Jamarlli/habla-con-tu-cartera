@@ -77,11 +77,28 @@ export class EspacioCarpeta {
         return [...vistos.values()].sort((a, b) => b.t - a.t).slice(0, 50).map(({ t, ...x }) => x);
     }
     async cargarFicheros(rutas, reemplazar) {
+        // Cada fichero se lee antes de tocar nada; si alguno falla no se carga ninguno, pero se dicen todos los que fallan y cuáles valen.
+        const fallos = [];
+        const leidos = new Map();
         for (const r of rutas) {
-            if (!esExcel(r) && !esPdf(r))
-                throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
-            if (!existsSync(r))
-                throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
+            try {
+                if (!esExcel(r) && !esPdf(r))
+                    throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
+                if (!existsSync(r))
+                    throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
+                const buf = readFileSync(r);
+                leidos.set(r, esExcel(r) ? leerExcel(buf, basename(r)) : await leerPdf(buf, basename(r))); // sus errores ya dicen qué fichero es
+            }
+            catch (e) {
+                fallos.push(e.message);
+            }
+        }
+        if (fallos.length) {
+            if (rutas.length === 1)
+                throw new Error(fallos[0]);
+            const buenos = rutas.filter((r) => leidos.has(r));
+            throw new Error(`No se ha cargado ningún fichero porque ${fallos.length === 1 ? "uno no se puede leer" : `${fallos.length} no se pueden leer`}:\n${fallos.map((f) => `- ${f}`).join("\n")}\n` +
+                (buenos.length ? `Los demás se pueden cargar: vuelve a llamar solo con ${buenos.map((r) => `«${r}»`).join(", ")} y pide al cliente que revise los que fallan.` : "Ninguno se puede cargar: pide al cliente que revise los ficheros."));
         }
         // Windows y macOS no distinguen mayúsculas en los nombres: se comparan en minúsculas
         const mismo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -89,7 +106,7 @@ export class EspacioCarpeta {
         const hojasAntes = [actual.movimientos, ...(actual.otrosMovimientos ?? [])].filter((h) => !!h);
         const copiados = await this.copiados();
         // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
-        const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r), buf: readFileSync(r) }));
+        const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r) }));
         if (new Set(nuevos.map((n) => n.rel.toLowerCase())).size < nuevos.length)
             throw new Error("Hay dos ficheros con el mismo nombre: cambia el nombre de uno.");
         for (const n of nuevos)
@@ -101,12 +118,12 @@ export class EspacioCarpeta {
         const hojasNuevas = [];
         for (const n of nuevos) {
             if (esExcel(n.rel)) {
-                const l = leerExcel(n.buf, n.rel); // sus errores ya dicen qué fichero es
+                const l = leidos.get(n.origen);
                 hojasNuevas.push(l.movimientos);
                 datos.cuenta ??= l.cuenta;
             }
             else
-                datos.documentos.push(await leerPdf(n.buf, n.rel));
+                datos.documentos.push(leidos.get(n.origen));
         }
         const montar = () => {
             // en el mismo orden que al leer la carpeta: por nombre
@@ -189,7 +206,10 @@ export class EspacioCarpeta {
     }
     async cargarEjemplo() {
         const dir = join(this.raiz, "data", "reto");
-        this.ejemplo = new Cartera(await cargarCarpeta(dir), catalogoDe(this.raiz, dir));
+        const datos = await cargarCarpeta(dir);
+        // el aviso va con los datos: get_overview lo repite mientras el ejemplo esté puesto
+        datos.avisos = ["Es la cartera de ejemplo (una clienta ficticia), no la del cliente: clear_data vuelve a sus datos.", ...(datos.avisos ?? [])];
+        this.ejemplo = new Cartera(datos, catalogoDe(this.raiz, dir));
     }
     hayEjemplo() {
         return !!this.ejemplo;

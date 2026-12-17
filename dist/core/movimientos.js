@@ -89,6 +89,20 @@ function columnaDe(cabecera, exacta, noEs = NO_ES) {
     }
     return null;
 }
+/** Columna lógica (fecha, tipo, importe…) → cabecera de la hoja que la lleva. */
+export function columnasDe(cabeceras) {
+    const columnas = {};
+    for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]]) {
+        for (const c of cabeceras) {
+            if (Object.values(columnas).includes(c))
+                continue;
+            const logica = columnaDe(c, exacta, noEs);
+            if (logica && !columnas[logica])
+                columnas[logica] = c;
+        }
+    }
+    return columnas;
+}
 /** ¿Es esta fila la cabecera de una hoja de movimientos? Fecha, tipo y alguna cifra (importe, participaciones o precio). */
 export function esCabecera(celdas) {
     const textos = Array.from(celdas, (c) => String(c ?? ""));
@@ -276,10 +290,16 @@ const DEGIRO = {
     autofx: /\bautofx\b/,
 };
 const columnaDegiro = (cabeceras, ok) => cabeceras.find((c) => ok(normalizar(c)));
+// Cabecera antigua: «Valor» (en euros, la divisa del bróker) con su divisa en la columna sin nombre de detrás, sin «Valor EUR»
+const VALOR_ANTIGUO = ["valor", "value", "waarde", "wert", "valore", "valeur"];
+const sinNombre = (c) => c !== undefined && (!c.trim() || c.startsWith("__EMPTY"));
+const columnaValor = (cabeceras) => columnaDegiro(cabeceras, (n) => DEGIRO.valor.includes(n)) ?? cabeceras.find((c, i) => VALOR_ANTIGUO.includes(normalizar(c)) && sinNombre(cabeceras[i + 1]));
+/** ¿Parece de Degiro (ISIN, número e ID de orden) aunque no se reconozcan sus columnas? */
+export const pareceDegiro = (cabeceras) => !!columnaDegiro(cabeceras, (n) => n === "isin") && !!columnaDegiro(cabeceras, (n) => DEGIRO.numero.includes(n)) && !!columnaDegiro(cabeceras, (n) => CUENTA_DEGIRO.orden.includes(n));
 export function esDegiro(cabeceras) {
     return (!!columnaDegiro(cabeceras, (n) => n === "isin") &&
         !!columnaDegiro(cabeceras, (n) => DEGIRO.numero.includes(n)) &&
-        !!columnaDegiro(cabeceras, (n) => DEGIRO.valor.includes(n)) &&
+        !!columnaValor(cabeceras) &&
         !cabeceras.some((c) => columnaDe(c, true) === "tipo"));
 }
 /** Las filas de Degiro, con las columnas de una hoja de movimientos normal (importes en euros). */
@@ -290,14 +310,18 @@ function deDegiro(filas, cabeceras) {
         col((n) => ["producto", "product", "produkt", "prodotto", "produit"].includes(n)),
         col((n) => n === "isin"),
         col((n) => DEGIRO.numero.includes(n)),
-        col((n) => DEGIRO.valor.includes(n)),
+        columnaValor(cabeceras),
         col((n) => DEGIRO.costes.test(n)),
         col((n) => DEGIRO.autofx.test(n)),
     ];
     const n = (v) => Math.abs(aNumero(v) ?? 0);
+    // en la cabecera antigua la divisa del valor va en la columna de detrás (casi siempre EUR); si no, se convierte con «Tipo de cambio»
+    const colDivisa = valor && !DEGIRO.valor.includes(normalizar(valor)) ? cabeceras[cabeceras.indexOf(valor) + 1] : undefined;
+    const cambio = col((n) => ["tipo de cambio", "exchange rate", "wisselkoers", "wechselkurs", "tasso di cambio", "taux de change"].includes(n));
     return filas.map((f) => {
         const q = aNumero(numero && f[numero]) ?? 0;
         const importe = n(valor && f[valor]);
+        const div = String((colDivisa && f[colDivisa]) ?? "").trim().toUpperCase() || "EUR";
         return {
             [FILA]: f[FILA],
             Fecha: fecha ? f[fecha] : null,
@@ -306,9 +330,10 @@ function deDegiro(filas, cabeceras) {
             Producto: producto ? f[producto] : null,
             Participaciones: Math.abs(q),
             Precio: q ? importe / Math.abs(q) : null,
-            Divisa: "EUR",
+            Divisa: div,
             Importe: importe,
             Comisión: n(costes && f[costes]) + n(autofx && f[autofx]),
+            ...(div !== "EUR" && cambio ? { "Tipo de cambio": f[cambio] } : {}),
         };
     });
 }
@@ -324,7 +349,7 @@ const CUENTA_DEGIRO = {
     orden: ["id orden", "order id", "orderid", "id de orden", "auftragsnummer", "id ordine"],
     saldo: ["saldo", "balance", "kontostand"],
 };
-const CAB_NORMAL = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Tipo de cambio"];
+const CAB_NORMAL = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Tipo de cambio", "Comisión"];
 export function esDegiroCuenta(cabeceras) {
     const n = cabeceras.map(normalizar);
     return ["descripcion", "variacion", "orden", "saldo"].every((k) => n.some((c) => CUENTA_DEGIRO[k].includes(c)));
@@ -343,6 +368,9 @@ function deDegiroCuenta(filas, cabeceras, sinOperaciones) {
     let internas = 0;
     let operaciones = 0;
     const out = [];
+    // los costes de transacción con el ID de orden de una compra o venta son su comisión (entran en su coste o en su ganancia)
+    const ops = new Map();
+    const costes = [];
     for (const f of filas) {
         const d = String((descripcion && f[descripcion]) ?? "").trim();
         const n = normalizar(d);
@@ -374,6 +402,12 @@ function deDegiroCuenta(filas, cabeceras, sinOperaciones) {
             fila.Tipo = /^(compra|buy|koop|kauf|achat)$/i.test(op[1]) ? "Compra" : "Venta";
             fila.Participaciones = aNumero(op[2].replace(/\.(?=\d{3}\b)/g, ""));
             fila.Precio = aNumero(op[3]);
+            if (orden && f[orden])
+                ops.set(String(f[orden]).trim(), fila);
+        }
+        else if (coste && orden && f[orden]) {
+            fila.Tipo = "Gasto";
+            costes.push({ fila, orden: String(f[orden]).trim() });
         }
         else if (coste || /\b(conectividad|connection fee|aansluitingskosten|stamp duty|externe kosten|costes externos|external costs)\b/.test(n))
             fila.Tipo = "Gasto";
@@ -389,12 +423,23 @@ function deDegiroCuenta(filas, cabeceras, sinOperaciones) {
             fila.Tipo = "Retirada";
         out.push(fila);
     }
+    const juntados = [];
+    for (const c of costes) {
+        const o = ops.get(c.orden);
+        if (!o || String(o.Divisa ?? "") !== String(c.fila.Divisa ?? ""))
+            continue;
+        o["Comisión"] = Math.abs(Number(o["Comisión"] ?? 0)) + Math.abs(Number(c.fila.Importe ?? 0));
+        juntados.push(c.fila[FILA]);
+        out.splice(out.indexOf(c.fila), 1);
+    }
     const avisos = [
         "Estado de cuenta de Degiro: ingresos, retiradas, dividendos, retenciones y costes salen de la descripción de cada fila" +
             (sinOperaciones ? "." : "; las compras y ventas, también de la descripción (número y precio), con su importe."),
     ];
     if (internas)
         avisos.push(`Estado de cuenta de Degiro: ${internas} filas son cambios de divisa o traspasos internos (con la cuenta de efectivo de flatexDEGIRO Bank o el fondo monetario): no entran ni sacan dinero de la cartera y se omiten.`);
+    if (juntados.length)
+        avisos.push(`Estado de cuenta de Degiro: los costes de transacción de las filas ${juntados.join(", ")} tienen el ID de orden de una compra o venta y se cuentan como su comisión (en su coste o en su ganancia), no como un gasto aparte.`);
     if (operaciones)
         avisos.push(`Estado de cuenta de Degiro: ${operaciones} filas de compras, ventas o sus costes de transacción se omiten porque ya están en el fichero de transacciones.`);
     return { filas: out, avisos };
@@ -446,7 +491,7 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
                 cabeceras.push(k);
     if (esDegiro(cabeceras)) {
         filas = deDegiro(filas, cabeceras);
-        cabeceras = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Comisión"];
+        cabeceras = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Comisión", "Tipo de cambio"];
         avisos.push("Fichero de transacciones de Degiro: el precio es el de cada operación en euros (valor en EUR ÷ número). No trae ingresos, retiradas ni dividendos, que están en el «Estado de cuenta» (Account.csv): cárgalo también y se combinan sin contar dos veces las compras.");
     }
     else if (esDegiroCuenta(cabeceras)) {
@@ -455,16 +500,7 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
         cabeceras = [...CAB_NORMAL];
         avisos.push(...d.avisos);
     }
-    const columnas = {};
-    for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]]) {
-        for (const c of cabeceras) {
-            if (Object.values(columnas).includes(c))
-                continue;
-            const logica = columnaDe(c, exacta, noEs);
-            if (logica && !columnas[logica])
-                columnas[logica] = c;
-        }
-    }
+    const columnas = columnasDe(cabeceras);
     const libres = () => cabeceras.filter((c) => !Object.values(columnas).includes(c));
     const colCambio = libres().find((c) => CAMBIO.includes(normalizar(c)));
     const colEur = libres().find((c) => IMPORTE_EUR.includes(normalizar(c)));
@@ -500,8 +536,17 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     if (formato === "en" && !formatoDado)
         avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
     const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m) => !!m);
-    const mdy = fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
-    if (mdy)
+    // Si ninguna fecha pasa del 12 en el día ni en el mes, valen las dos lecturas: con cabeceras en inglés se toma mes/día (la de IBKR y otros brókers americanos)
+    const ejemplo = fechasTexto.find((m) => m[1] !== m[2]);
+    const ambiguas = !!ejemplo && !fechasTexto.some((m) => +m[1] > 12 || +m[2] > 12);
+    const ingles = /^\s*((trade|settle(ment)?|transaction|value|activity)\s+)?date\b/i.test(columnas.fecha ?? "");
+    const mdy = (fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12)) || (ambiguas && ingles);
+    if (ambiguas && ejemplo) {
+        const [d, mes] = mdy ? [+ejemplo[2], +ejemplo[1]] : [+ejemplo[1], +ejemplo[2]];
+        const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][mes - 1];
+        avisos.push(`Las fechas de la hoja son ambiguas: ninguna pasa del 12, así que pueden ser día/mes o mes/día. ${mdy ? "Como las cabeceras están en inglés, se leen como mes/día/año" : "Se leen como día/mes/año"} («${ejemplo[0]}» es el ${d} de ${MES}). Si el cliente las ve de la otra forma, las fechas y lo que depende de ellas saldrán mal: pregúntaselo.`);
+    }
+    else if (mdy)
         avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
     // Nombre del producto → ISIN, para las filas que traen el nombre pero no el ISIN.
     const isinDe = new Map();
@@ -638,13 +683,8 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
         let retencion = Math.abs(num("retencion") ?? 0);
         for (const c of otrasRetenciones)
             retencion += Math.abs(aNumero(f[c], undefined, formato) ?? 0);
-        if (colOrigen && tipo !== "Retención") {
-            const origen = Math.abs(aNumero(f[colOrigen], undefined, formato) ?? 0);
-            if (origen) {
-                totalOrigen += origen;
-                filasOrigen.push(fila);
-            }
-        }
+        // la retención en origen va en la divisa de la fila: se suma más abajo, ya en euros
+        let origen = colOrigen && tipo !== "Retención" ? Math.abs(aNumero(f[colOrigen], undefined, formato) ?? 0) : 0;
         if (tipo === "Retención") {
             // en una fila de retención la cifra es el importe; si va solo en su columna, se toma de ahí (y no se cuenta dos veces)
             if (!importe && retencion)
@@ -697,14 +737,19 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
             const tc = colCambio ? Math.abs(aNumero(f[colCambio], undefined, formato) ?? 0) : 0;
             const factor = eur !== null && importe ? Math.abs(eur) / Math.abs(importe) : tc ? eurosPorUnidad(div, tc) : null;
             if (factor) {
-                convertidas.push({ fila, divisa: div, eurPorUnidad: factor });
+                convertidas.push({ fila, divisa: div, eurPorUnidad: factor, ...(!(eur !== null && importe) && !EUR_POR_UNIDAD[div] ? { sinComprobar: true } : {}) });
                 importe = redondear2(importe * factor);
                 if (precio !== null)
                     precio *= factor;
                 comision = redondear2(comision * factor);
                 retencion = redondear2(retencion * factor);
+                origen *= factor;
                 div = "EUR";
             }
+        }
+        if (origen && div === "EUR") {
+            totalOrigen += origen;
+            filasOrigen.push(fila);
         }
         movimientos.push({
             fila,
@@ -742,12 +787,28 @@ export function leerMovimientos(filas, filaCabecera = 1, formatoDado) {
     const descendente = bajan > suben;
     const s = descendente ? -1 : 1;
     movimientos.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : s * (a.fila - b.fila)));
+    // Un split en dos filas del mismo producto y día (una quita las viejas y otra pone las nuevas) es uno solo, de proporción nuevas / viejas.
+    for (const a of [...splits]) {
+        const mismo = splits.filter((b) => b.isin === a.isin && b.fecha === a.fecha);
+        const sale = mismo.find((b) => b.q !== null && b.q < 0);
+        const entra = mismo.find((b) => b.q !== null && b.q > 0);
+        if (mismo.length !== 2 || !sale || !entra || a !== sale)
+            continue;
+        splits.splice(splits.indexOf(entra), 1);
+        sale.par = { fila: entra.fila, quitadas: -sale.q, puestas: entra.q };
+    }
+    // en orden de fechas, aunque la hoja vaya de lo más reciente a lo más antiguo: cada uno parte de las participaciones que dejó el anterior
+    const cuando = (x) => x.fecha ?? "9999";
+    splits.sort((a, b) => (cuando(a) < cuando(b) ? -1 : cuando(a) > cuando(b) ? 1 : s * (a.fila - b.fila)));
     for (const sp of splits)
         avisos.push(aplicarSplit(sp, movimientos));
     if (convertidas.length) {
         const col = colEur ? `el importe en euros de la columna «${colEur}»` : `el tipo de cambio de la columna «${colCambio}»`;
         const ej = convertidas[0];
         avisos.push(`Filas ${convertidas.map((c) => c.fila).join(", ")}: en otra divisa; se pasan a euros con ${col} de cada fila (fila ${ej.fila}: 1 ${ej.divisa} = ${ej.eurPorUnidad.toLocaleString("es-ES", { maximumFractionDigits: 6 })} €), también el precio, la comisión y la retención.`);
+        const dudosas = convertidas.filter((c) => c.sinComprobar);
+        if (dudosas.length)
+            avisos.push(`Filas ${dudosas.map((c) => c.fila).join(", ")}: en ${[...new Set(dudosas.map((c) => c.divisa))].join(", ")}, una divisa sin cambio de referencia, así que no se ha podido comprobar el sentido del tipo de cambio: se toma como euros por 1 ${dudosas[0].divisa} (1 ${dudosas[0].divisa} = ${dudosas[0].eurPorUnidad.toLocaleString("es-ES", { maximumFractionDigits: 6 })} €). Si en el fichero es al revés (1 € = x ${dudosas[0].divisa}), los importes en euros de esas filas están mal.`);
     }
     if (colOrigen && totalOrigen)
         avisos.push(`La retención de cada fila suma las columnas ${[columnas.retencion, ...otrasRetenciones].map((c) => `«${c}»`).join(" y ")}. La retención en origen (columna «${colOrigen}») suma ${redondear2(totalOrigen).toLocaleString("es-ES")} € (filas ${filasOrigen.join(", ")}): es la que cuenta para la deducción por doble imposición internacional.`);
@@ -776,7 +837,7 @@ function participacionesAntes(movs, isin, fecha) {
  */
 function aplicarSplit(sp, movs) {
     const quien = sp.producto && sp.producto !== sp.isin ? `${sp.producto} (${sp.isin})` : sp.isin;
-    const mal = `Fila ${sp.fila}: «${sp.texto}»`;
+    const mal = sp.par ? `Filas ${Math.min(sp.fila, sp.par.fila)} y ${Math.max(sp.fila, sp.par.fila)}: «${sp.texto}»` : `Fila ${sp.fila}: «${sp.texto}»`;
     const noFiarse = `las participaciones de ${quien || "ese producto"} pueden estar mal: no te fíes de su valor ni de su rentabilidad.`;
     if (!sp.fecha || !sp.isin)
         return `${mal} no tiene fecha o producto válidos y no se aplica; ${noFiarse}`;
@@ -795,7 +856,11 @@ function aplicarSplit(sp, movs) {
             como = `proporción ${m[1]}${m[0].includes(":") ? ":" : "x"}${m[2]} del texto`;
         }
     }
-    if (r === null && sp.q) {
+    if (r === null && sp.par) {
+        r = sp.par.puestas / sp.par.quitadas;
+        como = `una fila quita las ${sp.par.quitadas.toLocaleString("es-ES")} participaciones viejas y otra pone ${sp.par.puestas.toLocaleString("es-ES")} nuevas`;
+    }
+    else if (r === null && sp.q) {
         // participaciones negativas: las que se quitan; en un contrasplit en positivo, las que quedan; si no, las que se añaden
         r = sp.q < 0 ? (h + sp.q) / h : contra ? sp.q / h : (h + sp.q) / h;
         como = sp.q < 0 ? "participaciones que se quitan, de su columna" : contra ? "participaciones que quedan, de su columna" : "participaciones que se añaden, de su columna";
@@ -811,7 +876,7 @@ function aplicarSplit(sp, movs) {
             x.precio /= r;
     }
     const fmt = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 6 });
-    return `${mal} de ${quien}: ${contra ? "contrasplit" : "desdoblamiento"} (${como}); las ${fmt(h)} participaciones que había pasan a ${fmt(Math.round(h * r * 1e6) / 1e6)} y el coste no cambia. En las filas anteriores de ese producto, las participaciones se multiplican por ${fmt(r)} y el precio se divide entre ${fmt(r)}.`;
+    return `${mal} de ${quien}: ${contra || r < 1 ? "contrasplit" : "desdoblamiento"} (${como}); las ${fmt(h)} participaciones que había pasan a ${fmt(Math.round(h * r * 1e6) / 1e6)} y el coste no cambia. En las filas anteriores de ese producto, las participaciones se multiplican por ${fmt(r)} y el precio se divide entre ${fmt(r)}.`;
 }
 const EPS_SPLIT = 1e-6;
 function divisa(v) {

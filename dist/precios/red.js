@@ -1,4 +1,4 @@
-/** Peticiones a las fuentes: como mucho 4 a la vez, 8 s cada una y un plazo total por llamada a herramienta. */
+/** Peticiones a las fuentes: como mucho 4 a la vez, 8 s cada una (o el plazo de su fuente) y un plazo total por llamada a herramienta. */
 export const NAVEGADOR = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36",
     Accept: "application/json, text/plain, */*",
@@ -49,7 +49,7 @@ export class Red {
         this.activas--;
         this.cola.shift()?.();
     }
-    async texto(url, init = {}) {
+    async texto(url, init = {}, plazoMs) {
         if (!this.quedaTiempo())
             throw new SinRespuesta("se acabó el tiempo de esta consulta");
         if (this.opciones.maxPeticiones !== undefined && this.peticiones >= this.opciones.maxPeticiones)
@@ -57,7 +57,7 @@ export class Red {
         this.peticiones++;
         await this.turno();
         const ctl = new AbortController();
-        const t = setTimeout(() => ctl.abort(), this.opciones.porPeticionMs ?? 8_000);
+        const t = setTimeout(() => ctl.abort(), Math.min(plazoMs ?? Infinity, this.opciones.porPeticionMs ?? 8_000));
         try {
             const r = await this.f(url, { ...init, headers: { ...NAVEGADOR, ...init.headers }, signal: ctl.signal }).catch((e) => {
                 throw new SinRespuesta(ctl.signal.aborted ? "no responde a tiempo" : `sin conexión (${e.message})`);
@@ -72,7 +72,7 @@ export class Red {
             this.soltar();
         }
     }
-    async json(url, init = {}) {
-        return JSON.parse(await this.texto(url, init));
+    async json(url, init = {}, plazoMs) {
+        return JSON.parse(await this.texto(url, init, plazoMs));
     }
 }

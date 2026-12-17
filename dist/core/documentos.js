@@ -132,11 +132,40 @@ const SINONIMOS = [
     ["semiconductores", "chips"],
     ["petroleo", "crudo", "brent"],
     ["oro", "metales preciosos"],
+    // lo que el banco espera: «¿qué rentabilidad espera?», «¿cuánto subirá la bolsa?» → previsiones y escenarios
+    ["previsiones", "previsto", "espera", "esperan", "esperamos", "esperada", "esperado", "esperadas", "esperados", "subira", "subiran", "bajara", "bajaran", "retornos", "escenarios", "objetivos"],
 ];
+/** Está la palabra o frase `s` en la consulta (también en singular o plural: «semiconductor» es «semiconductores»)? */
+function dice(q, s) {
+    if (s.includes(" "))
+        return q.includes(` ${s} `);
+    const fs = new Set(formas(s));
+    return q.trim().split(" ").some((w) => formas(w).some((f) => fs.has(f)));
+}
 export function ampliar(consulta) {
     const q = ` ${normalizarBusqueda(consulta).replace(/[^a-z0-9ñ%]+/g, " ")} `;
-    const extra = SINONIMOS.filter((g) => g.some((s) => q.includes(` ${s} `))).flatMap((g) => g.filter((s) => !q.includes(` ${s} `)));
+    const extra = SINONIMOS.filter((g) => g.some((s) => dice(q, s))).flatMap((g) => g.filter((s) => !dice(q, s)));
     return [consulta, ...extra].join(" ");
+}
+// palabras de la pregunta que no son el tema: no se exige que salgan en los pasajes
+const PREGUNTA = new Set("que cual cuales cuanto cuanta cuantos cuantas como donde cuando banco bancos informe informes dice dicen opina opinan piensa piensan ve ven vision opinion hay va van sera seran puede pueden tiene tienen sobre hacia".split(" "));
+/** Largo a partir del cual una «palabra» es un título con las letras separadas («T E M A D E L A Ñ O» → temadelano…). */
+const TITULO = 15;
+/** Palabras de la consulta (ni de relleno ni de la pregunta) que no salen en ningún texto, ni ellas ni sus sinónimos. */
+export function ausentes(consulta, pasajes) {
+    const ts = pasajes.flatMap((p) => tokens(p.texto));
+    const hay = new Set(ts.flatMap(formas));
+    for (const t of ts)
+        if (t.length >= TITULO)
+            hay.add(t);
+    const enTitulo = (f) => [...hay].some((t) => t.length >= TITULO && t.includes(f));
+    return [...new Set(tokens(consulta))].filter((w) => {
+        if (w.length < 4 || PREGUNTA.has(w) || /^\d/.test(w) || formas(w).some((f) => hay.has(f) || enTitulo(f)))
+            return false;
+        // un sinónimo cuenta: «bolsa» está si sale «renta variable»
+        const grupo = SINONIMOS.filter((g) => g.some((s) => !s.includes(" ") && dice(` ${w} `, s))).flat();
+        return !grupo.some((s) => (s.includes(" ") ? pasajes.some((p) => ` ${normalizarBusqueda(p.texto).replace(/[^a-z0-9ñ%]+/g, " ")} `.includes(` ${s} `)) : formas(s).some((f) => hay.has(f))));
+    });
 }
 // palabras que solo son inglés: la consulta se repite en castellano
 const INGLES = new Set("the of and what is are about does do how why which bank view outlook stocks equities bonds rates interest growth risks risk inflation semiconductors gold oil dollar intelligence says think".split(" "));
@@ -162,6 +191,8 @@ function unirTrozos(trozos) {
     }
     return out;
 }
+// líneas de aviso legal: no dicen nada del mercado
+const AVISO_LEGAL = /rentabilidades pasadas no (garantizan|son|implican)|no constituye (una )?(oferta|recomendacion)|advertencias? legal|aviso legal|toda inversion conlleva/;
 // palabras de cabecera de tabla («Activo Visión actual Convicción Anterior Motivo»)
 const CABECERA = /\b(activo|segmento|vision|actual|conviccion|anterior|antes|ahora|motivo|comentario|fecha|evento|impacto|probabilidad|riesgo|senal|respuesta|nivel|producto|peso|cambio)\b/g;
 // verbos con los que el banco toma una decisión
@@ -200,13 +231,20 @@ export class Biblioteca {
                     if (l.length >= 20)
                         paginasDe.set(l, (paginasDe.get(l) ?? 0) + 1);
         this.repetidas = new Set([...paginasDe].filter(([, n]) => n >= 3).map(([l]) => l));
+        // también el final de una de esas líneas (un trozo puede empezar a media línea) y los avisos legales aunque salgan una vez
+        const repetida = (l) => {
+            const f = forma(l);
+            return this.repetidas.has(f) || AVISO_LEGAL.test(f) || (f.length >= 20 && [...this.repetidas].some((r) => r.endsWith(f)));
+        };
         this._indice = new MiniSearch({
             fields: ["texto"],
             storeFields: [],
-            extractField: (p, campo) => (campo === "texto" ? p.texto.split("\n").filter((l) => !this.repetidas.has(forma(l))).join("\n") : p[campo]),
+            extractField: (p, campo) => (campo === "texto" ? p.texto.split("\n").filter((l) => !repetida(l)).join("\n") : p[campo]),
             tokenize: (t) => tokens(t),
             processTerm: (t) => formas(t),
-            searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
+            // sin parecidos: «India» encontraba «indica» y «cobre», «cobra». El prefijo solo sirve para los títulos con las letras
+            // separadas, que se leen como una sola palabra («inteligenciaartificial»): buscar() descarta lo demás.
+            searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: false, prefix: (t) => t.length >= 5 },
         });
         const todos = [];
         this.info.forEach(({ id }) => {
@@ -279,7 +317,11 @@ export class Biblioteca {
     buscar(consulta, opciones = {}) {
         const permitidos = new Set(opciones.documentos?.length ? opciones.documentos : this.info.filter((d) => d.clase === "estrategia").map((d) => d.id));
         const max = opciones.max ?? 5;
-        const res = this.indice.search(ampliar(consulta), { filter: (r) => permitidos.has(this.pasajes.get(r.id).documento) });
+        const q = ampliar(consulta);
+        const exactas = new Set(tokens(q).flatMap(formas));
+        // cuenta la palabra entera o su plural; por prefijo, solo un título de letras separadas
+        const vale = (t) => exactas.has(t) || t.length >= TITULO;
+        const res = this.indice.search(q, { filter: (r) => permitidos.has(this.pasajes.get(r.id).documento) && r.terms.some(vale) });
         const out = [];
         for (const r of res) {
             const p = this.pasajes.get(r.id);

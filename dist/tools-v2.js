@@ -1,7 +1,8 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
-import { conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { avisosValor, conAvisos, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
+import { cierresDelReparto, ejecutarValorada } from "./valoracion.js";
+import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, recortarATamano, valorHistorico } from "./historia.js";
 import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
 import { mercado, precioEn } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
@@ -197,6 +198,13 @@ export const HERRAMIENTAS_V2 = [
             const c = ctx.cartera();
             const d = desde && desde > c.primera ? desde : c.primera;
             const hoy = p.hoy();
+            const dmy = (x) => x.split("-").reverse().join("-");
+            if (desde && desde > hoy)
+                throw new Error(`La fecha de inicio pedida (${dmy(desde)}) es futura (hoy es ${dmy(hoy)}): todavía no hay precios de ese periodo. Para lo que vale ahora, get_value_history con solo_resumen: true y sin fechas.`);
+            if (hasta && hasta < c.primera) {
+                const captura = c.movs.some((m) => m.fecha === c.primera && m.origen && (m.tipo === "Posición inicial" || m.tipo === "Efectivo inicial"));
+                throw new Error(`La cartera empieza el ${dmy(c.primera)}${captura ? " (captura)" : " (primer movimiento)"}: no hay datos del periodo pedido, que acaba el ${dmy(hasta)}.`);
+            }
             // una fecha futura llega hasta hoy (con el último cierre de cada producto), siempre igual
             const futura = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado de cada producto (precios_a_fecha).`] : [];
             // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
@@ -204,10 +212,10 @@ export const HERRAMIENTAS_V2 = [
             if (d > h)
                 throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
             const hi = await historia(c, p, d, h);
-            const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia);
-            const cmp = comparar_con ? await compararCon(c, p, comparar_con, d, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
+            const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia, solo_resumen === true);
+            const cmp = comparar_con ? await compararCon(c, p, comparar_con, hi.baseTwr, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
             const conCmp = cmp ? { ...resumen, comparacion: cmp.comparacion } : resumen;
-            const datos = solo_resumen === true ? conCmp : { ...conCmp, frecuencia: f, puntos, eventos };
+            const datos = solo_resumen === true ? conCmp : recortarATamano({ ...conCmp, frecuencia: f, puntos, eventos }, avisosSerie);
             const soloCuenta = c.nombreCuenta
                 ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación, y un producto que también está en otra cuenta, si no tiene precio de mercado, se valora con el de su última operación en esta.`]
                 : [];
@@ -247,7 +255,9 @@ export const HERRAMIENTAS_V2 = [
         ejecutar: async (ctx, { por, fecha: f }) => {
             const p = precios(ctx);
             const c = ctx.cartera();
-            const k = await composiciones(c, p, f);
+            // los mismos cierres de mercado que get_positions
+            const v = await cierresDelReparto(ctx, f);
+            const k = await composiciones(c, p, f, v.m);
             const total = k.patrimonio;
             const peso = (v) => (total > 0 ? pct(v / total) : null);
             // sin el efectivo de las cuentas (que no está en ningún país ni divisa de inversión)
@@ -296,14 +306,17 @@ export const HERRAMIENTAS_V2 = [
                     : []),
                 ...(por === "sector"
                     ? [
-                        "Sectores de Morningstar, solo de la renta variable de los fondos (ponderados por valor y por la parte de renta variable de cada uno); la renta fija, la liquidez y lo demás van por su clase. Fecha de cada cartera en por_producto.",
-                        ...(k.filas.some((x) => x.sectores.has(ACCIONES_SIN_SECTOR)) ? [`Las acciones sueltas van a «${ACCIONES_SIN_SECTOR}»: su sector no se consulta.`] : []),
+                        "Sectores de Morningstar: los de la renta variable de los fondos (ponderados por valor y por la parte de renta variable de cada uno) y el de cada acción suelta; la renta fija, la liquidez y lo demás van por su clase. Fecha de cada cartera en por_producto.",
+                        ...(k.sinSector.length
+                            ? [`No se ha podido saber el sector de ${k.sinSector.join("; ")} (va a «${ACCIONES_SIN_SECTOR}»): la cifra de cada sector no incluye estas acciones. No lo estimes por tu cuenta; vuelve a llamar más tarde.`]
+                            : []),
                     ]
                     : []),
                 ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU. Cada grupo trae sus países con valor (iso3), para un mapa."] : []),
                 ...(efectivo > 0 ? [`El efectivo de las cuentas va en su propia fila («${EFECTIVO}»); peso_pct es sobre todo el patrimonio y peso_sobre_lo_invertido_pct, sin ese efectivo.`] : []),
                 ...k.avisos,
-                ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
+                ...v.avisos,
+                ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m),
             ];
             const urls = [...new Set(k.filas.map((x) => x.fuente).filter((u) => !!u))];
             return res({
@@ -365,7 +378,7 @@ export const HERRAMIENTAS_V2 = [
             if (dado) {
                 const p = perfilParecido(dado);
                 if (!p)
-                    throw new Error(`«${dado}» no es un perfil conocido. Perfiles: conservador, moderado, equilibrado, dinámico, agresivo.`);
+                    throw new Error(`«${dado}» no es un perfil conocido. Perfiles: conservador, moderado, equilibrado, dinámico, agresivo (valen parecidos como prudente, decidido o arriesgado).`);
                 perfil = usado(dado, p);
             }
             else {
@@ -374,7 +387,7 @@ export const HERRAMIENTAS_V2 = [
                 if (p)
                     perfil = usado(t, p);
                 else
-                    avisos.push(t ? `El perfil de los datos («${t}») no es uno de los conocidos: pásalo con el argumento perfil.` : "Los datos no dicen el perfil de riesgo del cliente: pregúntaselo y pásalo con el argumento perfil.");
+                    avisos.push(t ? `El perfil de los datos («${t}») no es uno de los conocidos (conservador, moderado, equilibrado, dinámico o agresivo, o uno parecido como prudente, decidido o arriesgado): pregúntale al cliente a cuál se parece y pásalo con el argumento perfil.` : "Los datos no dicen el perfil de riesgo del cliente: pregúntaselo y pásalo con el argumento perfil.");
             }
             const modelo = carteraModelo(c);
             const fila = perfil ? modelo?.filas.get(perfil) : undefined;
@@ -411,10 +424,11 @@ export const HERRAMIENTAS_V2 = [
             else if (!ctx.precios)
                 avisos.push("Este servidor no tiene acceso a Morningstar: no se puede calcular el reparto real.");
             else {
-                const k = await composiciones(c, precios(ctx), f);
+                const v = await cierresDelReparto(ctx, f);
+                const k = await composiciones(c, precios(ctx), f, v.m);
                 a_fecha = k.fecha;
                 k_faltan = k.faltan;
-                avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...c.avisoPrecios(c.estado(k.fecha), k.fecha));
+                avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...v.avisos, ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m));
                 fuentes.push(c.fuenteExcel(), ...[...new Set(k.filas.map((x) => x.fuente).filter((u) => !!u))].map((u) => ({ fichero: `Morningstar (${u})` })));
                 const total = k.patrimonio;
                 const peso = (v) => (total > 0 ? pct(v / total) : null);
@@ -429,9 +443,13 @@ export const HERRAMIENTAS_V2 = [
                     otros_pct: peso(real.otros),
                     ...(Math.abs(sinDatos) >= 0.005 ? { sin_datos_pct: peso(sinDatos) } : {}),
                 };
-                if (sinDatos >= 0.005)
+                // sin la composición de más de un 10 % del patrimonio, la diferencia con el modelo podría salir hasta con el signo cambiado
+                const sinDatosMucho = total > 0 && sinDatos / total > 0.1;
+                if (sinDatosMucho)
+                    avisos.push(`El ${peso(sinDatos)} % del patrimonio no tiene composición («sin_datos_pct»): no se da la desviación con el modelo (desviacion: null). No la calcules por tu cuenta${k.faltan.length ? ": vuelve a llamar más tarde" : ""}.`);
+                else if (sinDatos >= 0.005)
                     avisos.push("Parte del patrimonio no tiene composición («sin_datos_pct»): la comparación con el modelo es aproximada.");
-                if (fila && total > 0)
+                if (fila && total > 0 && !sinDatosMucho)
                     desviacion = Object.fromEntries(["liquidez", "renta_fija", "renta_variable", "otros"].map((n) => [`${n}_puntos`, Math.round((pct(real[n] / total) - fila.reparto[n]) * 100) / 100]));
                 const productos = k.filas.filter((x) => !!x.isin);
                 indicadores = productos.filter((x) => x.srri !== null).map((x) => ({ isin: x.isin, producto: x.producto, srri: x.srri, sri: x.sri, peso_pct: peso(x.valor) }));
@@ -494,9 +512,15 @@ export const HERRAMIENTAS_V2 = [
             const p = precios(ctx);
             const avisos = [];
             const urls = new Set();
-            const fila = (isin, producto, m, url, valor) => {
+            // un 0 % en la ficha no es «gratis»: un ETC de oro cobra su custodia de otra forma; cuenta como sin dato
+            const CERO = "Morningstar da 0 % de gastos: puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales";
+            const ceros = [];
+            const fila = (isin, producto, m0, url, valor) => {
                 if (url)
                     urls.add(url);
+                if (m0?.gastos === 0)
+                    ceros.push(producto ?? isin);
+                const m = m0 && { ...m0, gastos: m0.gastos === 0 ? null : m0.gastos };
                 const raro = m?.gastos != null && m.gestion != null && m.gastos < m.gestion;
                 if (raro)
                     avisos.push(`${producto ?? isin}: Morningstar da unos gastos corrientes (${m.gastos} %) menores que su comisión de gestión (${m.gestion} %), lo que no puede ser: uno de los dos datos está desfasado. Di los dos y que se compruebe en el KID vigente (en su ficha).`);
@@ -526,15 +550,17 @@ export const HERRAMIENTAS_V2 = [
                     else if (!r.m)
                         productos.push({ ...fila(isin, null, null, r.url), sin_datos: r.error ? "Morningstar no ha respondido" : "Morningstar no da su ficha o no trae los gastos" });
                     else
-                        productos.push({ ...fila(isin, r.m.nombre, r.m, r.url), ...(r.m.gastos === null ? { sin_datos: "Morningstar no trae los gastos" } : {}) });
+                        productos.push({ ...fila(isin, r.m.nombre, r.m, r.url), ...(r.m.gastos === null ? { sin_datos: "Morningstar no trae los gastos" } : r.m.gastos === 0 ? { sin_datos: CERO } : {}) });
                 }
             }
             else {
                 const c = ctx.cartera();
                 if (!c.movs.length)
                     throw new Error("No hay datos cargados: pasa los ISIN de los fondos (isines) o carga primero los datos del cliente.");
-                const k = await composiciones(c, p, f);
+                const v = await cierresDelReparto(ctx, f);
+                const k = await composiciones(c, p, f, v.m);
                 a_fecha = k.fecha;
+                avisos.push(...v.avisos, ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m));
                 if (k.avisos.some((a) => /^(Sin composición en esta consulta|Morningstar no ha respondido)/.test(a)))
                     avisos.push("Algún fondo no se ha podido consultar en esta llamada (mira «sin_datos»): vuelve a preguntar, lo ya consultado se guarda.");
                 // las acciones no tienen gastos corrientes; el efectivo, tampoco
@@ -542,27 +568,29 @@ export const HERRAMIENTAS_V2 = [
                 const acciones = k.filas.filter((x) => x.isin && !fondos.includes(x)).map((x) => x.producto);
                 if (acciones.length)
                     avisos.push(`Las acciones no tienen gastos corrientes: ${acciones.join("; ")}.`);
-                productos = fondos.map((x) => ({ ...fila(x.isin, x.producto, x, x.fuente, x.valor), ...(x.gastos === null ? { sin_datos: x.sinDatos && !/no publica su cartera/.test(x.sinDatos) ? x.sinDatos : "Morningstar no trae los gastos" } : {}) }));
-                const con = fondos.filter((x) => x.gastos !== null);
+                productos = fondos.map((x) => ({
+                    ...fila(x.isin, x.producto, x, x.fuente, x.valor),
+                    ...(x.gastos === null ? { sin_datos: x.sinDatos && !/no publica su cartera/.test(x.sinDatos) ? x.sinDatos : "Morningstar no trae los gastos" } : x.gastos === 0 ? { sin_datos: CERO } : {}),
+                }));
+                const con = fondos.filter((x) => x.gastos !== null && x.gastos !== 0);
                 const coste = con.length ? eur(con.reduce((s, x) => s + (x.valor * x.gastos) / 100, 0)) : null;
                 // comisiones de compra y venta, custodia y otros gastos de la cuenta en el último año, del libro de movimientos
                 const desde = masDias(k.fecha, -365);
                 const cuenta = eur(c.estado(k.fecha).comisiones - (desde < c.primera ? 0 : c.estado(desde).comisiones));
                 const completo = con.length === fondos.length;
                 totales = {
-                    ...(completo ? { coste_anual_fondos_eur: coste } : { coste_anual_fondos_parcial_eur: coste, sin_gastos: fondos.filter((x) => x.gastos === null).map((x) => x.producto) }),
+                    ...(completo ? { coste_anual_fondos_eur: coste } : { coste_anual_fondos_parcial_eur: coste, sin_gastos: fondos.filter((x) => !con.includes(x)).map((x) => x.producto) }),
                     comisiones_cuenta_ultimo_anio: { desde: masDias(desde, 1), hasta: k.fecha, importe_eur: cuenta },
                     ...(completo && coste !== null ? { total_anual_eur: eur(coste + cuenta) } : {}),
                 };
                 if (!completo)
-                    avisos.unshift(`Coste de los fondos parcial: no incluye ${fondos.filter((x) => x.gastos === null).map((x) => x.producto).join("; ")} (sin gastos: mira «sin_datos»), y no hay total. No lo des como el total.${k.faltan.length ? " Vuelve a llamar: faltan fondos por consultar y lo consultado se guarda." : ""}`);
+                    avisos.unshift(`Coste de los fondos parcial: no incluye ${fondos.filter((x) => !con.includes(x)).map((x) => x.producto).join("; ")} (sin gastos: mira «sin_datos»), y no hay total. No lo des como el total.${k.faltan.length ? " Vuelve a llamar: faltan fondos por consultar y lo consultado se guarda." : ""}`);
                 avisos.push("El coste en euros de los fondos es una estimación: el % de gastos de hoy por el valor de cada fondo a la fecha de las posiciones.", "comisiones_cuenta_ultimo_anio son las comisiones de compra y venta y los gastos de la cuenta (custodia…) pagados en los 365 días hasta la fecha de las posiciones, según los movimientos. total_anual_eur suma las dos cifras: da las dos y el total, no sumes tú.");
                 if (c.primera > desde)
                     avisos.push(`Los movimientos empiezan el ${c.primera.split("-").reverse().join("-")}: las comisiones de la cuenta cubren menos de un año.`);
             }
-            const ceros = productos.filter((x) => x.gastos_corrientes_pct === 0);
             if (ceros.length)
-                avisos.push(`Morningstar da 0 % de gastos a ${ceros.map((x) => x.producto ?? x.isin).join("; ")}: puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales.`);
+                avisos.push(`Morningstar da 0 % de gastos a ${ceros.join("; ")}: cuenta como sin dato (gastos_corrientes_pct: null), porque puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales.`);
             avisos.push("Los gastos corrientes ya están descontados del valor liquidativo: no se cobran aparte. Morningstar no fecha el dato: consultado_el es el día en que se pidió; la cifra oficial es la del KID vigente (enlace a la ficha en «ficha»).", isines
                 ? "No incluye lo que cobre el banco o el bróker (custodia, compra y venta) ni las comisiones de suscripción o reembolso."
                 : "No incluye las comisiones de suscripción o reembolso de los fondos.");
@@ -595,7 +623,7 @@ export const HERRAMIENTAS_V2 = [
             const esp = espacio(ctx);
             const conEjemplo = esp.hayEjemplo?.() ?? false;
             const copiados = await esp.cargarFicheros(rutas, reemplazar);
-            const r = ejecutar(ctx.cartera(), "get_overview", {});
+            const r = await ejecutarValorada(ctx, "get_overview", {});
             const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
             return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
         },
@@ -621,6 +649,7 @@ export const HERRAMIENTAS_V2 = [
             if (!/^[\p{L}\p{N} _-]{1,40}$/u.test(cuenta))
                 throw new Error("El nombre de la cuenta solo puede llevar letras, números, espacios, «_» y «-» (hasta 40).");
             const avisos = [];
+            const avisosIsin = []; // se guardan con la captura y salen mientras siga guardada
             const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin));
             const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin, m.origen]));
             const posiciones = [];
@@ -671,7 +700,7 @@ export const HERRAMIENTAS_V2 = [
                 if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin))
                     throw new Error(`«${isin}» no es un ISIN válido.`);
                 if (!isinValido(isin))
-                    avisos.push(avisoIsin(isin, nombre));
+                    avisosIsin.push(avisoIsin(isin, nombre));
                 if (enExcel.has(isin))
                     throw new Error(`${isin} ya está en el Excel de movimientos: un producto no puede venir a la vez del Excel y de una captura.`);
                 if (deOtras.has(isin))
@@ -725,7 +754,8 @@ export const HERRAMIENTAS_V2 = [
                 return e.replace(/\B(?=(\d{3})+$)/g, ".") + (f ? `,${f}` : "");
             };
             const sinComprobar = [];
-            const avisosGuardados = [];
+            const avisosGuardados = [...avisosIsin];
+            avisos.push(...avisosIsin);
             const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
             comprobar.forEach((k, i) => {
                 const m = deMercado[i];
@@ -754,8 +784,8 @@ export const HERRAMIENTAS_V2 = [
             if (sustituye)
                 avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
             avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");
-            const r = ejecutar(ctx.cartera(), "get_overview", {});
-            return { ...r, datos: { guardada: ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
+            const r = await ejecutarValorada(ctx, "get_overview", {});
+            return { ...r, datos: { guardada: esp.dondeCaptura?.() ?? ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
         },
     },
     {
@@ -767,8 +797,8 @@ export const HERRAMIENTAS_V2 = [
         conDatos: false,
         ejecutar: async (ctx) => {
             await espacio(ctx).cargarEjemplo();
-            const r = ejecutar(ctx.cartera(), "get_overview", {});
-            return { ...r, avisos: ["Es la cartera de ejemplo, no la del cliente.", ...r.avisos] };
+            const r = await ejecutarValorada(ctx, "get_overview", {});
+            return r.avisos.some((x) => x.startsWith("Es la cartera de ejemplo")) ? r : { ...r, avisos: ["Es la cartera de ejemplo, no la del cliente.", ...r.avisos] };
         },
     },
     {
@@ -827,11 +857,19 @@ export const HERRAMIENTAS_V2 = [
         },
     },
 ];
+/** Esquema con el que se valida cada herramienta. simulate_sale rechaza argumentos desconocidos: con «importe» en vez de importe_eur vendería todo. */
+export function esquemaDe(h) {
+    if (h.nombre !== SIMULAR_VENTA.nombre)
+        return z.object(h.esquema);
+    return z.strictObject(h.esquema, {
+        error: (iss) => (iss.code === "unrecognized_keys" ? `Argumento desconocido: ${iss.keys.join(", ")}. Los válidos son ${Object.keys(h.esquema).join(", ")}.` : undefined),
+    });
+}
 export async function ejecutarV2(ctx, nombre, args) {
     const h = HERRAMIENTAS_V2.find((x) => x.nombre === nombre);
     if (!h)
         throw new Error(`Herramienta desconocida: ${nombre}`);
-    const parsed = z.object(h.esquema).parse(args ?? {});
+    const parsed = esquemaDe(h).parse(args ?? {});
     const c = ctx.cartera();
     if (h.conDatos)
         exigirMovimientos(c, nombre, parsed);

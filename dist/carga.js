@@ -1,16 +1,18 @@
 // Lectura de un Excel, CSV o PDF desde sus bytes, sin nada de Node: la usan el servidor local y la página de subida (en el navegador).
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
-import { FILA, FILA_JUNTA, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
+import { FILA, FILA_JUNTA, columnasDe, esCabecera, leerCuenta, normalizar, pareceDegiro } from "./core/movimientos.js";
 /** Las hojas de movimientos: las que tengan cabeceras con «fecha» y «tipo» (puede haber una por año). */
-function hojasMovimientos(wb) {
+function hojasMovimientos(wb, csv = false) {
     const out = [];
+    let degiro = false;
     for (const nombre of wb.SheetNames) {
         const ws = wb.Sheets[nombre];
         const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true });
         // las filas cuentan desde el principio del rango de la hoja, que no siempre es la fila 1
         const inicio = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
         for (let i = 0; i < Math.min(filas.length, 10); i++) {
+            degiro ||= pareceDegiro(Array.from(filas[i] ?? [], (c) => String(c ?? "")));
             if (esCabecera(filas[i] ?? [])) {
                 out.push({ nombre, filaCabecera: inicio + i + 1 });
                 break;
@@ -19,6 +21,10 @@ function hojasMovimientos(wb) {
     }
     if (out.length)
         return out;
+    if (degiro)
+        throw new Error("parece un fichero de transacciones de DEGIRO con un formato que no reconozco: no encuentro la columna del valor de cada operación. Pide al cliente que lo descargue de nuevo desde DEGIRO (Actividad → Transacciones → Exportar CSV) o que cargue el «Estado de cuenta» (Account.csv).");
+    if (csv)
+        throw new Error("no tiene cabeceras de movimientos (Fecha, Tipo, Importe…) en sus primeras filas.");
     throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
 }
 /**
@@ -108,9 +114,15 @@ function leerLibro(buf, fichero) {
         wb = XLSX.read(decodificar(buf), { type: "string", raw: true });
         wb = deInversis(wb) ?? wb;
     }
-    else
-        wb = XLSX.read(buf, { type: "buffer" });
-    const hojas = hojasMovimientos(wb);
+    else {
+        try {
+            wb = XLSX.read(buf, { type: "buffer" });
+        }
+        catch {
+            throw new Error("no es un Excel válido: está dañado, protegido con contraseña o es de otro tipo. Pide al cliente que lo abra y lo vuelva a guardar como .xlsx (sin contraseña) o que lo exporte como CSV.");
+        }
+    }
+    const hojas = hojasMovimientos(wb, /\.csv$/i.test(fichero));
     const { nombre, filaCabecera } = hojas[0];
     const leer = (h, desde) => {
         const filas = XLSX.utils.sheet_to_json(wb.Sheets[h.nombre], { raw: true, range: h.filaCabecera - 1, defval: null });
@@ -121,17 +133,51 @@ function leerLibro(buf, fichero) {
     };
     const filas = leer(hojas[0], 0);
     if (!filas.length && hojas.length === 1)
-        throw new Error(`solo tiene la cabecera (hoja «${nombre}»), sin ningún movimiento.`);
+        throw new Error(`solo tiene la cabecera${/\.csv$/i.test(fichero) ? "" : ` (hoja «${nombre}»)`}, sin ningún movimiento.`);
     // Más hojas de movimientos (una por año…): con las mismas columnas se leen como la misma cuenta, una detrás de otra
     const avisos = [];
     const columnas = (fs) => [...new Set(fs.flatMap((f) => Object.keys(f)).filter((k) => k !== FILA && !k.startsWith("__EMPTY")))].map(normalizar).sort().join("|");
     const base = columnas(filas);
+    // Una hoja puede repetir filas de otra (todo el año y, aparte, un mes): una fila igual a otra de una hoja ya leída
+    // (misma fecha, tipo, ISIN, participaciones e importe) no se cuenta otra vez. Dentro de una misma hoja no se quita nada.
+    const col = columnasDe(Object.keys(filas[0] ?? {}).filter((k) => k !== FILA));
+    const claves = ["fecha", "tipo", col.isin ? "isin" : "producto", "participaciones", "importe"].map((c) => col[c]).filter(Boolean);
+    const clave = (f) => JSON.stringify(col.fecha && col.tipo ? claves.map((c) => f[c] ?? null) : Object.entries(f).filter(([k]) => k !== FILA && k !== "__rowNum__"));
+    // de cada fila, las veces que sale en la hoja leída que más la repite
+    const vistas = new Map();
+    const anotar = (fs) => {
+        const n = new Map();
+        for (const f of fs)
+            n.set(clave(f), (n.get(clave(f)) ?? 0) + 1);
+        for (const [k, v] of n)
+            vistas.set(k, Math.max(v, vistas.get(k) ?? 0));
+    };
+    anotar(filas);
     hojas.slice(1).forEach((h, i) => {
         const desde = FILA_JUNTA * (i + 1);
         const otras = leer(h, desde);
         if (columnas(otras) === base) {
-            filas.push(...otras);
+            const usadas = new Map();
+            const repetidas = [];
+            const nuevas = otras.filter((f) => {
+                const k = clave(f);
+                const u = usadas.get(k) ?? 0;
+                if (u >= (vistas.get(k) ?? 0))
+                    return true;
+                usadas.set(k, u + 1);
+                repetidas.push(f[FILA] - desde);
+                return false;
+            });
+            const otrasHojas = hojas.slice(0, i + 1).map((x) => `«${x.nombre}»`).join(", ");
+            if (otras.length && !nuevas.length) {
+                avisos.push(`La hoja «${h.nombre}» repite filas que ya están en ${otrasHojas} (${otras.length === 1 ? "su única fila" : `sus ${otras.length} filas`}: misma fecha, tipo, ISIN, participaciones e importe) y no se lee, para no contar sus movimientos dos veces.`);
+                return;
+            }
+            filas.push(...nuevas);
+            anotar(nuevas);
             avisos.push(`El Excel tiene varias hojas de movimientos: «${h.nombre}» se lee con «${nombre}» como la misma cuenta; sus filas se citan como ${desde.toLocaleString("es-ES")} + su fila (la fila ${desde + 5} es su fila 5).`);
+            if (repetidas.length)
+                avisos.push(`De la hoja «${h.nombre}» ${repetidas.length === 1 ? "se ha quitado 1 fila que repetía" : `se han quitado ${repetidas.length} filas que repetían`} una de ${otrasHojas} (misma fecha, tipo, ISIN, participaciones e importe), para no contarla dos veces: ${repetidas.length === 1 ? "su fila" : "sus filas"} ${repetidas.join(", ")}.`);
         }
         else
             avisos.push(`La hoja «${h.nombre}» también parece de movimientos, pero con otras columnas que «${nombre}», y NO se lee: faltan sus movimientos. Guárdala como un fichero aparte y cárgalo también.`);

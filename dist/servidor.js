@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
-import { HERRAMIENTAS_V2, ejecutarV2 } from "./tools-v2.js";
+import { HERRAMIENTAS_V2, ejecutarV2, esquemaDe } from "./tools-v2.js";
 import { VALORADAS, ejecutarValorada } from "./valoracion.js";
 export const NOMBRE = "habla-con-tu-cartera";
 export const VERSION = "0.2.0";
@@ -17,9 +17,10 @@ export function instruccionesWeb(subir, ejemplo) {
         .join("\n");
 }
 const AVISO_EJEMPLO = (subir) => `Es la cartera de ejemplo del servidor público (una clienta ficticia), no la del cliente. Para la suya, que cree su enlace personal en ${subir} y lo añada como conector.`;
-async function responder(f, adaptar) {
+async function responder(f, adaptar, aviso) {
     try {
-        return { content: [{ type: "text", text: adaptar(JSON.stringify(await f(), null, 1)) }] };
+        const r = await f();
+        return { content: [{ type: "text", text: adaptar(JSON.stringify(aviso ? { ...r, avisos: [aviso, ...r.avisos] } : r, null, 1)) }] };
     }
     catch (err) {
         return { isError: true, content: [{ type: "text", text: adaptar(`Error: ${err.message}`) }] };
@@ -39,11 +40,11 @@ export function crearServidor(ctx, ejemplo = false) {
         server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } }, (args) => responder(async () => {
             const r = VALORADAS.has(h.nombre) ? await ejecutarValorada(ctx, h.nombre, args) : ejecutar(ctx.cartera(), h.nombre, args);
             return ejemplo && web && h.nombre === "get_overview" ? { ...r, avisos: [AVISO_EJEMPLO(web), ...r.avisos] } : r;
-        }, adaptar));
+        }, adaptar, ctx.aviso));
     for (const h of HERRAMIENTAS_V2) {
         if (web && SOLO_LOCAL.has(h.nombre))
             continue;
-        server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: h.anotaciones }, (args) => responder(() => ejecutarV2(ctx, h.nombre, args), adaptar));
+        server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: esquemaDe(h), annotations: h.anotaciones }, (args) => responder(() => ejecutarV2(ctx, h.nombre, args), adaptar, ctx.aviso));
     }
     return server;
 }

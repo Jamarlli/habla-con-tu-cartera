@@ -1,6 +1,7 @@
 /** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
 import { DIAS_TRASPASO, EPS, patrimonio, valorEnCurso } from "./core/ledger.js";
 import { redondear2 } from "./core/movimientos.js";
+import { aMercado } from "./core/rentabilidad.js";
 import { SinPrecios, claseDe, ultimaHasta } from "./precios/index.js";
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f, n) => dia(Date.parse(f) + n * 86400_000);
@@ -30,6 +31,7 @@ export function instrumento(c, isin) {
     const f = c.ficha(isin);
     return { isin, clase: claseDe(c.tipo(isin)), mercado: f?.mercado ?? c.deCaptura.get(isin)?.mercado, ticker: f?.ticker, vanguard: f?.vanguard };
 }
+export const NOMBRE_CLASE = { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" };
 /** Sin ficha ni tipo no se sabe si es fondo, ETF o acción: se prueban las tres. */
 export function clasesDe(c, isin) {
     const t = c.tipo(isin);
@@ -46,9 +48,13 @@ export async function mercado(c, precios, isins, desde, hasta) {
     const m = { series: new Map(), fechas: new Map(), errores: new Map() };
     await Promise.all(isins.map(async (isin) => {
         let sinRespuesta = false;
+        const sinTipo = !c.tipo(isin);
         for (const clase of clasesDe(c, isin))
             try {
                 const s = await precios.serie({ ...instrumento(c, isin), clase }, desde, hasta, operaciones(c, isin));
+                // fuera del catálogo, el tipo es el de la búsqueda que ha encontrado el precio (Morningstar separa fondos, ETF y acciones)
+                if (sinTipo)
+                    c.deMercado.set(isin, NOMBRE_CLASE[clase]);
                 m.series.set(isin, s);
                 m.fechas.set(isin, s.puntos.map((p) => p.fecha));
                 m.errores.delete(isin);
@@ -74,6 +80,25 @@ export function precioEn(m, isin, f) {
         return null;
     const p = m.series.get(isin).puntos[fs.indexOf(k)];
     return { fecha: k, precio: p.precio_eur };
+}
+/** Los cierres de `m` como los usa el motor (get_positions, get_performance…). */
+export function cierres(m, tope, twr) {
+    return {
+        tope,
+        twr,
+        precio: (isin, f) => {
+            const p = precioEn(m, isin, f);
+            const s = m.series.get(isin);
+            return p && s ? { precio: p.precio, fecha: p.fecha, fuente: `${s.fuente} (${s.web})`, oficial: s.oficial } : null;
+        },
+        fuentes: [...m.series.values()].map((s) => ({ fichero: `${s.fuente} (${s.web})` })),
+    };
+}
+/** Los cierres con que se valoran las posiciones de `pedida`: el último en o antes de esa fecha (como mucho, ayer). Todas las herramientas usan este. */
+export async function cierresA(c, p, pedida) {
+    const tope = masDias(p.hoy(), -1);
+    const f = pedida > tope ? tope : pedida;
+    return cierres(await mercado(c, p, [...c.estado(pedida).lotes.keys()], masDias(f, -31), f), tope);
 }
 function resumenFuentes(c, m) {
     const out = {};
@@ -154,13 +179,24 @@ export async function historia(c, precios, desde, hasta) {
     let vPrev = v0;
     let entraPrev = f0.entra;
     let indice = 100;
+    // si al principio no vale nada, el TWR empieza el día en que entra el dinero: desde ese cierre si ese día no se mueve
+    // (una captura valorada al cierre, o efectivo) y, si se mueve, desde el cierre anterior
+    let baseTwr = base;
+    let empezado = v0 > EPS;
+    let fPrev = base;
     const diarios = [];
     for (const f of dias) {
         const fo = fotos.get(ultimaHasta(fechasCambio, f));
         const v = valorar(f, fo);
         const flujo = fo.entra - entraPrev; // lo que entró (o salió) desde el día anterior, fines de semana incluidos
-        if (vPrev + flujo > EPS)
+        if (vPrev + flujo > EPS) {
+            if (!empezado) {
+                empezado = true;
+                baseTwr = Math.abs(v.total - (vPrev + flujo)) < 0.01 ? f : fPrev;
+            }
             indice *= v.total / (vPrev + flujo);
+        }
+        fPrev = f;
         diarios.push({
             fecha: f,
             valor_eur: eur(v.total),
@@ -217,21 +253,26 @@ export async function historia(c, precios, desde, hasta) {
     let aFechaDeLosDatos;
     const ult = diarios.at(-1);
     if (c.corte && hasta > c.corte && ult) {
-        const valor = redondear2(patrimonio(c.final).total);
+        // con los mismos cierres que get_positions en esa fecha
+        const am = await cierresA(c, precios, c.corte).catch(() => undefined);
+        const sinCierre = [...c.final.lotes.keys()].filter((isin) => !am?.precio(isin, c.corte)).map((isin) => c.final.productos.get(isin) ?? isin);
+        const valor = redondear2(patrimonio(aMercado(c.final, c.corte, am)).total);
         const flujosDesde = redondear2(fin.entra - foto(c.final).entra);
         const cambio = redondear2(ult.valor_eur - valor - flujosDesde);
         aFechaDeLosDatos = {
             fecha: c.corte,
             valor_eur: valor,
-            precios: "los de la última operación de cada producto, como get_positions",
+            precios: `el cierre de mercado de cada producto en esa fecha o el último anterior${sinCierre.length ? ` (sin cierre, al precio de su última operación: ${sinCierre.join(", ")})` : ""}; es el patrimonio_eur de get_positions sin fecha`,
             flujos_desde_esa_fecha_eur: flujosDesde,
             cambio_hasta_el_final_eur: cambio,
             cambio_hasta_el_final_pct: valor ? Math.round((cambio / valor) * 10000) / 100 : null,
         };
-        avisos.push("El cambio desde la fecha de los datos junta lo que se ha movido el mercado y el paso del precio de la última operación al de mercado." +
+        avisos.push((sinCierre.length
+            ? `El cambio desde la fecha de los datos junta lo que se ha movido el mercado y, en ${sinCierre.join(", ")}, el paso del precio de su última operación al de mercado.`
+            : "El cambio desde la fecha de los datos es lo que se ha movido el mercado.") +
             (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""));
     }
-    return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
+    return { desde, hasta, inicial: eur(v0), baseTwr, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
 }
 /**
  * Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último.
@@ -293,11 +334,10 @@ export function caidaMaxima(base, ds) {
     };
 }
 /** Rentabilidad de un índice (con su ETF) o de un producto en el mismo periodo que el TWR de la cartera, y la diferencia. */
-export async function compararCon(c, precios, texto, desde, hasta, twrPct) {
+export async function compararCon(c, precios, texto, base, hasta, twrPct) {
     const ref = indiceDe(texto);
     if (!ref)
         throw new Error(`No sé con qué comparar «${texto}»: da el ISIN de un fondo o ETF, o uno de estos índices: ${INDICES.map((i) => i.indice).join(", ")}.`);
-    const base = masDias(desde, -1);
     let serie = null;
     let motivo = "";
     for (const clase of ref.etf ? ["etf"] : clasesDe(c, ref.isin))
@@ -357,12 +397,12 @@ export function indiceDe(texto) {
 /** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */
 export const TOPE_DIARIOS = 400;
 export const TOPE_EVENTOS = 200;
-export function valorHistorico(c, h, pedida) {
+export function valorHistorico(c, h, pedida, soloResumen = false) {
     const avisos = [];
     const muestra = muestrear(h.diarios, 60, pedida);
     const { frecuencia } = muestra;
     let { puntos } = muestra;
-    if (puntos.length > TOPE_DIARIOS) {
+    if (puntos.length > TOPE_DIARIOS && !soloResumen) {
         avisos.push(`La serie diaria tiene ${puntos.length} puntos: solo van los ${TOPE_DIARIOS} últimos (desde el ${fmtFecha(puntos[puntos.length - TOPE_DIARIOS].fecha)}). Para ver el resto, acorta el periodo con desde y hasta, o pide frecuencia semanal o mensual. El resumen es del periodo entero.`);
         puntos = puntos.slice(-TOPE_DIARIOS);
     }
@@ -383,14 +423,14 @@ export function valorHistorico(c, h, pedida) {
         avisos.unshift(`Faltan precios de mercado (${preciosDeMercado === "ninguno" ? "de todos los productos" : `de ${nombres}`}): ${preciosDeMercado === "ninguno" ? "se valoran" : "se valoran esos"} con el precio de su última operación, y no se dan la rentabilidad (TWR), el máximo, el mínimo, la caída máxima ni la ganancia del periodo. Dilo así y vuelve a intentarlo más tarde.`);
     }
     const base = masDias(h.desde, -1);
-    // días hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
+    // días del TWR: desde su cierre base hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
     const fin = h.preciosAFecha && ult && h.preciosAFecha < ult.fecha ? h.preciosAFecha : ult?.fecha;
-    const dias = fin ? Math.round((Date.parse(fin) - Date.parse(base)) / 86400_000) : 0;
+    const dias = fin && fin > h.baseTwr ? Math.round((Date.parse(fin) - Date.parse(h.baseTwr)) / 86400_000) : 0;
     const twr = ult ? ult.indice_twr / 100 - 1 : null;
     const todos = c.movs
         // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
         .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.divisa === "EUR" && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))));
-    if (todos.length > TOPE_EVENTOS)
+    if (todos.length > TOPE_EVENTOS && !soloResumen)
         avisos.push(`Hay ${todos.length} movimientos en el periodo: en eventos van los ${TOPE_EVENTOS} más recientes. Para los anteriores, acorta el periodo o usa get_transactions.`);
     const eventos = todos
         .slice(-TOPE_EVENTOS)
@@ -434,6 +474,42 @@ export function valorHistorico(c, h, pedida) {
         eventos,
         avisos,
     };
+}
+/** Tope de la respuesta con la serie (JSON con sangría de 1, como la envía el servidor): cabe holgada en los 25.000 tokens de salida de Claude Code. */
+export const TOPE_CARACTERES = 45_000;
+/**
+ * Si la serie no cabe: primero fuera los movimientos (están en get_transactions) y, si aún no cabe, solo los puntos más recientes.
+ * Añade a `avisos` lo que se ha quitado (y quita el aviso del tope de 400 puntos, que ya no vale).
+ */
+export function recortarATamano(datos, avisos, tope = TOPE_CARACTERES) {
+    const largo = (x) => JSON.stringify(x, null, 1).length;
+    if (largo(datos) <= tope)
+        return datos;
+    let out = datos;
+    if (datos.eventos?.length) {
+        const { eventos, ...resto } = datos;
+        out = resto;
+        let movs = eventos.length;
+        for (let i = avisos.length - 1; i >= 0; i--)
+            if (avisos[i].startsWith(`Hay `) && avisos[i].includes(`en eventos van`))
+                movs = Number(avisos.splice(i, 1)[0].match(/^Hay (\d+)/)[1]);
+        avisos.push(`Para que la respuesta no sea demasiado larga, no van los ${movs} movimientos del periodo (eventos): pídelos con get_transactions.`);
+    }
+    const n = out.puntos.length;
+    const total = largo(out);
+    if (total > tope && n > 1) {
+        const porPunto = largo(out.puntos) / n;
+        const k = Math.max(1, Math.min(n - 1, Math.floor((tope - (total - largo(out.puntos))) / porPunto)));
+        const puntos = out.puntos.slice(-k);
+        // si ya se había quedado en 400, la serie entera es la que decía ese aviso
+        let todos = n;
+        for (let i = avisos.length - 1; i >= 0; i--)
+            if (avisos[i].startsWith(`La serie diaria tiene `))
+                todos = Number(avisos.splice(i, 1)[0].match(/^La serie diaria tiene (\d+)/)[1]);
+        avisos.push(`La serie tiene ${todos} puntos y no cabe entera en la respuesta: solo van los ${k} últimos (desde el ${fmtFecha(puntos[0].fecha)}). Para ver el resto, acorta el periodo con desde y hasta, o pide frecuencia semanal o mensual. El resumen es del periodo entero.`);
+        out = { ...out, puntos };
+    }
+    return out;
 }
 const UMBRAL = 0.02;
 const HORIZONTES = [1, 3, 6, 12];

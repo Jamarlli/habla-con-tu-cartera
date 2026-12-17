@@ -327,7 +327,7 @@ function prepararHoja(movsTodos, hasta, ultima, lotes) {
                 e.retenciones += m.retencion;
                 const { q, consumos, falta } = sacar(m);
                 if (falta) {
-                    avisos.push(`Fila ${m.fila}: se venden ${q} participaciones de ${m.producto} pero solo había ${q - falta}; la ganancia se calcula sobre las que había. Puede faltar historia (compras de antes de lo que cubre el fichero) o ser una venta en corto: pregunta al cliente.`);
+                    avisos.push(`Fila ${m.fila}: se venden ${q} participaciones de ${m.producto} pero solo había ${q - falta}; la ganancia se calcula sobre las que había y las ${falta} que faltan se cuentan como aportación no en efectivo de ${((m.importe - m.comision) * (falta / q)).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (su parte del importe de la venta), que sale en las aportaciones. Puede faltar historia (compras de antes de lo que cubre el fichero) o ser una venta en corto: pregunta al cliente.`);
                 }
                 const coste = suma(consumos.map((c) => c.coste));
                 e.ventas.push({
