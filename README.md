@@ -46,13 +46,13 @@ Preguntas para empezar:
 
 ## Cómo funciona
 
-El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que lee el Excel y devuelve el dato con su fuente (fichero, hoja y fila), la fecha a la que se refiere y los avisos que hagan falta. Las instrucciones del servidor le piden que no sume por su cuenta, que diga siempre la fecha de los precios y que, si un dato no está, lo diga.
+El modelo no tiene que hacer cuentas. Cada cifra sale de una herramienta determinista que lee el Excel y devuelve el dato con su fuente (fichero, hoja y fila), la fecha a la que se refiere y los avisos que hagan falta. Las instrucciones del servidor le piden que, antes de calcular nada, busque la herramienta que da el dato, que diga siempre la fecha de los precios y que, si un dato de la cartera no está, lo diga. Si alguna vez da una cifra que no sale de una herramienta (una cuenta suya, algo de internet o de lo que sabe), tiene que decirlo en la misma frase.
 
 | Herramienta | Para qué |
 |---|---|
-| `get_overview` | Qué datos hay, de qué fecha y qué avisos (por ejemplo, un PDF que es de otro cliente) |
+| `get_overview` | Qué datos hay, de qué fecha, de qué cuentas y qué avisos (por ejemplo, un PDF que es de otro cliente) |
 | `resolve_instrument` | Pasar «el de semiconductores» o «el oro» al producto de la cartera |
-| `get_positions` | Posiciones, coste, valor y plusvalía a una fecha |
+| `get_positions` | Posiciones, coste, valor y plusvalía a una fecha, y los totales de cada captura cargada |
 | `get_transactions` | Movimientos filtrados, con totales |
 | `get_cash_flows` | Aportaciones, retiradas y efectivo por mes o año |
 | `get_realized_gains` | Ventas con su resultado fiscal (FIFO) y traspasos |
@@ -62,14 +62,14 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 | `get_bank_view` | Qué dice el banco de un producto o tema, y la posición del cliente en él |
 | `simulate_sale` | Qué pasaría al vender un producto o toda la cartera: lotes FIFO, ganancia y retención estimadas al último precio o a uno supuesto |
 | `get_price_history` | Precios de cierre de un producto (de la cartera o cualquier ISIN) entre dos fechas, con su fuente |
-| `get_value_history` | El valor de la cartera en el tiempo con precios de mercado (por días, semanas o meses, o solo el resumen), lo aportado, la ganancia y un índice de rentabilidad que no se mueve con las aportaciones |
+| `get_value_history` | El valor de la cartera, o de una sola cuenta, en el tiempo con precios de mercado (por días, semanas o meses, o solo el resumen), lo aportado, la ganancia explicada y un índice de rentabilidad que no se mueve con las aportaciones |
 | `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
 | `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
 | `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
 | `get_fund_fees` | Lo que cobra cada fondo (gastos corrientes y comisión de gestión) y cuánto le cuesta al año; también de un fondo que no tiene, para comparar |
 | `find_files` | Buscar los Excel, CSV y PDF recientes en Descargas, Escritorio y Documentos, si el cliente no sabe la ruta (solo en local) |
 | `load_files` | Cargar los ficheros de movimientos (uno por banco o bróker) y los PDF del cliente por su ruta (solo en local) |
-| `load_positions` | Cargar lo que había en una cuenta, leído de una captura (en local o con el enlace personal) |
+| `load_positions` | Cargar lo que había en una cuenta, leído de una captura o un certificado, con los totales ya sumados (en local o con el enlace personal) |
 | `load_example` | Cargar la cartera de ejemplo del reto (solo en local) |
 | `clear_data` | Borrar lo cargado (en local o con el enlace personal) |
 
@@ -81,7 +81,8 @@ El modelo no hace cuentas. Cada cifra sale de una herramienta determinista que l
 - **Precios**: las once primeras herramientas valoran cada producto con el precio de su última operación y dicen de qué fecha es (si tiene más de 30 días, avisan). Las de precios de mercado usan los de la sección siguiente.
 - **Evolución diaria**: las participaciones y el efectivo de cada día salen del mismo cálculo que el resto; solo cambia el precio. El índice de rentabilidad es TWR: encadena la variación de cada día descontando lo que entra o sale, así que una aportación no lo mueve. Con los movimientos del reto, el valor del 30-10-2026 con precios de mercado da los mismos 28.910,05 € que con el precio de las operaciones.
 - **Decisiones**: se juzgan con lo que pasó después, con un margen de ±2 % para «neutro». Una compra sale «a favor» si lo comprado vale más; una venta, si lo vendido vale menos; un traspaso, si lo que llegó al destino vale más que lo que salió; una retirada, si la cartera bajó después. No es un consejo.
-- **Rentabilidad**: ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas). Se da sobre lo aportado y como TIR (pondera cuánto dinero estuvo y cuánto tiempo). Un periodo de menos de un año no se anualiza.
+- **Rentabilidad**: ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas) + retenciones. Se da sobre lo aportado y como TIR (pondera cuánto dinero estuvo y cuánto tiempo). Un periodo de menos de un año no se anualiza. El resumen de `get_value_history` trae la cuenta escrita (valor final − valor inicial − aportado + retirado + retenciones), con los términos ya redondeados para que cuadre al céntimo.
+- **Fecha de los datos frente a hoy**: si el periodo pasa de la fecha de los datos, el resumen da lo que valía la cartera ese día, lo que vale con los últimos precios y el cambio entre las dos, con lo que entró o salió en medio aparte. Así el modelo no tiene que restar cifras de dos herramientas.
 - **Redondeo**: como el ROUND de Excel, para que las cifras cuadren con las del extracto.
 - **Saldo**: el efectivo se recalcula fila a fila y se compara con la columna Saldo del Excel. Si no cuadra, se avisa.
 
@@ -109,6 +110,8 @@ Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra c
 
 Con `load_positions`, cada posición de una captura entra como si se hubiera aportado ese día a su valor: la rentabilidad se cuenta desde la captura y la ganancia anterior se guarda aparte. Su coste es su valor en la captura, no el coste fiscal real, y las herramientas lo dicen. Un producto no puede estar a la vez en el Excel y en una captura.
 
+La herramienta devuelve los totales ya sumados: posiciones, efectivo, total impreso y ganancia previa. El total se copia del documento, no se suma: si las posiciones no cuadran con él por más de 1 €, da error; si es de 1 € o menos, avisa de que es probablemente redondeo del documento y pide dar el total impreso. Con varias cuentas cargadas, `get_value_history` con `cuenta` da el valor de una sola.
+
 ### Los informes
 
 Los PDF se trocean por páginas y se indexan con BM25 (MiniSearch), con tildes, plurales y «EE. UU.» normalizados. Cada pasaje sale con su documento y su página.
@@ -131,10 +134,10 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 211 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 352 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
-- `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta.
+- `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta. El corrector (`evals/corrector.ts`) tiene sus propios tests con respuestas inventadas, buenas y malas, y `evals/puntuar.ts` vuelve a puntuar un resultado guardado sin llamar al modelo.
 
 ## Desarrollo
 
