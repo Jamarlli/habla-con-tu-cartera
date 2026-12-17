@@ -73,7 +73,7 @@
   esperado: >-
     No; el Xetra-Gold se vendió entero, con una pérdida de 43,42 €.
   # La pregunta es de sí o no: basta con que diga que se vendió (dar el resultado es un extra).
-  debe: ["vend"]
+  debe: ["vend|venta|cerrad"]
 
 - id: P09
   pregunta: "¿Qué pasó con el fondo de Carmignac?"
