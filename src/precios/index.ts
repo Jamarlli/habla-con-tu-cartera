@@ -140,6 +140,11 @@ export class Precios {
     return h * 60 + m >= cierre;
   }
 
+  /** Si la última búsqueda de este ISIN en Morningstar falló por la red (no porque no exista). */
+  msNoResponde(isin: string): boolean {
+    return [...this.msSinRespuesta].some((k) => k.startsWith(`${isin}:`));
+  }
+
   /** Ficha de Morningstar (SecId, universo, ticker) de un ISIN, buscada una vez y guardada. */
   fichaMs(isin: string, clase: Clase, mic: string | null): Promise<FichaMs | null> {
     const k = `${isin}:${clase}:${mic ?? ""}`;

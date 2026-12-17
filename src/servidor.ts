@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
-import { HERRAMIENTAS_V2, ejecutarV2, type Contexto } from "./tools-v2.js";
+import { HERRAMIENTAS_V2, ejecutarV2, esquemaDe, type Contexto } from "./tools-v2.js";
 import { VALORADAS, ejecutarValorada } from "./valoracion.js";
 import type { Resultado } from "./core/types.js";
 
@@ -57,7 +57,7 @@ export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
     );
   for (const h of HERRAMIENTAS_V2) {
     if (web && SOLO_LOCAL.has(h.nombre)) continue;
-    server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: h.anotaciones }, (args: unknown) =>
+    server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: esquemaDe(h), annotations: h.anotaciones }, (args: unknown) =>
       responder(() => ejecutarV2(ctx, h.nombre, args), adaptar, ctx.aviso),
     );
   }

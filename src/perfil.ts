@@ -18,17 +18,23 @@ const PARECIDOS: [string, Perfil][] = [
   ["prudente", "conservador"],
   ["cauto", "conservador"],
   ["defensivo", "conservador"],
+  ["tranquil", "conservador"],
   ["conservative", "conservador"],
   ["moderad", "moderado"],
   ["moderate", "moderado"],
   ["equilibrad", "equilibrado"],
   ["balanced", "equilibrado"],
+  ["intermedi", "equilibrado"],
+  ["decidid", "dinamico"],
+  ["crecimiento", "dinamico"],
   ["dinamic", "dinamico"],
   ["dynamic", "dinamico"],
   ["growth", "dinamico"],
   ["agresiv", "agresivo"],
   ["aggressive", "agresivo"],
   ["arriesgad", "agresivo"],
+  ["atrevid", "agresivo"],
+  ["audaz", "agresivo"],
 ];
 
 /** Perfil de lo que diga el cliente o los datos, aceptando los parecidos («muy conservador», «moderada», «balanced»); exacto: false si no es el nombre tal cual. */

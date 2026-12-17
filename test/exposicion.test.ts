@@ -375,7 +375,9 @@ describe("check_profile", () => {
     expect(r.datos.cartera_modelo).toMatchObject({ documento: "04_Orvenza_Comite_Inversiones_18nov2026", pagina: 5, liquidez_pct: 6, renta_fija_pct: 62, renta_variable_pct: 25, otros_pct: 7 });
     // la red falsa no conoce los fondos del reto: todo sin datos, salvo el efectivo
     expect(r.datos.reparto_real.sin_datos_pct).toBeGreaterThan(90);
-    expect(r.datos.desviacion.liquidez_puntos).toBeCloseTo(r.datos.reparto_real.liquidez_pct - 6, 2);
+    // sin la composición de más de un 10 % no hay desviación: saldría inventada (hasta con el signo cambiado)
+    expect(r.datos.desviacion).toBeNull();
+    expect(r.avisos.join(" ")).toMatch(/no se da la desviación con el modelo/);
     expect(r.fuentes).toContainEqual(expect.objectContaining({ documento: "04_Orvenza_Comite_Inversiones_18nov2026", pagina: 5 }));
     expect(r.datos.preguntas.length).toBeGreaterThan(3);
   });
@@ -429,5 +431,69 @@ describe("get_allocation", () => {
     const region = llamarSinRed(c, "get_allocation", { por: "region" });
     expect(region.avisos.join(" ")).toMatch(/get_exposure por país o grupo/);
     expect(region.avisos.join(" ")).toMatch(/La región es la etiqueta del fondo/);
+  });
+});
+
+describe("productos fuera del catálogo y fuentes caídas", () => {
+  // la red falsa con el sector de Apple en el buscador de acciones
+  const conSector = (sector: string | null) => {
+    const base = redFalsa();
+    return async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/security/screener") && u.searchParams.get("term") === ACCION && u.searchParams.get("universeIds") === "E0WWE$$ALL")
+        return new Response(JSON.stringify({ rows: [{ SecId: "0P000000GY", Name: "Apple Inc", Isin: ACCION, SectorName: sector }] }));
+      return base(url);
+    };
+  };
+  const caida = async () => {
+    throw new Error("sin red");
+  };
+
+  it("por sector, cada acción suelta en el suyo; si no se sabe, el aviso dice que no se estime", async () => {
+    const r = await llamar(ctx(sintetica(), new Precios({ fetch: conSector("Tecnología"), ahora })), "get_exposure", { por: "sector" });
+    expect(reparto(r).Tecnología).toBe(15); // Apple, 300 de 2000
+    expect(reparto(r)["Acciones sueltas (sector sin consultar)"]).toBeUndefined();
+    const sin = await llamar(ctx(sintetica(), new Precios({ fetch: conSector(null), ahora })), "get_exposure", { por: "sector" });
+    expect(reparto(sin)["Acciones sueltas (sector sin consultar)"]).toBe(15);
+    expect(sin.avisos.join(" ")).toMatch(/no se ha podido saber el sector de Apple Inc.*No lo estimes por tu cuenta/i);
+  });
+
+  it("sin red: get_exposure no se da por completo y check_profile no da desviación", async () => {
+    const c = sintetica([["Perfil de riesgo (test de idoneidad)", "Decidido"]]);
+    const r = await llamar(ctx(c, new Precios({ fetch: caida, ahora })), "get_exposure", { por: "pais" });
+    expect(r.datos.completo).toBe(false);
+    expect(r.avisos.join(" ")).toMatch(/no han respondido.*Vuelve a intentarlo/);
+    const reto = await carteraReto();
+    const p = await llamar(ctx(reto, new Precios({ fetch: caida, ahora })), "check_profile", {});
+    expect(p.datos.completo).toBe(false);
+    expect(p.datos.desviacion).toBeNull();
+    expect(p.datos.reparto_real.sin_datos_pct).toBeGreaterThan(10);
+  });
+
+  it("check_profile asimila «Decidido» a dinámico y lo dice; si no lo reconoce, dice los que valen", async () => {
+    const r = await llamar(ctx(sintetica([["Perfil de riesgo (test de idoneidad)", "Decidido"]]), new Precios({ fetch: redFalsa(), ahora })), "check_profile", {});
+    expect(r.datos.perfil).toBe("dinamico");
+    expect(r.avisos.join(" ")).toMatch(/perfil «dinamico» para «Decidido»/);
+    const raro = await llamar(ctx(sintetica([["Perfil de riesgo (test de idoneidad)", "Nivel 4"]]), new Precios({ fetch: redFalsa(), ahora })), "check_profile", {});
+    expect(raro.datos.perfil).toBeNull();
+    expect(raro.avisos.join(" ")).toMatch(/conservador, moderado, equilibrado, dinámico o agresivo/);
+  });
+
+  it("get_fund_fees: un 0 % en la ficha (ETC de oro) cuenta como sin dato, no como gratis", async () => {
+    const base = redFalsa();
+    const cero = async (url: string) => {
+      if (new URL(url).pathname.endsWith(`security_details/MS${ORO}`)) {
+        const f = structuredClone(FICHAS[ORO]) as any[];
+        f[0].OngoingCharge = 0;
+        return new Response(JSON.stringify(f));
+      }
+      return base(url);
+    };
+    const r = await llamar(ctx(sintetica(), new Precios({ fetch: cero, ahora })), "get_fund_fees", {});
+    const oro = r.datos.productos.find((x: any) => x.isin === ORO);
+    expect(oro.gastos_corrientes_pct).toBeNull();
+    expect(oro.sin_datos).toMatch(/0 %/);
+    expect(r.datos.sin_gastos).toEqual(["Xetra-Gold"]);
+    expect(r.datos.total_anual_eur).toBeUndefined();
   });
 });
