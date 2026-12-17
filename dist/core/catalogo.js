@@ -273,8 +273,8 @@ export function parecido(texto, isin, nombre, f, tipo) {
         else if ((deClave = clave.has(w) || parecida(w, clave)))
             aciertos += 0.4;
         // una palabra de rasgo que el producto no dice cuenta 0, no se quita: «el Amundi mundial» no es el monetario de Amundi
-        // «europea» frente a «Euro»: si el producto cumple el rasgo, no es otro nombre
-        else if (deRasgo.has(w) && !contra.has(w) && (cumple(w) > 0 || !alargada(comoDijo(w))))
+        // «europea» (Europa) no es otro nombre de «Euro…» si el producto es de Europa; «Eurozone», sí
+        else if (deRasgo.has(w) && !contra.has(w) && ((w === "europa" && cumple(w) > 0) || !alargada(comoDijo(w))))
             aciertos += cumple(w);
         else if (!RELLENO.has(w))
             sueltas.push(comoDijo(w));
