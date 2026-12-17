@@ -1,7 +1,7 @@
 // Lectura de un Excel, CSV o PDF desde sus bytes, sin nada de Node: la usan el servidor local y la página de subida (en el navegador).
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
-import { FILA, FILA_JUNTA, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
+import { FILA, FILA_JUNTA, columnasDe, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
 import type { Datos, DocumentoPdf } from "./core/types.js";
 
 /** Las hojas de movimientos: las que tengan cabeceras con «fecha» y «tipo» (puede haber una por año). */
@@ -116,12 +116,44 @@ function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable
   const avisos: string[] = [];
   const columnas = (fs: Record<string, unknown>[]) => [...new Set(fs.flatMap((f) => Object.keys(f)).filter((k) => k !== FILA && !k.startsWith("__EMPTY")))].map(normalizar).sort().join("|");
   const base = columnas(filas);
+  // Una hoja puede repetir filas de otra (todo el año y, aparte, un mes): una fila igual a otra de una hoja ya leída
+  // (misma fecha, tipo, ISIN, participaciones e importe) no se cuenta otra vez. Dentro de una misma hoja no se quita nada.
+  const col = columnasDe(Object.keys(filas[0] ?? {}).filter((k) => k !== FILA));
+  const claves = ["fecha", "tipo", col.isin ? "isin" : "producto", "participaciones", "importe"].map((c) => col[c]).filter(Boolean);
+  const clave = (f: Record<string, unknown>) =>
+    JSON.stringify(col.fecha && col.tipo ? claves.map((c) => f[c] ?? null) : Object.entries(f).filter(([k]) => k !== FILA && k !== "__rowNum__"));
+  // de cada fila, las veces que sale en la hoja leída que más la repite
+  const vistas = new Map<string, number>();
+  const anotar = (fs: Record<string, unknown>[]) => {
+    const n = new Map<string, number>();
+    for (const f of fs) n.set(clave(f), (n.get(clave(f)) ?? 0) + 1);
+    for (const [k, v] of n) vistas.set(k, Math.max(v, vistas.get(k) ?? 0));
+  };
+  anotar(filas);
   hojas.slice(1).forEach((h, i) => {
     const desde = FILA_JUNTA * (i + 1);
     const otras = leer(h, desde);
     if (columnas(otras) === base) {
-      filas.push(...otras);
+      const usadas = new Map<string, number>();
+      const repetidas: number[] = [];
+      const nuevas = otras.filter((f) => {
+        const k = clave(f);
+        const u = usadas.get(k) ?? 0;
+        if (u >= (vistas.get(k) ?? 0)) return true;
+        usadas.set(k, u + 1);
+        repetidas.push((f[FILA] as number) - desde);
+        return false;
+      });
+      const otrasHojas = hojas.slice(0, i + 1).map((x) => `«${x.nombre}»`).join(", ");
+      if (otras.length && !nuevas.length) {
+        avisos.push(`La hoja «${h.nombre}» repite filas que ya están en ${otrasHojas} (${otras.length === 1 ? "su única fila" : `sus ${otras.length} filas`}: misma fecha, tipo, ISIN, participaciones e importe) y no se lee, para no contar sus movimientos dos veces.`);
+        return;
+      }
+      filas.push(...nuevas);
+      anotar(nuevas);
       avisos.push(`El Excel tiene varias hojas de movimientos: «${h.nombre}» se lee con «${nombre}» como la misma cuenta; sus filas se citan como ${desde.toLocaleString("es-ES")} + su fila (la fila ${desde + 5} es su fila 5).`);
+      if (repetidas.length)
+        avisos.push(`De la hoja «${h.nombre}» ${repetidas.length === 1 ? "se ha quitado 1 fila que repetía" : `se han quitado ${repetidas.length} filas que repetían`} una de ${otrasHojas} (misma fecha, tipo, ISIN, participaciones e importe), para no contarla dos veces: ${repetidas.length === 1 ? "su fila" : "sus filas"} ${repetidas.join(", ")}.`);
     } else avisos.push(`La hoja «${h.nombre}» también parece de movimientos, pero con otras columnas que «${nombre}», y NO se lee: faltan sus movimientos. Guárdala como un fichero aparte y cárgalo también.`);
   });
   const nombreCuenta = wb.SheetNames.find((n) => !hojas.some((h) => h.nombre === n) && /cuenta|cliente|datos|info/i.test(n));

@@ -96,6 +96,19 @@ function columnaDe(cabecera: string, exacta: boolean, noEs = NO_ES): string | nu
   return null;
 }
 
+/** Columna lógica (fecha, tipo, importe…) → cabecera de la hoja que la lleva. */
+export function columnasDe(cabeceras: string[]): Record<string, string> {
+  const columnas: Record<string, string> = {};
+  for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]] as const) {
+    for (const c of cabeceras) {
+      if (Object.values(columnas).includes(c)) continue;
+      const logica = columnaDe(c, exacta, noEs);
+      if (logica && !columnas[logica]) columnas[logica] = c;
+    }
+  }
+  return columnas;
+}
+
 /** ¿Es esta fila la cabecera de una hoja de movimientos? Fecha, tipo y alguna cifra (importe, participaciones o precio). */
 export function esCabecera(celdas: unknown[]): boolean {
   const textos = Array.from(celdas, (c) => String(c ?? ""));
@@ -464,14 +477,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     avisos.push(...d.avisos);
   }
 
-  const columnas: Record<string, string> = {};
-  for (const [exacta, noEs] of [[true, NO_ES], [false, NO_ES], [false, NO_ES_ULTIMO_RECURSO]] as const) {
-    for (const c of cabeceras) {
-      if (Object.values(columnas).includes(c)) continue;
-      const logica = columnaDe(c, exacta, noEs);
-      if (logica && !columnas[logica]) columnas[logica] = c;
-    }
-  }
+  const columnas = columnasDe(cabeceras);
   const libres = () => cabeceras.filter((c) => !Object.values(columnas).includes(c));
   const colCambio = libres().find((c) => CAMBIO.includes(normalizar(c)));
   const colEur = libres().find((c) => IMPORTE_EUR.includes(normalizar(c)));
@@ -481,8 +487,8 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   const colOrigen = [columnas.retencion, ...otrasRetenciones].find((c) => c && esOrigen(c));
   let totalOrigen = 0;
   const filasOrigen: number[] = [];
-  const convertidas: { fila: number; divisa: string; eurPorUnidad: number }[] = [];
-  const splits: { fila: number; fecha: string | null; isin: string; producto: string; texto: string; q: number | null }[] = [];
+  const convertidas: { fila: number; divisa: string; eurPorUnidad: number; sinComprobar?: boolean }[] = [];
+  const splits: Split[] = [];
   const isinesMal = new Map<string, string>();
   const faltan = ["fecha", "tipo"].filter((c) => !columnas[c]);
   if (!columnas.importe && !(columnas.participaciones && columnas.precio)) faltan.push("importe (o participaciones y precio)");
@@ -688,7 +694,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
       const tc = colCambio ? Math.abs(aNumero(f[colCambio], undefined, formato) ?? 0) : 0;
       const factor = eur !== null && importe ? Math.abs(eur) / Math.abs(importe) : tc ? eurosPorUnidad(div, tc) : null;
       if (factor) {
-        convertidas.push({ fila, divisa: div, eurPorUnidad: factor });
+        convertidas.push({ fila, divisa: div, eurPorUnidad: factor, ...(!(eur !== null && importe) && !EUR_POR_UNIDAD[div] ? { sinComprobar: true } : {}) });
         importe = redondear2(importe * factor);
         if (precio !== null) precio *= factor;
         comision = redondear2(comision * factor);
@@ -732,6 +738,18 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   const descendente = bajan > suben;
   const s = descendente ? -1 : 1;
   movimientos.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : s * (a.fila - b.fila)));
+  // Un split en dos filas del mismo producto y día (una quita las viejas y otra pone las nuevas) es uno solo, de proporción nuevas / viejas.
+  for (const a of [...splits]) {
+    const mismo = splits.filter((b) => b.isin === a.isin && b.fecha === a.fecha);
+    const sale = mismo.find((b) => b.q !== null && b.q < 0);
+    const entra = mismo.find((b) => b.q !== null && b.q > 0);
+    if (mismo.length !== 2 || !sale || !entra || a !== sale) continue;
+    splits.splice(splits.indexOf(entra), 1);
+    sale.par = { fila: entra.fila, quitadas: -sale.q!, puestas: entra.q! };
+  }
+  // en orden de fechas, aunque la hoja vaya de lo más reciente a lo más antiguo: cada uno parte de las participaciones que dejó el anterior
+  const cuando = (x: Split) => x.fecha ?? "9999";
+  splits.sort((a, b) => (cuando(a) < cuando(b) ? -1 : cuando(a) > cuando(b) ? 1 : s * (a.fila - b.fila)));
   for (const sp of splits) avisos.push(aplicarSplit(sp, movimientos));
   if (convertidas.length) {
     const col = colEur ? `el importe en euros de la columna «${colEur}»` : `el tipo de cambio de la columna «${colCambio}»`;
@@ -739,6 +757,11 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     avisos.push(
       `Filas ${convertidas.map((c) => c.fila).join(", ")}: en otra divisa; se pasan a euros con ${col} de cada fila (fila ${ej.fila}: 1 ${ej.divisa} = ${ej.eurPorUnidad.toLocaleString("es-ES", { maximumFractionDigits: 6 })} €), también el precio, la comisión y la retención.`,
     );
+    const dudosas = convertidas.filter((c) => c.sinComprobar);
+    if (dudosas.length)
+      avisos.push(
+        `Filas ${dudosas.map((c) => c.fila).join(", ")}: en ${[...new Set(dudosas.map((c) => c.divisa))].join(", ")}, una divisa sin cambio de referencia, así que no se ha podido comprobar el sentido del tipo de cambio: se toma como euros por 1 ${dudosas[0].divisa} (1 ${dudosas[0].divisa} = ${dudosas[0].eurPorUnidad.toLocaleString("es-ES", { maximumFractionDigits: 6 })} €). Si en el fichero es al revés (1 € = x ${dudosas[0].divisa}), los importes en euros de esas filas están mal.`,
+      );
   }
   if (colOrigen && totalOrigen)
     avisos.push(
@@ -764,9 +787,9 @@ function participacionesAntes(movs: Movimiento[], isin: string, fecha: string): 
  * Un desdoblamiento (o contrasplit) multiplica las participaciones que había por la proporción y divide su precio:
  * el coste no cambia. La proporción sale del texto («4x1», «1:10») o, si no la dice, de la columna de participaciones.
  */
-function aplicarSplit(sp: { fila: number; fecha: string | null; isin: string; producto: string; texto: string; q: number | null }, movs: Movimiento[]): string {
+function aplicarSplit(sp: Split, movs: Movimiento[]): string {
   const quien = sp.producto && sp.producto !== sp.isin ? `${sp.producto} (${sp.isin})` : sp.isin;
-  const mal = `Fila ${sp.fila}: «${sp.texto}»`;
+  const mal = sp.par ? `Filas ${Math.min(sp.fila, sp.par.fila)} y ${Math.max(sp.fila, sp.par.fila)}: «${sp.texto}»` : `Fila ${sp.fila}: «${sp.texto}»`;
   const noFiarse = `las participaciones de ${quien || "ese producto"} pueden estar mal: no te fíes de su valor ni de su rentabilidad.`;
   if (!sp.fecha || !sp.isin) return `${mal} no tiene fecha o producto válidos y no se aplica; ${noFiarse}`;
   const h = participacionesAntes(movs, sp.isin, sp.fecha);
@@ -783,7 +806,10 @@ function aplicarSplit(sp: { fila: number; fecha: string | null; isin: string; pr
       como = `proporción ${m[1]}${m[0].includes(":") ? ":" : "x"}${m[2]} del texto`;
     }
   }
-  if (r === null && sp.q) {
+  if (r === null && sp.par) {
+    r = sp.par.puestas / sp.par.quitadas;
+    como = `una fila quita las ${sp.par.quitadas.toLocaleString("es-ES")} participaciones viejas y otra pone ${sp.par.puestas.toLocaleString("es-ES")} nuevas`;
+  } else if (r === null && sp.q) {
     // participaciones negativas: las que se quitan; en un contrasplit en positivo, las que quedan; si no, las que se añaden
     r = sp.q < 0 ? (h + sp.q) / h : contra ? sp.q / h : (h + sp.q) / h;
     como = sp.q < 0 ? "participaciones que se quitan, de su columna" : contra ? "participaciones que quedan, de su columna" : "participaciones que se añaden, de su columna";
@@ -795,10 +821,13 @@ function aplicarSplit(sp: { fila: number; fecha: string | null; isin: string; pr
     if (x.precio !== null) x.precio /= r;
   }
   const fmt = (x: number) => x.toLocaleString("es-ES", { maximumFractionDigits: 6 });
-  return `${mal} de ${quien}: ${contra ? "contrasplit" : "desdoblamiento"} (${como}); las ${fmt(h)} participaciones que había pasan a ${fmt(Math.round(h * r * 1e6) / 1e6)} y el coste no cambia. En las filas anteriores de ese producto, las participaciones se multiplican por ${fmt(r)} y el precio se divide entre ${fmt(r)}.`;
+  return `${mal} de ${quien}: ${contra || r < 1 ? "contrasplit" : "desdoblamiento"} (${como}); las ${fmt(h)} participaciones que había pasan a ${fmt(Math.round(h * r * 1e6) / 1e6)} y el coste no cambia. En las filas anteriores de ese producto, las participaciones se multiplican por ${fmt(r)} y el precio se divide entre ${fmt(r)}.`;
 }
 
 const EPS_SPLIT = 1e-6;
+
+/** Una fila de split; `par`, la otra fila del mismo split cuando viene en dos (una quita las viejas y otra pone las nuevas). */
+type Split = { fila: number; fecha: string | null; isin: string; producto: string; texto: string; q: number | null; par?: { fila: number; quitadas: number; puestas: number } };
 
 function divisa(v: unknown): string {
   const t = String(v ?? "").trim();
