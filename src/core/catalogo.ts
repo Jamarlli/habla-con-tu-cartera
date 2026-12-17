@@ -44,8 +44,33 @@ function lev(a: string, b: string): number {
 
 const VACIAS = new Set(["el", "la", "los", "las", "de", "del", "mi", "fondo", "que", "tengo", "en", "un", "una", "y", "eur", "acc", "index", "fund"]);
 
-/** «S&P» → «sp» antes de normalizar, para que no se pierda. */
-const norm = (s: string) => normalizar(s.replace(/&/g, ""));
+/** Palabras de una pregunta que no nombran ningún producto: no cuentan como «otro nombre». */
+const RELLENO = new Set(
+  "cuanto cuanta cuantos cuantas como cual cuales tal va van vale valen valor precio precios tiene tienes tenia llevo he ha has ido gane ganado perdido rentabilidad rendimiento posicion participaciones compre compra compras vendi venta ventas mis tu tus su sus ese esa este esta lo al por con sobre para hoy ahora actual cartera dinero euros invertido fondos producto todo toda todos todas parte mitad vender vendo vendiera quiero si comprar ganar gano perder pierdo".split(" "),
+);
+
+/** Gestoras y marcas: si la consulta nombra una que el producto no tiene, es otro producto («iShares MSCI World» no es el Fidelity). */
+const MARCAS = new Set(
+  "ishares blackrock amundi xtrackers dws spdr invesco lyxor vanguard fidelity carmignac vaneck wisdomtree hsbc ubs jpmorgan pimco nordea robeco schroders bnp pictet franklin templeton axa allianz natixis bestinver cobas azvalor magallanes myinvestor indexa santander bbva caixabank kutxabank ibercaja abante groupama candriam dpam eurizon ossiam deka comgest seilern fundsmith mutuactivos bankinter mapfre sabadell unicaja imantia horos metavalor trea gesconsult arcano".split(" "),
+);
+
+/** Nombres de bolsa: solo valen escritos igual («letra» no es «Xetra»). */
+const BOLSAS = new Set(["xetra", "nasdaq", "nyse", "euronext", "bme", "lse", "sibe"]);
+
+/** Clase, región y tipo dichos de forma coloquial. Se comparan con la ficha, no con el nombre. */
+const RASGOS: { rasgo: string; re: RegExp }[] = [
+  { rasgo: "clase:rv", re: /\b(renta variable|acciones|accion|bolsas?|equity|stocks?)\b/g },
+  { rasgo: "clase:rf", re: /\b(renta fija|bonos?|deuda|bond|bonds)\b/g },
+  { rasgo: "clase:mp", re: /\b(materias? primas?|commodities|oro|gold)\b/g },
+  { rasgo: "region:eeuu", re: /\b(eeuu|usa|us|estados unidos|americanos?|americanas?|estadounidenses?|norteamericanos?|norteamericanas?|s ?p 500)\b/g },
+  { rasgo: "region:europa", re: /\b(europa|europe|european|europeos?|europeas?|zona euro|euro stoxx)\b/g },
+  { rasgo: "region:global", re: /\b(global|globales|mundial|mundiales|world|acwi|all world)\b/g },
+  { rasgo: "tipo:indexado", re: /\b(indexados?|indexadas?|indice|gestion pasiva)\b/g },
+  { rasgo: "tipo:activa", re: /\b(gestion activa)\b/g },
+];
+
+/** «S&P» → «sp» y «EE. UU.» → «eeuu» antes de normalizar, para que no se pierdan. */
+const norm = (s: string) => normalizar(s.replace(/&/g, "")).replace(/\bee uu\b/g, "eeuu");
 
 function palabras(s: string): string[] {
   return norm(s)
@@ -53,31 +78,88 @@ function palabras(s: string): string[] {
     .filter((w) => w.length > 1 && !VACIAS.has(w));
 }
 
+/** Rasgos del producto: de su ficha y, si falta, de su nombre. */
+function rasgosDe(f: Ficha | null, nombre: string): Set<string> {
+  const out = new Set<string>();
+  const de = (familia: string, texto: string) => {
+    for (const x of RASGOS) if (x.rasgo.startsWith(familia) && new RegExp(x.re.source).test(texto)) out.add(x.rasgo);
+  };
+  const clase = norm(f?.clase ?? "");
+  if (clase) {
+    if (clase.startsWith("renta variable")) out.add("clase:rv");
+    else if (clase.startsWith("renta fija")) out.add("clase:rf");
+    else if (clase.startsWith("materia")) out.add("clase:mp");
+  } else de("clase", norm(nombre));
+  // «Global (cotizadas en EE. UU.)» es global: lo de dentro del paréntesis es un matiz
+  de("region", f?.region ? norm(f.region.replace(/\(.*?\)/g, "")) : norm(nombre));
+  const tipo = norm(f?.tipo ?? tipoPorNombre(nombre) ?? "");
+  if (/indexado/.test(tipo) || (tipo === "etf" && f?.indice && !/referencia/i.test(f.indice))) out.add("tipo:indexado");
+  if (/activa/.test(tipo)) out.add("tipo:activa");
+  return out;
+}
+
+export interface Parecido {
+  puntuacion: number; // 0..1
+  no_coincide: string[]; // palabras de la consulta que el producto no tiene (otra marca, otro nombre)
+  otra_marca: string[]; // gestoras o marcas de la consulta que no son las del producto
+}
+
 /**
- * Puntúa cuánto se parece `texto` a un instrumento (0..1), usando ISIN, nombre, alias y palabras clave.
+ * Cuánto se parece `texto` a un instrumento (0..1), usando ISIN, nombre, alias, palabras clave y los rasgos de su ficha.
  */
-export function puntuar(texto: string, isin: string, nombre: string, f: Ficha | null): number {
+export function parecido(texto: string, isin: string, nombre: string, f: Ficha | null): Parecido {
+  const nada = { puntuacion: 0, no_coincide: [], otra_marca: [] };
   const t = norm(texto);
-  if (!t) return 0;
+  if (!t) return nada;
   // ISIN, o el nombre entero (sin columna ISIN el «isin» es el nombre: «Fondo A»)
-  if (t.replace(/ /g, "") === norm(isin).replace(/ /g, "") || t === norm(nombre)) return 1;
+  if (t.replace(/ /g, "") === norm(isin).replace(/ /g, "") || t === norm(nombre)) return { ...nada, puntuacion: 1 };
   const consulta = palabras(texto);
-  if (!consulta.length) return 0;
-  const alias = (f?.alias ?? []).map(norm);
-  // El alias dentro de la frase vale si es casi toda la frase: «el de bonos» sí, «bonos high yield» no.
-  const cubre = (a: string) => palabras(a).length * 2 >= consulta.length;
-  if (alias.some((a) => a === t || (a.length > 3 && ` ${t} `.includes(` ${a} `) && cubre(a)))) return 0.95;
-  // Nombre y alias identifican el producto; las palabras clave (región, sector…) solo lo relacionan:
-  // «Japón» no es el MSCI World ni «Nvidia» el ETF de semiconductores, por eso pesan menos.
+  if (!consulta.length) return nada;
   const vocab = new Set([...palabras(nombre), ...(f?.alias ?? []).flatMap(palabras)]);
   const clave = new Set((f?.palabras_clave ?? []).flatMap(palabras));
+  const otra_marca = consulta.filter((w) => MARCAS.has(w) && !vocab.has(w));
+  // rasgos que pide la consulta, y las palabras que los dicen
+  const pedidos = RASGOS.filter((x) => new RegExp(x.re.source).test(t)).map((x) => x.rasgo);
+  const deRasgo = new Set(RASGOS.flatMap((x) => [...t.matchAll(x.re)].flatMap((m) => m[0].split(" "))));
+  const tiene = rasgosDe(f, nombre);
+  const familia = (r: string) => r.split(":")[0];
+  const choca = pedidos.some((r) => !tiene.has(r) && [...tiene].some((x) => familia(x) === familia(r)));
+  const alias = (f?.alias ?? []).map(norm);
   const parecida = (w: string, vs: Set<string>) =>
-    [...vs].some((v) => (w.length >= 4 && (v.startsWith(w) || w.startsWith(v)) && Math.min(v.length, w.length) >= 4) || (w.length >= 5 && lev(w, v) <= 1));
+    !BOLSAS.has(w) &&
+    [...vs].some(
+      (v) =>
+        !BOLSAS.has(v) &&
+        ((w.length >= 4 && (v.startsWith(w) || w.startsWith(v)) && Math.min(v.length, w.length) >= 4) ||
+          (w.length >= 5 && w[0] === v[0] && lev(w, v) <= 1) ||
+          // «semis» → semiconductores
+          (w.length >= 5 && w.endsWith("s") && v.startsWith(w.slice(0, -1)))),
+    );
+  // Nombre y alias identifican el producto; las palabras clave (región, sector…) solo lo relacionan:
+  // «Japón» no es el MSCI World ni «Nvidia» el ETF de semiconductores, por eso pesan menos.
   let aciertos = 0;
+  const sueltas: string[] = [];
   for (const w of consulta) {
     if (vocab.has(w)) aciertos += 1;
     else if (parecida(w, vocab)) aciertos += 0.8;
     else if (clave.has(w) || parecida(w, clave)) aciertos += 0.4;
+    else if (!RELLENO.has(w) && !deRasgo.has(w)) sueltas.push(w);
   }
-  return Math.min(0.9, aciertos / consulta.length) * (consulta.length === 1 ? 1 : 0.95);
+  const no_coincide = [...new Set([...otra_marca, ...sueltas])];
+  if (!no_coincide.length && !choca) {
+    // El alias dentro de la frase vale si es casi toda la frase: «el de bonos» sí, «bonos high yield» no.
+    const cubre = (a: string) => palabras(a).length * 2 >= consulta.length;
+    if (alias.some((a) => a === t || (a.length > 3 && ` ${t} `.includes(` ${a} `) && cubre(a)))) return { puntuacion: 0.95, no_coincide, otra_marca };
+    // Solo clase, región o tipo («el de EE. UU.», «renta variable», «el indexado»): valen los que los tienen todos.
+    if (pedidos.length && consulta.every((w) => deRasgo.has(w) || RELLENO.has(w)))
+      return { puntuacion: pedidos.every((r) => tiene.has(r)) ? 0.7 : 0, no_coincide, otra_marca };
+  }
+  let p = Math.min(0.9, aciertos / consulta.length) * (consulta.length === 1 ? 1 : 0.95);
+  // Otra gestora o una clase o región distinta: es otro producto, como mucho «relacionado por tema».
+  if (otra_marca.length || choca) p = Math.min(p, 0.3);
+  return { puntuacion: p, no_coincide, otra_marca };
+}
+
+export function puntuar(texto: string, isin: string, nombre: string, f: Ficha | null): number {
+  return parecido(texto, isin, nombre, f).puntuacion;
 }
