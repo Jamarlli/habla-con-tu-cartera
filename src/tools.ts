@@ -20,7 +20,7 @@ const fmt = (f: string) => f.split("-").reverse().join("-");
 export const REGLAS =
   "Reglas: toda cifra sobre la cartera tiene que salir de una herramienta: antes de sumar, restar o calcular, busca la herramienta que la da (pide el dato, no lo calcules entre cifras de dos herramientas). " +
   'Si aun así das una cifra o un dato que no sale de ninguna herramienta (una cuenta tuya, algo de internet o de lo que sabes), dilo en la misma frase: "esto lo he calculado yo", "según [web], no de tus datos", "es conocimiento general". ' +
-  "Di siempre la fecha de los precios, de qué fuente salen y si es oficial. Todas las herramientas valoran cada producto con su cierre de mercado en la fecha de las cifras o el último anterior (si no lo hay, con el precio de su última operación, y lo dicen), así que dan la misma cifra para la misma fecha. Si una dice completo: false o que las fuentes no han respondido, no des esas cifras como definitivas ni las estimes tú: dilo y vuelve a llamar. " +
+  "Di siempre la fecha de los precios, de qué fuente salen y si es oficial. Todas valoran cada producto con su cierre de mercado de esa fecha o el anterior (si no lo hay, con el de su última operación, y lo dicen). Si una dice completo: false o que las fuentes no responden, dilo y vuelve a llamar; no lo estimes tú. " +
   "Si ninguna herramienta da un dato de la cartera, di que no lo tienes. " +
   "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 
