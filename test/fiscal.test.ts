@@ -1,7 +1,7 @@
 // Fiscalidad (cuota orientativa, recompra de valores homogéneos), simulate_sale a precio de mercado y avisos de fin de datos.
 import { describe, expect, it } from "vitest";
 import { cartera, carteraReto, excel, llamar } from "./ayuda.js";
-import { baseAhorro, cuotaAhorro } from "../src/core/fiscal.js";
+import { baseAhorro, compensarAños, cuotaAhorro } from "../src/core/fiscal.js";
 import { Precios } from "../src/precios/index.js";
 import type { Fetch } from "../src/precios/red.js";
 import { ejecutarV2 } from "../src/tools-v2.js";
@@ -43,6 +43,12 @@ describe("ganancias realizadas: recompra y cuota (data/reto)", () => {
     expect(r.datos.supuestos_irpf).toMatch(/19 % hasta 6.000/);
     expect(r.avisos.join(" ")).toMatch(/art\. 33\.5\.g/);
     expect(r.avisos.join(" ")).toMatch(/Los datos llegan hasta el 30-10-2026; no se conocen movimientos posteriores/);
+  });
+
+  it("vender todo integra los 8,07 € del Vanguard U.S. 500 que no computaron", async () => {
+    const r = llamar(await carteraReto(), "simulate_sale", { isin: "todo" });
+    expect(r.datos.perdida_de_recompra_que_se_integraria_eur).toBe(-8.07);
+    expect(r.datos.irpf_orientativo.venta_simulada_ganancia_computable_eur).toBe(Math.round((r.datos.ganancia_estimada_eur - 8.07) * 100) / 100);
   });
 
   it("un año sin datos lo dice, en vez de dar 0 sin más", async () => {
@@ -174,5 +180,89 @@ describe("avisos de fin de datos y comisiones", () => {
     expect(r.datos.comisiones_de_compraventa_eur).toBe(28);
     expect(r.datos.comisiones_totales_eur).toBe(28);
     expect(r.avisos.join(" ")).toMatch(/28 € de comisiones dentro de 14 compras y ventas/);
+  });
+});
+
+describe("recompra: la pérdida se integra el año en que se venden las recompradas", () => {
+  const filas = [ing("2025-01-02", 10000), compra("2025-01-10", ETF, 10, 100), venta("2025-06-01", ETF, 10, 80), compra("2025-06-15", ETF, 10, 80)];
+  it("vendidas en el año siguiente: no computa en 2025 y resta en 2026", () => {
+    const c = cartera(excel([...filas, venta("2026-03-01", ETF, 10, 90), ing("2026-06-01", 1)]));
+    const r = llamar(c, "get_realized_gains", {});
+    expect(r.datos.ventas.map((v: any) => [v.fecha, v.ganancia_eur, v.perdida_no_computable_eur])).toEqual([["2025-06-01", -200, -200], ["2026-03-01", 100, 0]]);
+    const [f25, f26] = r.datos.fiscal_por_anio;
+    expect(f25).toMatchObject({ anio: 2025, ganancias_computables_eur: 0, base_del_ahorro_eur: 0, cuota_irpf_orientativa_eur: 0 });
+    expect(f26).toMatchObject({ anio: 2026, perdidas_de_recompra_que_se_integran_eur: -200, ganancias_computables_eur: -100, base_del_ahorro_eur: 0, cuota_irpf_orientativa_eur: 0 });
+    expect(f26.pendiente_de_compensar).toEqual([{ anio: 2026, de: "pérdidas patrimoniales", importe_eur: -100, hasta_anio: 2030 }]);
+    expect(r.avisos.join(" ")).toMatch(/200,00 € de la pérdida del 01-06-2025 no computan en 2025: .* vendidas el 01-03-2026; esa pérdida se integra en 2026/);
+  });
+
+  it("si siguen en cartera, sigue diferida; al simular la venta se integra", () => {
+    const c = cartera(excel([...filas, ing("2026-06-01", 1)]));
+    const r = llamar(c, "get_realized_gains", {});
+    expect(r.datos.fiscal_por_anio[0]).toMatchObject({ anio: 2025, ventas_perdida_no_computable_eur: -200, ganancias_computables_eur: 0 });
+    expect(r.datos.fiscal_por_anio[0].perdidas_de_recompra_que_se_integran_eur).toBeUndefined();
+    const s = llamar(c, "simulate_sale", { isin: ETF, precio: 90 });
+    // +100 de la venta simulada y −200 que se integran: −100, cuota 0
+    expect(s.datos).toMatchObject({ ganancia_estimada_eur: 100, perdida_de_recompra_que_se_integraria_eur: -200 });
+    expect(s.datos.irpf_orientativo).toMatchObject({ anio: 2026, venta_simulada_ganancia_computable_eur: -100, base_del_ahorro_eur: 0, cuota_irpf_orientativa_eur: 0 });
+    expect(s.avisos.join(" ")).toMatch(/se integrarían 200,00 € de pérdidas de ventas anteriores/);
+  });
+
+  it("una homogénea solo sirve a una venta", () => {
+    // dos ventas con pérdida y una sola recompra de 10: difiere la primera, no las dos
+    const c = cartera(excel([ing("2025-01-02", 10000), compra("2025-01-10", ETF, 20, 100), venta("2025-06-01", ETF, 10, 80), venta("2025-06-02", ETF, 10, 80), compra("2025-06-15", ETF, 10, 80)]));
+    const r = llamar(c, "get_realized_gains", {});
+    expect(r.datos.ventas.map((v: any) => v.perdida_no_computable_eur)).toEqual([-200, 0]);
+    expect(r.datos.fiscal_por_anio[0]).toMatchObject({ ganancias_computables_eur: -200, base_del_ahorro_eur: 0 });
+    // las 5 que quedan tras la primera venta la cubren a medias y se integran al venderlas al día siguiente
+    const d = cartera(excel([ing("2025-01-02", 10000), compra("2025-05-10", ETF, 15, 100), venta("2025-06-01", ETF, 10, 80), venta("2025-06-02", ETF, 5, 80)]));
+    const rd = llamar(d, "get_realized_gains", {});
+    expect(rd.datos.ventas.map((v: any) => v.perdida_no_computable_eur)).toEqual([-100, 0]);
+    expect(rd.datos.fiscal_por_anio[0]).toMatchObject({ ventas_perdida_no_computable_eur: -100, perdidas_de_recompra_que_se_integran_eur: -100, ganancias_computables_eur: -300 });
+  });
+});
+
+describe("compensación entre años con lo que hay en los datos (art. 49 LIRPF)", () => {
+  it("la pérdida de un año resta de las ganancias de los 4 siguientes", () => {
+    const c = cartera(excel([ing("2025-01-02", 10000), compra("2025-01-10", ETF, 10, 100), venta("2025-03-01", ETF, 10, 70), compra("2025-09-01", ETF, 10, 100), venta("2026-03-01", ETF, 10, 150)]));
+    const [f25, f26] = llamar(c, "get_realized_gains", {}).datos.fiscal_por_anio;
+    expect(f25).toMatchObject({ ganancias_computables_eur: -300, base_del_ahorro_eur: 0, pendiente_de_compensar: [{ anio: 2025, importe_eur: -300, hasta_anio: 2029 }] });
+    expect(f26).toMatchObject({ ganancias_computables_eur: 500, compensado_de_anios_anteriores: [{ anio: 2025, importe_eur: 300 }], base_del_ahorro_eur: 200, cuota_irpf_orientativa_eur: 38 });
+    expect(f26.pendiente_de_compensar).toBeUndefined();
+    expect(llamar(c, "get_realized_gains", { anio: 2026 }).avisos.join(" ")).toMatch(/En 2026 se compensan 300,00 € de pérdidas patrimoniales de 2025/);
+  });
+
+  it("con los dividendos, hasta el 25 %, en el año y en los siguientes", () => {
+    const div = (f: string, x: number) => [f, "Dividendo", ETF, "VanEck", "", "", "EUR", x, 0, 0];
+    const c = cartera(
+      excel([ing("2025-01-02", 10000), compra("2025-01-10", ETF, 10, 100), div("2025-02-01", 100), venta("2025-03-01", ETF, 10, 70), compra("2025-09-01", ETF, 10, 100), div("2026-02-01", 400), venta("2026-03-01", ETF, 10, 120)]),
+    );
+    const [f25, f26] = llamar(c, "get_realized_gains", {}).datos.fiscal_por_anio;
+    // 2025: −300 de pérdidas, 25 de ellas contra los 100 de dividendos; quedan −275
+    expect(f25).toMatchObject({ compensado_entre_ganancias_y_dividendos_eur: 25, base_del_ahorro_eur: 75, pendiente_de_compensar: [{ anio: 2025, importe_eur: -275 }] });
+    // 2026: 200 contra las ganancias y 75 contra los dividendos (tope del 25 % de 400 = 100)
+    expect(f26).toMatchObject({ compensado_de_anios_anteriores: [{ anio: 2025, importe_eur: 275 }], base_del_ahorro_eur: 325, cuota_irpf_orientativa_eur: 61.75 });
+  });
+
+  it("pasados 4 años la pérdida ya no compensa", () => {
+    const [, y] = compensarAños([{ anio: 2020, gp: -100, rcm: 0 }, { anio: 2025, gp: 100, rcm: 0 }]);
+    expect(y.base).toBe(100);
+    expect(y.caducadas).toEqual([{ anio: 2020, tipo: "gp", importe: -100 }]);
+    expect(compensarAños([{ anio: 2020, gp: -100, rcm: 0 }, { anio: 2024, gp: 100, rcm: 0 }])[1].base).toBe(0);
+  });
+});
+
+describe("retenciones en fila aparte (tipo «Retención», como en Degiro)", () => {
+  it("cuentan en el IRPF orientativo del año de la fila", () => {
+    const c = cartera(
+      excel([
+        ing("2025-01-02", 5000),
+        compra("2025-01-10", ETF, 10, 100),
+        ["2025-03-01", "Dividendo", ETF, "VanEck", "", "", "EUR", 100, 0, 0],
+        ["2025-03-01", "Retención", ETF, "VanEck", "", "", "EUR", 19, 0, 0],
+      ]),
+    );
+    const f = llamar(c, "get_realized_gains", {}).datos.fiscal_por_anio[0];
+    expect(f).toMatchObject({ anio: 2025, dividendos_eur: 100, cuota_irpf_orientativa_eur: 19, retenciones_eur: 19, diferencia_a_pagar_en_la_renta_eur: 0 });
   });
 });
