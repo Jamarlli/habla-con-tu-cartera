@@ -313,9 +313,11 @@ describe("capturas (load_positions)", () => {
   });
 
   it("sin precio de mercado, la posición del resumen va con el de su última operación", async () => {
-    await ejecutarV2(ctx, "load_positions", captura("A"));
+    const l = (await ejecutarV2(ctx, "load_positions", captura("A"))) as any;
+    expect(l.avisos.join(" ")).toMatch(/no se han podido comparar las participaciones con el valor de: Banco Santander\./);
     const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-12-04", solo_resumen: true })) as any;
-    expect(r.datos.resumen.posiciones).toEqual([{ isin: "ES0113900J37", producto: "Banco Santander", participaciones: 100, precio_eur: 11, fecha_precio: null, precio_de: "ultima_operacion", valor_eur: 1100 }]);
+    expect(r.datos.resumen.posiciones).toEqual([{ isin: "ES0113900J37", producto: "Banco Santander", participaciones: 100, precio_eur: 11, fecha_precio: "2026-11-30", precio_de: "ultima_operacion", valor_eur: 1100 }]);
+    expect(r.datos.resumen).toMatchObject({ efectivo_eur: 50, traspasos_en_curso_eur: 0, valor_final_eur: 1150 });
   });
 
   it("sin ninguna fuente de precios, get_price_history da el de la última operación", async () => {

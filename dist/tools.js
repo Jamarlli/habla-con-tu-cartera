@@ -109,7 +109,7 @@ export class Cartera {
             for (const p of k.posiciones) {
                 this.deCaptura.set(p.isin, { tipo: p.tipo && { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" }[p.tipo], mercado: p.mercado });
                 this.avisosCapturas.push(`${p.producto} (${p.isin}) viene de la captura de ${k.cuenta} del ${k.fecha}: su coste es su valor ese día (${p.valor_eur} €), no el coste fiscal real, así que la ganancia y la retención de una venta no son las fiscales.` +
-                    (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${p.ganancia_previa_eur} €.` : ""));
+                    (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${Math.round(p.ganancia_previa_eur * 100) / 100} €.` : ""));
             }
         // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
         this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));

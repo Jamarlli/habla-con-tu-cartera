@@ -90,6 +90,7 @@ function foto(e) {
     return {
         q,
         precioHoja: new Map([...e.precios].map(([k, v]) => [k, v.precio])),
+        fechaHoja: new Map([...e.precios].map(([k, v]) => [k, v.fecha])),
         efectivo: e.efectivo,
         enCurso: suma(e.enTransito.map(valorEnCurso)),
         entra: e.aportaciones - e.retiradas - e.retenciones,
@@ -190,7 +191,7 @@ export async function historia(c, precios, desde, hasta) {
             producto: c.final.productos.get(isin) ?? isin,
             participaciones: Math.round(q * 1e6) / 1e6,
             precio_eur: Math.round(precio * 1e6) / 1e6,
-            fecha_precio: p?.fecha ?? null,
+            fecha_precio: p?.fecha ?? fin.fechaHoja.get(isin) ?? null,
             precio_de: p ? "mercado" : "ultima_operacion",
             valor_eur: eur(q * precio),
         };
@@ -287,6 +288,8 @@ export function valorHistorico(c, h, pedida) {
                 valor_inicial_eur: h.inicial,
                 valor_final_eur: ult.valor_eur,
                 posiciones: h.posiciones,
+                efectivo_eur: ult.efectivo_eur,
+                traspasos_en_curso_eur: ult.traspasos_en_curso_eur,
                 aportado_neto_en_el_periodo_eur: ult.aportado_neto_eur,
                 ...desglose(h, ult.valor_eur),
                 rentabilidad_twr_pct: pct(ult.indice_twr / 100 - 1),

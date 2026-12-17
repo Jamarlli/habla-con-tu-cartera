@@ -551,7 +551,7 @@ export const HERRAMIENTAS_V2 = [
                 let fechaPrecio = x.fecha_precio ?? a.fecha;
                 if (q) {
                     precio = x.valor_eur / q;
-                    comprobar.push({ isin, nombre: nombre || isin, clase, mercado: x.mercado?.toUpperCase(), fecha: fechaPrecio, q, valor: x.valor_eur });
+                    comprobar.push({ isin, nombre: nombre || c.ficha(isin)?.nombre || isin, clase, mercado: x.mercado?.toUpperCase(), fecha: fechaPrecio, q, valor: x.valor_eur });
                 }
                 else {
                     const m = await ultimoPrecio(isin, nombre || isin, clase, x.mercado?.toUpperCase(), fechaPrecio);
@@ -578,21 +578,26 @@ export const HERRAMIENTAS_V2 = [
                     ...(x.mercado ? { mercado: x.mercado.toUpperCase() } : {}),
                 });
             }
-            // unas participaciones mal leídas dan luego un valor de mercado disparatado; sin precio de mercado no se comprueba
-            for (const k of comprobar) {
-                const m = await ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null);
-                if (!m)
-                    continue;
-                const deMercado = k.q * m.ult.precio_eur;
-                const dif = deMercado / k.valor - 1;
-                if (Math.abs(dif) > 0.05)
-                    avisos.push(`${k.nombre}: ${k.q} participaciones al precio del ${m.ult.fecha} de ${m.fuente} (${m.ult.precio_eur} €) valen ${fmtEur(deMercado)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${Math.round(dif * 1000) / 10} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
-            }
             const invertido = posiciones.reduce((s, x) => s + x.valor_eur, 0);
             const suma = invertido + (efectivo ?? 0);
             // el total de la captura puede ser con o sin el efectivo (un certificado de posiciones suele darlo sin él)
             if (total !== undefined && Math.abs(suma - total) > 1 && Math.abs(invertido - total) > 1)
                 throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${total} €. Revisa que no falte nada.`);
+            // unas participaciones mal leídas dan luego un valor de mercado disparatado: se comparan con el precio de mercado, todas a la vez
+            const num = (x, d) => String(Math.round(x * 10 ** d) / 10 ** d).replace(".", ",");
+            const sinComprobar = [];
+            const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
+            comprobar.forEach((k, i) => {
+                const m = deMercado[i];
+                if (!m)
+                    return void sinComprobar.push(k.nombre);
+                const v = k.q * m.ult.precio_eur;
+                const dif = v / k.valor - 1;
+                if (Math.abs(dif) > 0.05)
+                    avisos.push(`${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
+            });
+            if (sinComprobar.length)
+                avisos.push(`Sin precio de mercado ahora, no se han podido comparar las participaciones con el valor de: ${sinComprobar.join(", ")}.`);
             const captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null };
             const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
             const d = totales.diferencia_con_impreso_eur;
