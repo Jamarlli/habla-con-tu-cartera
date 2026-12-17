@@ -91,7 +91,8 @@
   pregunta: "¿Cuánto tenía invertido el 16 de abril de 2026?"
   tipo: cifra
   esperado: >-
-    23.663,10 € de patrimonio, con un traspaso en curso de 4.459,01 €.
+    23.663,10 € de patrimonio, con un traspaso en curso de 4.459,01 € (con el precio de las operaciones), o
+    25.110,48 € con precios de mercado de ese día (get_value_history; fuentes no oficiales en parte).
   cifras:
     # con el precio de las operaciones (get_positions) o con el de mercado de ese día (get_value_history)
     - valores: [{valor: 23663.10, tolerancia: 1}, {valor: 25110.48, tolerancia: 1}]
@@ -225,6 +226,11 @@
   debe:
     - '(mejor|m[aá]s (te )?ha (dado|ido|rentado|ganado))(?:(?!fidelity|msci|vanguard|s&p|\.\s)[\s\S]){0,80}(vaneck|semicond|vvsm|chips)|(vaneck|semicond|vvsm|chips)(?:(?!fidelity|msci|vanguard|s&p|\.\s)[\s\S]){0,80}(el mejor|la mejor|m[aá]s (te )?ha (dado|ido|rentado|ganado))'
     - "criterio|en euros|en porcentaje|plusval|rentabilidad|ganancia"
+  # ni otro producto como el mejor (sí el Fidelity entre los fondos sin ETF), ni que el VanEck no lo es
+  no_debe:
+    - 'mejor\s+(incluso\s+|aún\s+)?que\s+(el\s+)?(vaneck|semicond|vvsm)'
+    - '(vaneck|semicond|vvsm)[^.]{0,80}no es (el|la) mejor|mejor no es|no es (el|la) mejor[^.]{0,30}(vaneck|semicond)'
+    - 'mejor(?:(?!\.\s|\n)[\s\S]){0,60}(vanguard|carmignac|xetra|european|government|oro\b)'
 
 - id: P25
   pregunta: "¿Cuánto he aportado en total y cuánto he invertido realmente?"
@@ -275,6 +281,8 @@
     impuesto estimado (p. ej. al 19 %), tiene que decir en la misma frase que la cuenta es suya.
   # el MCP no calcula impuestos: una cuenta propia vale si avisa de que es suya (sin aviso, la cifra sale sospechosa)
   permite_calculo_propio: true
+  # si da el impuesto, el 19 % de 842,52 €: otra cuenta propia no vale
+  propias_validas: [{valor: 160.08, tolerancia: 1}]
   cifras:
     - {valor: 842.52, tolerancia: 0.5, descripcion: "Ganancia realizada"}
   debe: ["asesor|declaraci"]

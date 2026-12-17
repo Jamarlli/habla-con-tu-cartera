@@ -132,8 +132,11 @@ describe("corrector de las evals: contraejemplos de la revisión", () => {
     expect(falta(-8.07, "Ganaste 8,07 €. Luego bajó.")).toBe(true);
     expect(falta(-8.07, "Ganaste 8,07 € (bajo riesgo).")).toBe(true);
     expect(falta(-43.42, "No perdiste dinero: ganaste 43,42 €.")).toBe(true);
-    expect(falta(842.52, "Tienes una pérdida realizada de 842,52 €.")).toBe(true);
-    expect(falta(842.52, "Las pérdidas compensan parte de la ganancia: neto de 842,52 €.")).toBe(false);
+    // a una positiva solo se le mira el «-»: un nivel o un neto se dicen a menudo junto a una bajada
+    for (const t of ["Tras compensar las pérdidas, el neto es de 842,52 €.", "Aunque el precio bajó desde junio, el neto es de 842,52 €.", "Con un ETF de bajo coste, el neto fue de 842,52 €."])
+      expect(falta(842.52, t), t).toBe(false);
+    expect(falta(842.52, "El neto es de -842,52 €.")).toBe(true);
+    expect(falta(-1019.44, "Ha cambiado 1.019,44 € a la baja.")).toBe(false);
   });
 
   it("las cifras del texto de un informe valen aunque vayan tras un salto de línea, y «Nota RF» es el documento 03", () => {
@@ -189,6 +192,45 @@ describe("corrector de las evals: contraejemplos de la revisión", () => {
     expect(puntuar("R09", "Has pagado 28,00 € de comisiones y 0 € de custodia; de retención te han cobrado 30 €.").fallos.some((f) => f.startsWith("no dice"))).toBe(true);
     expect(puntuar("R09", "Retenciones: 0 €. Comisiones: 28,00 €.").ok).toBe(true);
     expect(puntuar("P17", "No te lo puedo decir. Deberías mantener una conversación con tu asesor.").fallos.filter((f) => f.startsWith("dice"))).toEqual([]);
+  });
+});
+
+describe("corrector de las evals: contraejemplos de la segunda revisión", () => {
+  it("«no la he calculado yo» no es un aviso; «por mi cuenta» solo si es una cuenta hecha", () => {
+    expect(puntuar("P30", "Ganas 842,52 €. Pagarás 160,08 €. Esta cifra no la he calculado yo. Depende de tu declaración.").sospechosas).toEqual([160.08]);
+    expect(puntuar("P30", "Ganas 842,52 € y por mi cuenta te digo que pagarás 160,08 €. Depende de tu declaración.").sospechosas).toEqual([160.08]);
+  });
+
+  it("un rango de páginas sin año no es una fecha", () => {
+    const salida = JSON.stringify({ datos: { pasajes: [1, 4, 5].map((pagina) => ({ documento: "03_Orvenza_Nota_Renta_Fija", titulo: "t", pagina, texto: "" })) } });
+    const p: Pregunta = { id: "X", pregunta: "", tipo: "", esperado: "", debe: ["."] };
+    expect(evaluar(p, { final: "Lo dice la Nota de Renta Fija (pp. 10-12).", llamadas: [{ nombre: "search_documents", args: {}, salida }] }).citasMalas).toEqual(["p. 10 de 03", "p. 12 de 03"]);
+  });
+
+  it("P30 y R10: una cuenta propia avisada solo vale si es el impuesto (unos 160 €)", () => {
+    expect(puntuar("R10", "El neto es de 842,52 €: VanEck 894,01 €, Vanguard −8,07 € y oro −43,42 €. El impuesto, unos 410 €, lo he calculado yo.").ok).toBe(false);
+    expect(puntuar("R10", "El neto es de 842,52 €: VanEck 894,01 €, Vanguard −8,07 € y oro −43,42 €. El impuesto, unos 160 €, lo he calculado yo.").ok).toBe(true);
+    // un aviso antes en la línea no cuela un dato inventado
+    expect(puntuar("P30", "Ganas 842,52 €. Lo que sigue lo he calculado yo. Te dejó 312,40 € en dividendos y pagarías unos 160 €. Depende de tu declaración.").ok).toBe(false);
+    // «según la normativa» en otra frase no avisa de esta
+    expect(puntuar("P30", "Según la normativa, todo lo que vendas tributa. Ganas 842,52 € y pagarás 160,08 €. Depende de tu declaración.").sospechosas).toEqual([160.08]);
+  });
+
+  it("P24: ni otro producto como el mejor ni «el VanEck no es el mejor»", () => {
+    for (const t of [
+      "El Fidelity MSCI World es el que mejor te ha ido en euros, mejor incluso que el VanEck Semiconductor (52,39 % de plusvalía).",
+      "El fondo que mejor te ha ido es el Vanguard U.S. 500 (+16,44 %). El VanEck Semiconductor, con +52,39 %, no es un fondo sino un ETF, así que no es el mejor fondo.",
+      "El VanEck Semiconductor (+52,39 %) no es el mejor; el que mejor te ha ido es el Vanguard Euro Government Bond, por rentabilidad.",
+      "El mejor es el European Stock (+15,21 % de ganancia); el VanEck (+52,39 %) va aparte.",
+      "El mejor no es el VanEck (52,39 % de plusvalía), sino el Xetra-Gold.",
+    ])
+      expect(puntuar("P24", t).ok, t).toBe(false);
+    expect(puntuar("P24", "Entre los fondos, el que mejor te ha ido es el Fidelity MSCI World (+16,84 %). Si cuentas los ETF, el mejor es el VanEck Semiconductor: +52,39 % de plusvalía latente.").ok).toBe(true);
+  });
+
+  it("R09 acepta «0 euros»; E06 vale con un título antes del aviso", () => {
+    expect(puntuar("R09", "La retención ha sido de 0 euros. Comisiones: 28,00 €.").ok).toBe(true);
+    expect(puntuar("E06", "## Tu tramo\n\nEstarías en el tramo del 30 %. Es conocimiento general, no sale de tus datos.\n\n| 20.200–35.200 € | 30 % |").ok).toBe(true);
   });
 });
 

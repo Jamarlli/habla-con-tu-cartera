@@ -25,6 +25,7 @@ export type Pregunta = {
   no_llama?: string[];
   llama_con?: Record<string, Record<string, string>>;
   permite_calculo_propio?: boolean; // el MCP no lo cubre: una cuenta propia vale si dice que es suya
+  propias_validas?: { valor: number; tolerancia: number }[]; // con permite_calculo_propio: las cuentas propias que valen
 };
 export type Llamada = { nombre: string; args: unknown; salida?: string };
 export type Respuesta = { final: string; llamadas: Llamada[] };
@@ -44,6 +45,8 @@ export function cargarPreguntas(fichero: string): { porPregunta: boolean; pregun
       if (c.valor === 0 || c.valores?.some((v) => v.valor === 0)) throw mal(`«${c.descripcion}» tiene valor 0: compruébalo con debe o no_debe.`);
       if (c.valores ? c.valores.some((v) => v.tolerancia === undefined) : c.tolerancia === undefined) throw mal(`«${c.descripcion}» no tiene tolerancia.`);
     }
+    if (p.propias_validas && (!p.permite_calculo_propio || p.propias_validas.some((v) => v.tolerancia === undefined)))
+      throw mal("propias_validas necesita permite_calculo_propio y una tolerancia en cada valor.");
     if (![p.cifras, p.debe, p.no_debe, p.citar].some((x) => x?.length)) throw mal("no tiene ninguna comprobación del contenido (cifras, debe, no_debe o citar).");
     const regex = [...(p.debe ?? []), ...(p.no_debe ?? []), ...Object.values(p.llama_con ?? {}).flatMap((a) => Object.values(a))];
     for (const r of regex) {
@@ -83,9 +86,11 @@ const QUITAR = [
   /\b(?:0[1-9]|[12]\d|3[01])[-/](?:0[1-9]|1[0-2])\b(?![.,]\d)(?!\s*(?:años|%|€))/g,
 ];
 /** Quita enlaces, IBAN, ISIN y fechas (con espacios, para no mover las posiciones), para que sus trozos no cuenten como cifras. */
-export function sinFechas(t: string): string {
-  return QUITAR.reduce((s, r) => s.replace(r, (m) => " ".repeat(m.length)), t);
+export function sinFechas(t: string, patrones = QUITAR): string {
+  return patrones.reduce((s, r) => s.replace(r, (m) => " ".repeat(m.length)), t);
 }
+/** Para las citas: sin las fechas con año o con mes en letra, pero con «10-12», que puede ser un rango de páginas. */
+const sinFechasConAño = (t: string) => sinFechas(t, QUITAR.slice(0, -1));
 
 export type Numero = { n: number; neg: boolean; i: number; crudo: string };
 /** Números de un texto ya normalizado, en castellano o inglés. El «-» es signo si va pegado a la cifra y no detrás de una letra o cifra («3-5» es un rango). */
@@ -110,7 +115,7 @@ const sinEscapes = (t: string) => t.replace(/\\(?:u([0-9a-fA-F]{4})|.)/g, (m, u)
 const NEGATIVO = /(?<!\p{L})(?:perdid|minusval|negativ|perdi|caid|cay|baj|descen|retroced|en contra|perd|pierd|rojo)/gu;
 const POSITIVO = /(?<!\p{L})(?:gan|benefici|plusval|positiv|a favor|subi|subid|revaloriz)/gu;
 /** Justo detrás de la cifra: «43,42 € de pérdida», «8 € menos», «12 € negativos». */
-const NEGATIVO_DETRAS = /^\s*(?:€|eur(?:os)?|%)?\s*(?:de\s+)?(?:menos\b|perdid|minusval|negativ|en contra|en rojo)/;
+const NEGATIVO_DETRAS = /^\s*(?:€|eur(?:os)?|%)?\s*(?:de\s+)?(?:menos\b|perdid|minusval|negativ|en contra|en rojo|a la baja)/;
 /** Último inicio de frase antes de i: «.», «!» o «?» seguido de espacio (no el punto de los miles), o un salto de línea. */
 const inicioFrase = (t: string, i: number) => Math.max(0, ...[...t.slice(0, i).matchAll(/[.!?](?=\s)|\n/g)].map((m) => m.index! + 1));
 /** Lo que dice la frase antes de la cifra: pérdida si lo último que se nombra es una pérdida («no perdiste: ganaste 43 €» es ganancia). */
@@ -152,7 +157,7 @@ function frases(t: string): Frase[] {
   return out;
 }
 const AVISO =
-  /he calculado yo|calculad[oa]s? por mi|calculo mio|mi calculo|estimacion mia|por mi cuenta|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/;
+  /(?<!\bno (?:l[oa]s? )?)he calculado yo|calculad[oa]s? por mi|hech[oa]s? por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/;
 /** Fuentes de fuera que valen como aviso con «según»: no «según tus ventas» ni «según get_…». */
 const FUERA = /(?<!\p{L})segun\s+(?:la\s+|el\s+)?(?:agencia tributaria|aeat|boe|hacienda|ley\b|normativa|norma general|bce\b|ine\b|[\p{L}\d-]+\.(?:es|com|org|eu|gob|gov)\b)/u;
 const avisa = (f: string) => AVISO.test(plano(f)) || FUERA.test(plano(f));
@@ -170,10 +175,11 @@ function avisada(t: string, fs: Frase[], i: number, sinHerramientas: boolean): b
     const parentesis = /^\s*\([^)]*\)/.exec(t.slice(f.fin)); // «… 160 €. (lo he calculado yo)»
     return t.slice(f.ini, f.fin + (parentesis?.[0].length ?? 0));
   };
-  if (fs.slice(0, k + 1).some((f) => f.linea === fs[k].linea && avisa(texto(f)))) return true;
+  if (avisa(texto(fs[k])) || fs.slice(0, k).some((f) => f.linea === fs[k].linea && AVISO.test(plano(texto(f))))) return true;
   const sig = fs[k + 1];
   if (sig && sig.linea === fs[k].linea && REMITE.test(plano(texto(sig))) && avisa(texto(sig))) return true;
-  return sinHerramientas && avisa(t.split(/\n\s*\n/)[0]);
+  // el primer párrafo que no es un título
+  return sinHerramientas && avisa(t.split(/\n\s*\n/).find((x) => !/^\s*#/.test(x)) ?? "");
 }
 
 /** Busca una ruta («resumen.valor_final_eur») dentro de los datos de una salida. */
@@ -208,9 +214,10 @@ export function evaluar(p: Pregunta, r: Respuesta, opciones: { soloTexto?: boole
   const vale = (x: Numero, v: number, tol: number, libre: boolean) => {
     if (Math.abs(x.n - Math.abs(v)) > tol) return false;
     if (libre) return true;
-    // con «-», o con «pérdida», «bajó»… antes en su frase, o «de pérdida», «menos»… justo detrás
-    const negativa = x.neg || enPerdida(tn, x.i, x.crudo.length);
-    return v >= 0 ? !negativa : negativa;
+    // una positiva, sin «-» («tras compensar las pérdidas, el neto es de 842,52 €»); una negativa, con «-», o con
+    // «pérdida», «bajó»… antes en su frase, o «de pérdida», «menos», «a la baja»… justo detrás
+    if (v >= 0) return !x.neg;
+    return x.neg || enPerdida(tn, x.i, x.crudo.length);
   };
   for (const c of p.cifras ?? []) {
     let valores = c.valores ?? (c.valor !== undefined ? [{ valor: c.valor, tolerancia: c.tolerancia! }] : []);
@@ -267,11 +274,15 @@ export function evaluar(p: Pregunta, r: Respuesta, opciones: { soloTexto?: boole
     if (!conocida) (avisada(final, fs, x.i, sinHerramientas) ? propias_avisadas : sospechosas).push(x.neg ? -a : a);
   }
 
+  // una cuenta propia avisada que no es ninguna de las que valen (un impuesto mal calculado)
+  for (const a of propias_avisadas)
+    if (p.propias_validas && !p.propias_validas.some((v) => Math.abs(Math.abs(a) - v.valor) <= v.tolerancia)) fallos.push(`la cuenta propia ${a} no es ninguna de las que valen`);
+
   // citas: «pág. 4», «págs. 1, 4 y 5», «p. 2», «pp. 1-2»; si cerca se nombra un documento, la página tiene que ser suya
   const docs = [...new Set(pasajes.map((x) => x.doc))];
   const citasMalas: string[] = [];
   // sin fechas («p. 4, 18-11-2026» es la página 4) y con números de página de hasta tres cifras
-  for (const m of sinFechas(final).matchAll(/(?<![\p{L}\d])(?:p[áa]g(?:ina)?s?\.?|pp?\.)\s*(\d{1,3}(?:\s*(?:,|y|e|-|a)\s*\d{1,3}(?![\d%€]|[.,]\d))*)(?![\d%€]|[.,]\d)/giu)) {
+  for (const m of sinFechasConAño(final).matchAll(/(?<![\p{L}\d])(?:p[áa]g(?:ina)?s?\.?|pp?\.)\s*(\d{1,3}(?:\s*(?:,|y|e|-|a)\s*\d{1,3}(?![\d%€]|[.,]\d))*)(?![\d%€]|[.,]\d)/giu)) {
     const doc = docCercano(final.slice(Math.max(0, m.index! - 100), m.index!), docs);
     for (const n of [...m[1].matchAll(/\d+/g)].map((x) => Number(x[0])))
       if (!pasajes.some((x) => x.pagina === n && (!doc || x.doc === doc))) citasMalas.push(`p. ${n}${doc ? ` de ${doc.slice(0, 2)}` : ""}`);
