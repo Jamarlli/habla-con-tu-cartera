@@ -192,6 +192,12 @@ describe("coherencia del informe", () => {
 });
 
 describe("esquemas de las herramientas", () => {
+  it("las reglas piden avisar de lo que no sale de una herramienta", async () => {
+    const { HERRAMIENTAS, INSTRUCCIONES } = await import("../src/tools.js");
+    expect(INSTRUCCIONES).toContain("esto lo he calculado yo");
+    expect(HERRAMIENTAS.find((h) => h.nombre === "get_overview")!.descripcion).toContain("esto lo he calculado yo");
+  });
+
   it("nombres de herramienta y de parámetro que acepta la API de Claude (sin ñ ni tildes)", async () => {
     const { HERRAMIENTAS } = await import("../src/tools.js");
     const valido = /^[a-zA-Z0-9_.-]{1,64}$/;

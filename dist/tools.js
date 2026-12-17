@@ -13,9 +13,10 @@ const eur = redondear2;
 const pct = (x) => (x === null ? null : Math.round(x * 10000) / 100);
 const q6 = (x) => Math.round(x * 1e6) / 1e6;
 const fmt = (f) => f.split("-").reverse().join("-");
-export const REGLAS = "Reglas: toda cifra que des debe salir de una herramienta (no sumes, restes ni calcules tú, tampoco entre cifras de dos herramientas: pide el dato). " +
+export const REGLAS = "Reglas: toda cifra sobre la cartera tiene que salir de una herramienta: antes de sumar, restar o calcular, busca la herramienta que la da (pide el dato, no lo calcules entre cifras de dos herramientas). " +
+    'Si aun así das una cifra o un dato que no sale de ninguna herramienta (una cuenta tuya, algo de internet o de lo que sabes), dilo en la misma frase: "esto lo he calculado yo", "según [web], no de tus datos", "es conocimiento general". ' +
     "Di siempre la fecha de los precios. get_positions, get_performance y las demás valoran con el precio de la última operación de cada producto (a la fecha de los datos); para precios de mercado de otro día o de hoy usa get_price_history o get_value_history, y di de qué fuente salen y si es oficial. " +
-    "Si ninguna herramienta da un dato, di que no lo tienes. " +
+    "Si ninguna herramienta da un dato de la cartera, di que no lo tienes. " +
     "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
 Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del banco (PDF) y calculan todo de forma determinista.
