@@ -1063,7 +1063,7 @@ export function exigirMovimientos(c: Cartera, nombre: string, args: { isin?: unk
   throw new Error(`No hay movimientos cargados. ${SIN_DATOS}`);
 }
 
-const SIN_DATOS =
+export const SIN_DATOS =
   "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador; si no la sabe, find_files los busca) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
 
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
