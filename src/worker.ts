@@ -23,10 +23,14 @@ interface Env {
 // La caché en memoria se comparte entre peticiones de la misma instancia; los límites (40 subpeticiones de las ~50 del plan
 // gratuito, el plazo y las promesas en curso) son de cada petición, así que Precios es nuevo en cada una.
 let cache: Cache | null = null;
-function precios(env: Env): Precios {
+// Qué fuentes públicas no han respondido hace poco: no es de ningún cliente, así que también se comparte.
+const caidas = new Map<string, number>();
+/** Lo que get_overview sigue pidiendo tras responder (si no llegó a tiempo) se termina con waitUntil: llena la caché y apunta las fuentes caídas. */
+type Ejecucion = { waitUntil(p: Promise<unknown>): void };
+function precios(env: Env, ec?: Ejecucion): Precios {
   const kv = env.PRECIOS;
   cache ??= new Cache(kv ? { leer: (k: string) => kv.get(k), escribir: (k: string, v: string) => kv.put(k, v, { expirationTtl: 30 * 86400 }) } : null);
-  return new Precios({ fetch: (u, i) => fetch(u, i), cache, maxPeticiones: 40 });
+  return new Precios({ fetch: (u, i) => fetch(u, i), cache, maxPeticiones: 40, caidas, segundoPlano: ec && ((p) => ec.waitUntil(p)) });
 }
 
 // Los datos de los enlaces personales ya descifrados en esta instancia, con su versión y su cartera si ya se montó.
@@ -66,7 +70,7 @@ const sinDatos = (subir: string): Contexto => ({
   subir,
 });
 
-async function contextoPersonal(env: Env, token: string, origen: string, llamada: boolean): Promise<Contexto> {
+async function contextoPersonal(env: Env, token: string, origen: string, llamada: boolean, ec?: Ejecucion): Promise<Contexto> {
   const kv = env.PRECIOS!;
   const subir = `${origen}/subir`;
   if (!llamada) return sinDatos(subir);
@@ -86,7 +90,7 @@ async function contextoPersonal(env: Env, token: string, origen: string, llamada
     actual = d ? montar(d) : montar({ cuenta: null, documentos: [] });
     recordar(token, null);
   });
-  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env), espacio, subir, aviso: r.aviso };
+  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env, ec), espacio, subir, aviso: r.aviso };
 }
 
 async function mcp(request: Request, ctx: Contexto, ejemplo = false): Promise<Response> {
@@ -193,10 +197,10 @@ function conCors(r: Response): Response {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ec?: Ejecucion): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === "/mcp") return mcp(request, { cartera: () => cartera, precios: precios(env), espacio: null, subir: `${url.origin}/subir` }, true);
+    if (url.pathname === "/mcp") return mcp(request, { cartera: () => cartera, precios: precios(env, ec), espacio: null, subir: `${url.origin}/subir` }, true);
     if (url.pathname === "/api/subir" && request.method === "POST") return subir(request, env, url.origin);
     const personal = url.pathname.match(/^\/c\/([^/]+)\/(mcp|borrar)$/);
     if (personal && esEnlace(personal[1]) && env.PRECIOS) {
@@ -207,7 +211,7 @@ export default {
         recordar(token, null);
         return Response.json({ borrado: habia }, { status: habia ? 200 : 404 });
       }
-      return mcp(request, await contextoPersonal(env, token, url.origin, await esLlamada(request)));
+      return mcp(request, await contextoPersonal(env, token, url.origin, await esLlamada(request), ec));
     }
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return new Response(pagina(url.origin, [...HERRAMIENTAS, ...HERRAMIENTAS_V2], cartera), { headers: { "Content-Type": "text/html; charset=utf-8" } });

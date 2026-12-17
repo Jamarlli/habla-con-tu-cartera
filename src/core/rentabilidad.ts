@@ -18,6 +18,8 @@ export interface AMercado {
   twr?: number | null;
   /** De dónde salen los precios, para las fuentes de la respuesta. */
   fuentes?: { fichero: string }[];
+  /** Productos sin cierre porque alguna fuente no ha respondido (puede ir bien si se vuelve a llamar). */
+  sinRespuesta?: Set<string>;
 }
 
 /** El estado con cada producto a su cierre de mercado en `f` (si lo hay). */

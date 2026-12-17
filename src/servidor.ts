@@ -56,7 +56,8 @@ export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
   for (const h of HERRAMIENTAS)
     server.registerTool(
       h.nombre,
-      { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } },
+      // las que valoran a mercado piden los cierres a fuentes de internet
+      { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: VALORADAS.has(h.nombre) } },
       (args: unknown) =>
         responder(async () => {
           const r = VALORADAS.has(h.nombre) ? await ejecutarValorada(ctx, h.nombre, args) : ejecutar(ctx.cartera(), h.nombre, args);

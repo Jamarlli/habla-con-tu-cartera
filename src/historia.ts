@@ -55,12 +55,19 @@ export interface Mercado {
   series: Map<string, Serie>;
   fechas: Map<string, string[]>;
   errores: Map<string, string>;
+  /** Los de `errores` porque alguna fuente no ha respondido. */
+  sinRespuesta: Set<string>;
 }
 
-/** Series de mercado de varios productos a la vez (lo que falle queda en `errores`). */
-export async function mercado(c: Cartera, precios: Precios, isins: string[], desde: string, hasta: string): Promise<Mercado> {
-  const m: Mercado = { series: new Map(), fechas: new Map(), errores: new Map() };
-  await Promise.all(
+/**
+ * Series de mercado de varios productos a la vez (lo que falle queda en `errores`). Con `plazoMs`, no se espera más:
+ * lo que no ha llegado queda sin precio y se sigue pidiendo aparte (llena la caché y apunta las fuentes caídas para la próxima).
+ */
+export async function mercado(c: Cartera, precios: Precios, isins: string[], desde: string, hasta: string, plazoMs?: number): Promise<Mercado> {
+  const m: Mercado = { series: new Map(), fechas: new Map(), errores: new Map(), sinRespuesta: new Set() };
+  let cortado = false;
+  const listos = new Set<string>();
+  const todos = Promise.all(
     isins.map(async (isin) => {
       let sinRespuesta = false;
       const sinTipo = !c.tipo(isin);
@@ -69,18 +76,38 @@ export async function mercado(c: Cartera, precios: Precios, isins: string[], des
           const s = await precios.serie({ ...instrumento(c, isin), clase }, desde, hasta, operaciones(c, isin));
           // fuera del catálogo, el tipo es el de la búsqueda que ha encontrado el precio (Morningstar separa fondos, ETF y acciones)
           if (sinTipo) c.deMercado.set(isin, NOMBRE_CLASE[clase]);
+          if (cortado) return;
           m.series.set(isin, s);
           m.fechas.set(isin, s.puntos.map((p) => p.fecha));
           m.errores.delete(isin);
+          m.sinRespuesta.delete(isin);
           break;
         } catch (e) {
+          if (cortado) return;
           // si alguna fuente no respondió, ese es el motivo que se da (vale la pena volver a intentarlo)
           const sr = e instanceof SinPrecios && e.sinRespuesta;
           if (!sinRespuesta || sr) m.errores.set(isin, (e as Error).message);
+          if (sr) m.sinRespuesta.add(isin);
           sinRespuesta ||= sr;
         }
+      listos.add(isin);
     }),
   );
+  if (plazoMs === undefined) await todos;
+  else {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const llega = await Promise.race([todos.then(() => true), new Promise<false>((r) => (t = setTimeout(() => r(false), plazoMs)))]);
+    clearTimeout(t);
+    if (!llega) {
+      cortado = true;
+      precios.segundoPlano?.(todos);
+      for (const isin of isins)
+        if (!listos.has(isin)) {
+          m.errores.set(isin, `Las fuentes no han dado el precio de ${isin} en ${plazoMs / 1000} s: puede ser un fallo pasajero o que vayan lentas.`);
+          m.sinRespuesta.add(isin);
+        }
+    }
+  }
   return m;
 }
 
@@ -105,14 +132,15 @@ export function cierres(m: Mercado, tope: string, twr?: number | null): AMercado
       return p && s ? { precio: p.precio, fecha: p.fecha, fuente: `${s.fuente} (${s.web})`, oficial: s.oficial } : null;
     },
     fuentes: [...m.series.values()].map((s) => ({ fichero: `${s.fuente} (${s.web})` })),
+    sinRespuesta: m.sinRespuesta,
   };
 }
 
 /** Los cierres con que se valoran las posiciones de `pedida`: el último en o antes de esa fecha (como mucho, ayer). Todas las herramientas usan este. */
-export async function cierresA(c: Cartera, p: Precios, pedida: string): Promise<AMercado> {
+export async function cierresA(c: Cartera, p: Precios, pedida: string, plazoMs?: number): Promise<AMercado> {
   const tope = masDias(p.hoy(), -1);
   const f = pedida > tope ? tope : pedida;
-  return cierres(await mercado(c, p, [...c.estado(pedida).lotes.keys()], masDias(f, -31), f), tope);
+  return cierres(await mercado(c, p, [...c.estado(pedida).lotes.keys()], masDias(f, -31), f, plazoMs), tope);
 }
 
 function resumenFuentes(c: Cartera, m: Mercado) {
@@ -178,6 +206,8 @@ export interface Historia {
   inicial: number;
   /** Cierre desde el que cuenta el TWR: el día anterior a `desde` o, si la cartera empieza más tarde, el cierre en que empieza a tener valor. */
   baseTwr: string;
+  /** Días del periodo, como get_performance y el oráculo (ver historia). */
+  dias: number;
   diarios: PuntoValor[];
   mercado: Mercado;
   avisos: string[];
@@ -343,7 +373,12 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
         (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""),
     );
   }
-  return { desde, hasta, inicial: eur(v0), baseTwr, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
+  // días del periodo, como get_performance: desde el cierre anterior a `desde` o, si la cartera empieza vacía, desde su primer movimiento,
+  // hasta `hasta` sin pasar del último cierre (ayer); un fin de semana cuenta, así un año natural son 365 días
+  const ini = Math.abs(v0) > EPS ? base : (c.movs.find((x) => x.fecha >= desde && x.fecha <= hasta)?.fecha ?? desde);
+  const ayer = masDias(precios.hoy(), -1);
+  const nDias = Math.max(0, Math.round((Date.parse(hasta < ayer ? hasta : ayer) - Date.parse(ini)) / 86400_000));
+  return { desde, hasta, inicial: eur(v0), baseTwr, dias: nDias, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
 }
 
 export type Frecuencia = "diaria" | "semanal" | "mensual";
@@ -496,9 +531,7 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia, sol
     );
   }
   const base = masDias(h.desde, -1);
-  // días del TWR: desde su cierre base hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
-  const fin = h.preciosAFecha && ult && h.preciosAFecha < ult.fecha ? h.preciosAFecha : ult?.fecha;
-  const dias = fin && fin > h.baseTwr ? Math.round((Date.parse(fin) - Date.parse(h.baseTwr)) / 86400_000) : 0;
+  const dias = h.dias;
   const twr = ult ? ult.indice_twr / 100 - 1 : null;
   const todos = c.movs
     // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra

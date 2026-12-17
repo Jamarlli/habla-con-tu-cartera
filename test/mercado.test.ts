@@ -159,11 +159,11 @@ describe("precio de hoy y fechas futuras", () => {
     expect(fondo.puntos.at(-1)!.fecha).toBe("2026-06-01");
   });
 
-  it("con hasta futura, la evolución llega hasta hoy y lo dice; dos llamadas dan lo mismo", async () => {
+  it("con hasta futura, la evolución llega hasta ayer, como get_performance, y lo dice; dos llamadas dan lo mismo", async () => {
     const x = ctx(compraA, morningstar({ [A]: pA }), "2026-06-03T10:00:00Z");
     const a = await valor(x, { hasta: "2030-01-01", solo_resumen: true });
     const b = await valor(x, { hasta: "2030-01-01", solo_resumen: true });
-    expect(a.datos.hasta).toBe("2026-06-03");
+    expect(a.datos.hasta).toBe("2026-06-02");
     expect(a.avisos[0]).toMatch(/^La fecha final pedida \(2030-01-01\) es futura/);
     expect(b.datos).toEqual(a.datos);
   });

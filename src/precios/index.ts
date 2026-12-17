@@ -106,11 +106,16 @@ export interface OpcionesPrecios {
   plazoMs?: number;
   /** Fuentes que no se usan aquí (p. ej. las que no responden desde Cloudflare). */
   sin?: NombreFuente[];
+  /** Qué fuentes no han respondido hace poco (para compartirlo entre peticiones del Worker). */
+  caidas?: Map<string, number>;
+  /** Para lo que se sigue pidiendo después de responder (en el Worker, waitUntil). */
+  segundoPlano?: (p: Promise<unknown>) => void;
 }
 
 export class Precios {
   red: Red;
   cache: Cache;
+  segundoPlano?: (p: Promise<unknown>) => void;
   ahora: () => number;
   private fichasMs = new Map<string, Promise<FichaMs | null>>();
   private sin: Set<NombreFuente>;
@@ -118,10 +123,11 @@ export class Precios {
   private msSinRespuesta = new Set<string>();
 
   constructor(o: OpcionesPrecios) {
-    this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs });
+    this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs, caidas: o.caidas });
     this.cache = o.cache ?? new Cache(o.almacen ?? null);
     this.ahora = o.ahora ?? Date.now;
     this.sin = new Set(o.sin ?? []);
+    this.segundoPlano = o.segundoPlano;
   }
 
   /** Hoy en Madrid, no en UTC. */
@@ -297,8 +303,10 @@ export class Precios {
     const cadena = await this.cadena(i, mic);
     const probadas: { c: Candidata; pts: Awaited<ReturnType<Precios["aEur"]>>; divisa: string; comp: ReturnType<typeof comprobar> }[] = [];
     const fallos: string[] = [];
-    let sinRespuesta = !cadena.length && this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
-    let caidas = 0;
+    const msCaida = this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
+    let sinRespuesta = !cadena.length && msCaida;
+    // la búsqueda en Morningstar que no ha respondido cuenta como una fuente caída
+    let caidas = msCaida ? 1 : 0;
     for (const c of cadena) {
       if (!this.red.quedaTiempo()) break;
       // si dos fuentes no responden, no se espera a las demás una a una: se va a Morningstar, que busca en todas las bolsas

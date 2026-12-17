@@ -4,7 +4,7 @@ import type { Fetch } from "../src/precios/red.js";
 import { Precios } from "../src/precios/index.js";
 import { ejecutarV2 } from "../src/tools-v2.js";
 import { ejecutarValorada } from "../src/valoracion.js";
-import { cartera, excel, llamar } from "./ayuda.js";
+import { cartera, carteraReto, excel, llamar } from "./ayuda.js";
 
 const A = "IE00BYX5NX33";
 const B = "FR0010149120";
@@ -111,17 +111,46 @@ describe("una sola cifra de valor por fecha", () => {
     expect(p.patrimonio_inicial_eur).toBe(vh.valor_inicial_eur);
   });
 
-  it("la plusvalía latente total es la suma de las filas que se enseñan", async () => {
-    // cada fondo vale 10,004: cada fila redondea a 0,00, aunque la suma sin redondear dé 0,008
+  it("get_bank_view da la posición del cliente como get_positions: a cierre de mercado y con sus avisos de precio", async () => {
+    const c = cartera(excel(filas));
+    const ctx = ctxDe(c);
+    const pos = ((await ejecutarValorada(ctx, "get_positions", {})) as any).datos.posiciones.find((p: any) => p.isin === A);
+    const r = (await ejecutarValorada(ctx, "get_bank_view", { isin: A })) as any;
+    expect(pos).toMatchObject({ precio: 12, precio_de: "mercado", fecha_precio: "2026-04-15" });
+    expect(r.datos.posicion_del_cliente).toEqual(pos);
+    expect(r.avisos.join(" ")).toMatch(/Valorado con el cierre de mercado de cada producto en el 15-04-2026/);
+    // sin precios de mercado, con el de la última operación, y lo dice
+    const sin = llamar(c, "get_bank_view", { isin: A });
+    expect(sin.datos.posicion_del_cliente).toMatchObject({ precio: 10, precio_de: "ultima_operacion" });
+    expect(sin.avisos.join(" ")).toMatch(/Sin precios de mercado: cada producto se valora con el precio de su última operación \(del 05-01-2026\)/);
+  });
+
+  it("la plusvalía latente total es la de get_performance: valor invertido menos el coste de lo que tiene precio, ya redondeados", async () => {
+    const C = "IE0032620787";
+    const D = "IE0007987708";
+    // A y B valen 10,004 en el mercado; C no tiene cierre (va a 3,333, su última operación); D se ha ido en un traspaso aún en curso
     const c = cartera(excel([
       ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 100, 0, 0],
       ["2026-01-05", "Compra", A, "Fondo A", 1, 10, "EUR", 10, 0, 0],
       ["2026-01-05", "Compra", B, "Fondo B", 1, 10, "EUR", 10, 0, 0],
+      ["2026-01-05", "Compra", C, "Fondo C", 3, 3.333, "EUR", 9.999, 0, 0],
+      ["2026-01-05", "Compra", D, "Fondo D", 1, 10, "EUR", 10, 0, 0],
+      ["2026-02-27", "Traspaso salida", D, "Fondo D", 1, 10.004, "EUR", 10.004, 0, 0],
     ]));
-    const r = ((await ejecutarValorada(ctxDe(c, red(() => 10.004)), "get_positions", { fecha: "2026-03-02" })) as any).datos;
-    const suma = Math.round(r.posiciones.reduce((s: number, p: any) => s + p.plusvalia_latente_eur, 0) * 100) / 100;
-    expect(r.posiciones.map((p: any) => p.precio)).toEqual([10.004, 10.004]);
-    expect(r.totales.plusvalia_latente_eur).toBe(suma);
-    expect(suma).toBe(0);
+    const sinC: Fetch = (u, i) => (u.includes(C) ? Promise.resolve(new Response("", { status: 404 })) : red(() => 10.004)(u, i));
+    const ctx = ctxDe(c, sinC);
+    const r = ((await ejecutarValorada(ctx, "get_positions", { fecha: "2026-03-02" })) as any).datos;
+    const p = ((await ejecutarValorada(ctx, "get_performance", { hasta: "2026-03-02" })) as any).datos;
+    expect(r.traspasos_en_curso).toHaveLength(1);
+    expect(r.posiciones.find((x: any) => x.isin === C)).toMatchObject({ precio: 3.333, precio_de: "ultima_operacion" });
+    // cada fila redondea a 0,00; el total es 30,01 − 30,00 (30,007 y 29,999 sin redondear)
+    expect(r.posiciones.map((x: any) => x.plusvalia_latente_eur)).toEqual([0, 0, 0]);
+    expect(r.totales.valor_invertido_eur).toBe(30.01);
+    expect(r.totales.plusvalia_latente_eur).toBe(0.01);
+    expect(r.totales.plusvalia_latente_eur).toBe(p.ganancia_desglose.plusvalia_latente_eur);
+    // en el reto, la de get_performance y la de test/reto.test.ts
+    const reto = await carteraReto();
+    expect(llamar(reto, "get_positions").datos.totales.plusvalia_latente_eur).toBe(3867.53);
+    expect(llamar(reto, "get_performance").datos.ganancia_desglose.plusvalia_latente_eur).toBe(3867.53);
   });
 });
