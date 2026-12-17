@@ -336,6 +336,8 @@ describe("totales de una captura (load_positions y get_positions)", () => {
       ganancia_previa_pct: -2.43,
     });
     expect(r.avisos).toContain("El total impreso es 505,03 € y la suma con efectivo es 505,00 €: diferencia de 0,03 €, probablemente de redondeo del documento. Da el total impreso.");
+    const conMilesimas = (await ejecutarV2(ctx, "load_positions", { ...certificado, total_eur: 505.004 })) as any;
+    expect(conMilesimas.datos.totales.total_impreso_eur).toBe(505);
   });
 
   it("get_positions trae los totales de las capturas hasta la fecha pedida", async () => {

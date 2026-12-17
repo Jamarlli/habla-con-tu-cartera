@@ -158,7 +158,7 @@ export const HERRAMIENTAS_V2 = [
             const { puntos, eventos, frecuencia: f, ...resumen } = valorHistorico(c, hi, frecuencia);
             const datos = solo_resumen === true ? resumen : { ...resumen, frecuencia: f, puntos, eventos };
             const soloCuenta = c.nombreCuenta
-                ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación.`]
+                ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación, y un producto que también está en otra cuenta, si no tiene precio de mercado, se valora con el de su última operación en esta.`]
                 : [];
             return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...soloCuenta, ...hi.avisos, AVISO_FUENTES]);
         },

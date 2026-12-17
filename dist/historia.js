@@ -240,7 +240,7 @@ function desglose(h, valorFinal) {
     const ganancia = redondear2(valorFinal - h.inicial - aportaciones + retiradas + retenciones);
     let explicacion = `${fmtEur(valorFinal)} (valor final) − ${fmtEur(h.inicial)} (valor inicial) − ${fmtEur(aportaciones)} (aportado) + ${fmtEur(retiradas)} (retirado) + ${fmtEur(retenciones)} (retenciones) = ${fmtEur(ganancia)}`;
     for (const k of h.capturas)
-        explicacion += `. De lo aportado, ${fmtEur(redondear2(k.importe))} entraron con la captura de ${k.cuenta} del ${fmtFecha(k.fecha)}`;
+        explicacion += `. De lo aportado, ${fmtEur(redondear2(k.importe))} € entraron con la captura de ${k.cuenta} del ${fmtFecha(k.fecha)}`;
     return { ganancia_en_el_periodo_eur: ganancia, aportaciones_eur: aportaciones, retiradas_eur: retiradas, retenciones_eur: retenciones, explicacion };
 }
 /** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */

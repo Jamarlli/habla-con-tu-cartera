@@ -12,7 +12,7 @@ export function totalesCaptura(c) {
         suma_posiciones_eur: redondear2(suma),
         efectivo_eur: c.efectivo_eur === null ? null : redondear2(c.efectivo_eur),
         suma_con_efectivo_eur: redondear2(conEfectivo),
-        total_impreso_eur: t,
+        total_impreso_eur: t === null ? null : redondear2(t),
         diferencia_con_impreso_eur: t === null || cercana === null ? null : redondear2(t - cercana),
         ganancia_previa_eur: ganancia === null ? null : redondear2(ganancia),
         coste_previo_eur: coste === null ? null : redondear2(coste),
