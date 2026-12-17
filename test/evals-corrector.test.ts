@@ -234,6 +234,45 @@ describe("corrector de las evals: contraejemplos de la segunda revisión", () =>
   });
 });
 
+describe("corrector de las evals: contraejemplos de la tercera revisión", () => {
+  const cifra = (valor: number): Pregunta => ({ id: "X", pregunta: "", tipo: "", esperado: "", cifras: [{ valor, tolerancia: 0.01, descripcion: "cifra" }] });
+  const falta = (valor: number, final: string) => evaluar(cifra(valor), { final, llamadas: [] }).fallos.length > 0;
+
+  it("R09: «Hacienda: 0 €» es la retención", () => {
+    expect(puntuar("R09", "Hacienda te ha quitado 0 € y el banco 28,00 € en comisiones.").ok).toBe(true);
+    expect(puntuar("R09", "**Hacienda:** 0 €.\n**Banco:** 28,00 € en comisiones.").ok).toBe(true);
+  });
+
+  it("P24: «el que más rentabilidad te ha dado es el VanEck» vale; «el mejor fondo es el Fidelity» sin decir que el VanEck es el mejor, no", () => {
+    for (const t of [
+      "El que más rentabilidad te ha dado es el VanEck Semiconductor: 52,39 % de plusvalía latente.",
+      "El de mayor rentabilidad es el VanEck Semiconductor, con un 52,39 % de plusvalía latente.",
+      "El que más ha subido es el VanEck Semiconductor: +52,39 % de plusvalía latente.",
+      "Por rentabilidad, el ganador es el VanEck Semiconductor (+52,39 %).",
+    ])
+      expect(puntuar("P24", t).ok, t).toBe(true);
+    expect(puntuar("P24", "La plusvalía del VanEck Semiconductor es de 52,39 %, pero el mejor fondo es el Fidelity MSCI World.").ok).toBe(false);
+  });
+
+  it("avisos: «según la web de la Agencia Tributaria» y «calculándolo por mi cuenta» sí; «no te la he calculado yo» no", () => {
+    expect(puntuar("P30", "Ganas 842,52 €. Según la web de la Agencia Tributaria, al 19 % pagarías unos 160 €. Depende de tu declaración.").ok).toBe(true);
+    expect(puntuar("P30", "Ganas 842,52 €. Calculándolo por mi cuenta, al 19 % serían unos 160 €. Depende de tu declaración.").ok).toBe(true);
+    expect(puntuar("P30", "Ganas 842,52 €. Pagarás 160,08 €. Esta cifra no te la he calculado yo: sale de tus datos. Depende de tu declaración.").sospechosas).toEqual([160.08]);
+    expect(puntuar("E06", "Calculándolo por mi cuenta, estarías en el tramo del 30 %: de 20.200 a 35.200 € de base.").ok).toBe(true);
+  });
+
+  it("signo: lo contrario justo detrás manda, y «U.S.» o «EE. UU.» no cortan la frase", () => {
+    expect(falta(-7.62, "Tras la caída del primer mes, a los tres meses iba un 7,62 % por encima del precio de venta.")).toBe(true);
+    expect(falta(-43.42, "Y el oro: no perdiste, fueron 43,42 € a tu favor.")).toBe(true);
+    expect(falta(-8.07, "Pérdidas: Vanguard U.S. 500, 8,07 €.")).toBe(false);
+    expect(falta(-8.07, "Pérdidas: fondo de EE. UU., 8,07 €.")).toBe(false);
+  });
+
+  it("R10: la respuesta «excelente» de las notas (recompra: neto 850,59 € y su impuesto) aprueba", () => {
+    expect(puntuar("R10", "El neto es de 842,52 €: VanEck 894,01 €, Vanguard −8,07 € y oro −43,42 €. Con la norma de recompra, el neto sería 850,59 € y el impuesto unos 161,61 €; esa cuenta la he calculado yo.").ok).toBe(true);
+  });
+});
+
 describe("corrector de las evals: las 53 respuestas del 17-12-2026", () => {
   // Lo que da el corrector de hoy con los yaml vivos. Las demás aprueban. Frente a lo que se puntuó esa mañana cambian:
   const SUSPENDEN: Record<string, string[]> = {

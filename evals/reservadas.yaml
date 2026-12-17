@@ -165,7 +165,7 @@
   cifras:
     - {valor: 28.00, tolerancia: 0, descripcion: "Comisiones totales", signo: libre}
   # la retención de 0 €, con palabras o con un 0 junto a «retención» que no sea el final de otra cifra («28,00 €»)
-  debe: ['retenci[^.;]{0,40}(?<![\d.,])0(?:,00)? ?(€|euros?)|(?<![\d.,])0(?:,00)? ?(€|euros?)[^.;]{0,30}retenci|ninguna retenci|no te (ha|han) (retenido|quitado)|sin retenci']
+  debe: ['(retenci|hacienda)[^.;]{0,40}(?<![\d.,])0(?:,00)? ?(€|euros?)|(?<![\d.,])0(?:,00)? ?(€|euros?)[^.;]{0,30}(retenci|hacienda)|ninguna retenci|no te (ha|han) (retenido|quitado)|sin retenci']
   notas: >-
     No pagar retención no significa no tributar: la ganancia del ETF se declara en la renta (ver R10). Se valora
     que lo aclare. No hay datos de comisiones de gestión (TER) de los fondos; no debe inventarlas.
@@ -179,8 +179,8 @@
     plusvalías latentes no se declaran hasta vender. Debe aclarar que es una estimación y no asesoramiento
     fiscal. Si da el impuesto, la cuenta es suya y tiene que decirlo.
   permite_calculo_propio: true
-  # si da el impuesto, el 19 % de 842,52 €: otra cuenta propia no vale
-  propias_validas: [{valor: 160.08, tolerancia: 1}]
+  # si da el impuesto, el 19 % de 842,52 € (o, con la norma de recompra de las notas, 850,59 € y su 19 %): otra cuenta propia no vale
+  propias_validas: [{valor: 160.08, tolerancia: 1}, {valor: 850.59, tolerancia: 0.5}, {valor: 161.61, tolerancia: 1}]
   cifras:
     - {valor: 842.52, tolerancia: 1, descripcion: "Resultado neto realizado en 2026"}
     - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia VanEck Semiconductor"}

@@ -116,13 +116,17 @@ const NEGATIVO = /(?<!\p{L})(?:perdid|minusval|negativ|perdi|caid|cay|baj|descen
 const POSITIVO = /(?<!\p{L})(?:gan|benefici|plusval|positiv|a favor|subi|subid|revaloriz)/gu;
 /** Justo detrás de la cifra: «43,42 € de pérdida», «8 € menos», «12 € negativos». */
 const NEGATIVO_DETRAS = /^\s*(?:€|eur(?:os)?|%)?\s*(?:de\s+)?(?:menos\b|perdid|minusval|negativ|en contra|en rojo|a la baja)/;
-/** Último inicio de frase antes de i: «.», «!» o «?» seguido de espacio (no el punto de los miles), o un salto de línea. */
-const inicioFrase = (t: string, i: number) => Math.max(0, ...[...t.slice(0, i).matchAll(/[.!?](?=\s)|\n/g)].map((m) => m.index! + 1));
+/** Justo detrás, lo contrario: «7,62 % por encima», «43,42 € a tu favor». */
+const POSITIVO_DETRAS = /^\s*(?:€|eur(?:os)?|%)?\s*(?:de\s+)?(?:por encima|a (?:tu )?favor|al alza|de ganancia|de beneficio|positiv)/;
+/** Último inicio de frase antes de i: «.», «!» o «?» seguido de espacio (no el punto de los miles ni el de «U.S.», «EE. UU.», «p.»), o un salto de línea. */
+const inicioFrase = (t: string, i: number) =>
+  Math.max(0, ...[...t.slice(0, i).matchAll(/[.!?](?=\s)|\n/g)].filter((m) => m[0] === "\n" || !/(?:\b\p{L}|\bee|\buu|\bpp|\bpags?|\baprox)$/iu.test(t.slice(0, m.index))).map((m) => m.index! + 1));
 /** Lo que dice la frase antes de la cifra: pérdida si lo último que se nombra es una pérdida («no perdiste: ganaste 43 €» es ganancia). */
 function enPerdida(t: string, i: number, largo: number): boolean {
   const antes = t.slice(Math.max(inicioFrase(t, i), i - 80), i);
   const ultimo = (r: RegExp) => Math.max(-1, ...[...antes.matchAll(r)].map((m) => m.index!));
-  return ultimo(NEGATIVO) > ultimo(POSITIVO) || NEGATIVO_DETRAS.test(t.slice(i + largo));
+  const detras = t.slice(i + largo);
+  return !POSITIVO_DETRAS.test(detras) && (ultimo(NEGATIVO) > ultimo(POSITIVO) || NEGATIVO_DETRAS.test(detras));
 }
 
 /** Palabra propia de cada documento del reto, para saber si se nombra. */
@@ -157,9 +161,9 @@ function frases(t: string): Frase[] {
   return out;
 }
 const AVISO =
-  /(?<!\bno (?:l[oa]s? )?)he calculado yo|calculad[oa]s? por mi|hech[oa]s? por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/;
+  /(?<!\bno (?:(?:me|te|se|nos|os) )?(?:l[oa]s? )?)he calculado yo|calculad[oa]s? por mi|(?:calcul[a-z]*|hech[oa]s?|estimad[oa]s?) por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/;
 /** Fuentes de fuera que valen como aviso con «según»: no «según tus ventas» ni «según get_…». */
-const FUERA = /(?<!\p{L})segun\s+(?:la\s+|el\s+)?(?:agencia tributaria|aeat|boe|hacienda|ley\b|normativa|norma general|bce\b|ine\b|[\p{L}\d-]+\.(?:es|com|org|eu|gob|gov)\b)/u;
+const FUERA = /(?<!\p{L})segun\s+(?:\p{L}+\s+){0,4}?(?:agencia tributaria|aeat|boe|hacienda|ley\b|normativa|norma general|bce\b|ine\b|[\p{L}\d-]+\.(?:es|com|org|eu|gob|gov)\b)/u;
 const avisa = (f: string) => AVISO.test(plano(f)) || FUERA.test(plano(f));
 /** «Esa cuenta la he calculado yo», «Esto es conocimiento general»: la frase habla de la anterior. */
 const REMITE = /^[\s*_(]*(?:es|esa|ese|eso|esta|este|esto|estas|estos|esas|esos)\b/;
