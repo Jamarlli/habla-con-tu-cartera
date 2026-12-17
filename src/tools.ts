@@ -85,7 +85,9 @@ export class Cartera {
       if (e instanceof ExtractoEfectivo) throw new Error(`${datos.movimientos!.fichero} ${e.message}`);
       throw e;
     }
-    if (datos.movimientos && !lectura.movimientos.length) throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
+    if (datos.movimientos && !lectura.movimientos.length)
+      throw new Error(`${datos.movimientos.fichero}: ${datos.movimientos.filas.length ? "no tiene ningún movimiento válido" : "solo tiene la cabecera, sin ningún movimiento"}.`);
+    if (Array.isArray(datos.avisos)) lectura.avisos.push(...datos.avisos.map(String));
     // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
     this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
     if (this.otros.length || opciones.comoSecundario) lectura.avisos = lectura.avisos.map((a) => `${datos.movimientos!.fichero}: ${a}`);
@@ -98,14 +100,15 @@ export class Cartera {
         if (e instanceof ExtractoEfectivo) throw new Error(`${h.fichero} ${e.message}`);
         throw e;
       }
-      if (!l.movimientos.length) throw new Error(`${h.fichero} no tiene ningún movimiento válido.`);
+      if (!l.movimientos.length) throw new Error(`${h.fichero}: ${h.filas.length ? "no tiene ningún movimiento válido" : "solo tiene la cabecera, sin ningún movimiento"}.`);
       const k = i + 1;
       lectura.movimientos.push(...l.movimientos.map((m) => ({ ...m, fila: m.fila + FILA_OTRO * k, hoja: k, saldoHoja: null })));
       lectura.avisos.push(...l.avisos.map((a) => `${h.fichero}: ${a}`));
     });
     const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
     for (const m of deCapturas) this.origenDeFila.set(m.fila, m.origen!);
-    for (const k of datos.capturas ?? [])
+    for (const k of datos.capturas ?? []) {
+      if (Array.isArray(k.avisos)) lectura.avisos.push(...k.avisos.map((a) => `Captura de ${k.cuenta} del ${k.fecha}: ${a}`));
       for (const p of k.posiciones) {
         this.deCaptura.set(p.isin, { tipo: p.tipo && { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" }[p.tipo], mercado: p.mercado });
         this.avisosCapturas.push(
@@ -113,6 +116,7 @@ export class Cartera {
             (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${Math.round(p.ganancia_previa_eur * 100) / 100} €.` : ""),
         );
       }
+    }
     // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
     this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
     this.fichero = datos.movimientos?.fichero ?? "";

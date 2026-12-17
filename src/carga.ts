@@ -76,11 +76,22 @@ function decodificar(buf: Uint8Array): string {
 }
 
 export function leerExcel(buf: Uint8Array, fichero: string): { movimientos: NonNullable<Datos["movimientos"]>; cuenta: Datos["cuenta"] } {
+  if (!buf.length) throw new Error(`${fichero}: está vacío (0 bytes).`);
+  try {
+    return leerLibro(buf, fichero);
+  } catch (e) {
+    const m = (e as Error).message;
+    throw new Error(m.startsWith(`${fichero}:`) ? m : `${fichero}: ${m}`);
+  }
+}
+
+function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable<Datos["movimientos"]>; cuenta: Datos["cuenta"] } {
   let wb: XLSX.WorkBook;
   let formato: "en" | undefined;
   if (/\.csv$/i.test(fichero)) {
     // como texto, en UTF-8 o, si no lo es, en Windows-1252 (el de muchos bancos): los números y fechas se leen después, como en el Excel
     const texto = decodificar(buf);
+    if (!texto.trim()) throw new Error("está vacío.");
     // el separador, por la línea con más campos (la cabecera, no un título que haya antes)
     const cuenta = (l: string, c: string) => l.split(c).length - 1;
     const cabecera = texto.split(/\r?\n/, 20).reduce((a, l) => (cuenta(l, ",") + cuenta(l, ";") > cuenta(a, ",") + cuenta(a, ";") ? l : a), "");
@@ -100,6 +111,7 @@ export function leerExcel(buf: Uint8Array, fichero: string): { movimientos: NonN
     return filas;
   };
   const filas = leer(hojas[0], 0);
+  if (!filas.length && hojas.length === 1) throw new Error(`solo tiene la cabecera (hoja «${nombre}»), sin ningún movimiento.`);
   // Más hojas de movimientos (una por año…): con las mismas columnas se leen como la misma cuenta, una detrás de otra
   const avisos: string[] = [];
   const columnas = (fs: Record<string, unknown>[]) => [...new Set(fs.flatMap((f) => Object.keys(f)).filter((k) => k !== FILA && !k.startsWith("__EMPTY")))].map(normalizar).sort().join("|");
@@ -120,7 +132,10 @@ export function leerExcel(buf: Uint8Array, fichero: string): { movimientos: NonN
 }
 
 export async function leerPdf(buf: Uint8Array, fichero: string): Promise<DocumentoPdf> {
-  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  if (!buf.length) throw new Error(`${fichero}: está vacío (0 bytes).`);
+  const pdf = await getDocumentProxy(new Uint8Array(buf)).catch((e: Error) => {
+    throw new Error(`${fichero}: el PDF está dañado o no es un PDF (${e.message}).`);
+  });
   const { text } = await extractText(pdf, { mergePages: false });
   return { fichero, paginas: text as string[] };
 }

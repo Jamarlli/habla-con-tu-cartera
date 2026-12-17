@@ -62,6 +62,8 @@ export interface Datos {
   cuenta: Record<string, string> | null;
   documentos: DocumentoPdf[];
   manifiesto?: { informeCartera?: string[]; estrategia?: string[] };
+  /** Ficheros de la carpeta que no se han podido leer, con el motivo. */
+  avisos?: string[];
 }
 
 export interface Hoja {

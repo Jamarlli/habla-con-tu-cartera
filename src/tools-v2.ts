@@ -6,6 +6,8 @@ import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import type { Clase, Precios, Serie } from "./precios/index.js";
 import { ficheroCaptura, totalesCaptura, type Captura } from "./core/capturas.js";
+import { avisoIsin, isinValido, normalizar } from "./core/movimientos.js";
+import type { Catalogo } from "./core/catalogo.js";
 import type { Fuente, Resultado } from "./core/types.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilDe, type Perfil, type Reparto } from "./perfil.js";
@@ -20,6 +22,10 @@ export interface Espacio {
   guardarCaptura(c: Captura): Promise<boolean>;
   cargarEjemplo(): Promise<void>;
   borrar(): Promise<string>;
+  /** Qué haría borrar() ahora, sin hacerlo. */
+  queSeBorra?(): Promise<string>;
+  /** ¿Está puesta la cartera de ejemplo? */
+  hayEjemplo?(): boolean;
 }
 
 export interface Contexto {
@@ -80,18 +86,37 @@ function resumenSerie(s: Serie) {
 
 const fuenteWeb = (s: Serie) => ({ fichero: `${s.fuente} (${s.web})` });
 
-/** Busca un producto por nombre en Morningstar: ISIN únicos cuyo nombre tiene todas las palabras dadas. */
-async function buscarPorNombre(p: Precios, nombre: string): Promise<{ isin: string; nombre: string; clase: Clase }[]> {
-  const palabras = nombre.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+/** Palabras de un nombre comercial, sin signos («U.S.» → «us»). */
+const palabrasDe = (s: string) => normalizar(s.replace(/\b([a-z])\.(?=[a-z]\.)/gi, "$1").replace(/\b([a-z])\.(?=\s|$)/gi, "$1")).split(" ").filter((w) => w.length > 1);
+/** Palabras que un nombre comercial lleva o no según dónde salga: no hace falta que coincidan. */
+const RELLENO = new Set(["fund", "fondo", "fi", "eur", "euro", "acc", "accumulation", "acumulacion", "inc", "dis", "class", "clase", "the", "de", "del", "la", "el", "index", "indice", "ucits", "etf", "investor", "inv", "shares", "share"]);
+
+/**
+ * Busca un producto por nombre: primero en el catálogo y, si no, en Morningstar. ISIN únicos cuyo nombre tiene todas las palabras dadas
+ * (si no sale ninguno, sin las de relleno como «Fund», «EUR» o «Acc»). Si Morningstar no responde, lo dice: no es lo mismo que no encontrarlo.
+ */
+async function buscarPorNombre(p: Precios, nombre: string, cat: Catalogo = {}): Promise<{ isin: string; nombre: string; clase: Clase }[]> {
+  const todas = palabrasDe(nombre);
+  const clave = todas.filter((w) => !RELLENO.has(w));
+  const tiene = (n: string, ws: string[]) => {
+    const ps = new Set(palabrasDe(n));
+    return ws.every((w) => ps.has(w));
+  };
+  const elegir = (xs: { isin: string; nombre: string; clase: Clase }[]) => {
+    const estrictos = xs.filter((x) => tiene(x.nombre, todas));
+    return estrictos.length || !clave.length ? estrictos : xs.filter((x) => tiene(x.nombre, clave));
+  };
+  const claseDe = (t?: string | null): Clase => (t === "ETF" ? "etf" : t === "ETC" ? "etc" : /acci/i.test(t ?? "") ? "accion" : "fondo");
+  const enCatalogo = elegir(Object.entries(cat).map(([isin, f]) => ({ isin, nombre: f.nombre, clase: claseDe(f.tipo) })));
+  if (enCatalogo.length) return enCatalogo;
   const out = new Map<string, { isin: string; nombre: string; clase: Clase }>();
+  const errores: string[] = [];
   for (const [u, clase] of [["FOESP$$ALL", "fondo"], ["ETALL$$ALL", "etf"], ["E0WWE$$ALL", "accion"]] as const) {
-    const filas = await morningstarBuscar(p.red, nombre, u).catch(() => []);
-    for (const f of filas) {
-      const n = f.nombre.toLowerCase();
-      if (f.isin && palabras.every((w) => n.includes(w)) && !out.has(f.isin)) out.set(f.isin, { isin: f.isin, nombre: f.nombre, clase });
-    }
+    const filas = await morningstarBuscar(p.red, clave.length ? clave.join(" ") : nombre, u).catch((e: Error) => (errores.push(e.message), []));
+    for (const f of filas) if (f.isin && !out.has(f.isin)) out.set(f.isin, { isin: f.isin, nombre: f.nombre, clase });
   }
-  return [...out.values()];
+  if (errores.length === 3) throw new Error(`No puedo buscar «${nombre}» por nombre ahora: la búsqueda de Morningstar no responde (${errores[0]}). No es que no exista: pide al cliente el ISIN o vuelve a intentarlo.`);
+  return elegir([...out.values()]);
 }
 
 const posicion = z.object({
@@ -514,9 +539,12 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
     ejecutar: async (ctx, { rutas, reemplazar }) => {
-      const copiados = await espacio(ctx).cargarFicheros(rutas, reemplazar);
+      const esp = espacio(ctx);
+      const conEjemplo = esp.hayEjemplo?.() ?? false;
+      const copiados = await esp.cargarFicheros(rutas, reemplazar);
       const r = ejecutar(ctx.cartera(), "get_overview", {});
-      return { ...r, datos: { cargados: copiados, resumen: r.datos } };
+      const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
+      return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },
   {
@@ -566,6 +594,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const comprobar: { isin: string; nombre: string; clase: Clase | undefined; mercado: string | undefined; fecha: string; q: number; valor: number }[] = [];
       const total: number | undefined = a.total_eur;
       if (total === 0) throw new Error("total_eur tiene que ser mayor que 0.");
+      if (a.fecha > p.hoy()) throw new Error(`La fecha de la captura (${a.fecha}) es posterior a hoy (${p.hoy()}): revisa la fecha.`);
       for (const x of a.posiciones as z.infer<typeof posicion>[]) {
         if (x.valor_eur === 0 || x.participaciones === 0) throw new Error(`${x.nombre ?? x.isin}: el valor y las participaciones tienen que ser mayores que 0.`);
         let isin = x.isin?.trim().toUpperCase();
@@ -573,7 +602,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         let clase: Clase | undefined = x.tipo;
         if (!isin) {
           if (!x.nombre) throw new Error("Cada posición necesita su ISIN o su nombre.");
-          const cands = await buscarPorNombre(p, x.nombre);
+          const cands = await buscarPorNombre(p, x.nombre, c.cat);
           if (cands.length !== 1)
             throw new Error(
               cands.length
@@ -583,6 +612,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           [isin, nombre, clase] = [cands[0].isin, cands[0].nombre, cands[0].clase];
         }
         if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) throw new Error(`«${isin}» no es un ISIN válido.`);
+        if (!isinValido(isin)) avisos.push(avisoIsin(isin, nombre));
         if (enExcel.has(isin)) throw new Error(`${isin} ya está en el Excel de movimientos: un producto no puede venir a la vez del Excel y de una captura.`);
         if (deOtras.has(isin)) throw new Error(`${isin} ya está en otra captura (${deOtras.get(isin)}).`);
         if (posiciones.some((y) => y.isin === isin)) throw new Error(`${isin} sale dos veces en la captura.`);
@@ -629,20 +659,23 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         return e.replace(/\B(?=(\d{3})+$)/g, ".") + (f ? `,${f}` : "");
       };
       const sinComprobar: string[] = [];
+      const avisosGuardados: string[] = [];
       const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
       comprobar.forEach((k, i) => {
         const m = deMercado[i];
         if (!m) return void sinComprobar.push(k.nombre);
         const v = k.q * m.ult.precio_eur;
         const dif = v / k.valor - 1;
-        if (Math.abs(dif) > 0.05)
-          avisos.push(
-            `${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha.split("-").reverse().join("-")} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`,
-          );
+        if (Math.abs(dif) > 0.05) {
+          const aviso = `${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha.split("-").reverse().join("-")} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`;
+          avisos.push(aviso);
+          // si no cuadran por mucho, el aviso se guarda con la captura y sale mientras siga guardada
+          if (Math.abs(dif) > 0.5) avisosGuardados.push(aviso);
+        }
       });
       if (sinComprobar.length)
         avisos.push(`No se han podido comparar con el precio de mercado del día de la captura (la fuente no lo dio o no dio tiempo a pedirlo) las participaciones de: ${sinComprobar.join(", ")}.`);
-      const captura: Captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null };
+      const captura: Captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null, ...(avisosGuardados.length ? { avisos: avisosGuardados } : {}) };
       const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
       const d = totales.diferencia_con_impreso_eur;
       if (d)
@@ -674,12 +707,16 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     nombre: "clear_data",
     titulo: "Borrar los datos cargados",
     descripcion:
-      "Con el ejemplo cargado, lo quita y vuelve a los datos guardados del cliente. Si no, borra de la carpeta de trabajo lo que cargó el servidor (Excel, PDF y capturas). Pide confirmación al cliente antes.",
+      "Con el ejemplo cargado, lo quita y vuelve a los datos guardados del cliente. Si no, borra de la carpeta de trabajo lo que cargó el servidor (Excel, PDF y capturas). Llama primero con confirmar: false para saber qué se borraría, díselo al cliente y, si lo confirma, llama con confirmar: true.",
     esquema: { confirmar: z.boolean().describe("true, tras confirmarlo con el cliente.") },
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
     ejecutar: async (ctx, { confirmar }) => {
-      if (confirmar !== true) throw new Error("Pide confirmación al cliente y vuelve a llamar con confirmar: true.");
+      if (confirmar !== true) {
+        const que = await espacio(ctx).queSeBorra?.();
+        if (que === undefined) throw new Error("Pide confirmación al cliente y vuelve a llamar con confirmar: true.");
+        return res({ hecho: "Nada todavía.", se_borraria: que }, [], null, ["No se ha borrado nada: cuéntale al cliente qué se borraría y, si lo confirma, llama con confirmar: true."]);
+      }
       const msg = await espacio(ctx).borrar();
       return res({ hecho: msg }, [], null, []);
     },

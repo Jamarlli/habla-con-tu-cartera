@@ -19,7 +19,7 @@ const SINONIMOS: Record<string, string[]> = {
   precio: ["precio", "valor liquidativo", "vl", "precio unitario", "price"],
   divisa: ["divisa", "moneda", "currency", "ccy"],
   importe: ["importe", "importe bruto", "efectivo", "amount"],
-  comision: ["comision", "comisiones", "gastos", "fee", "fees"],
+  comision: ["comision", "comisiones", "gastos", "fee", "fees", "commission", "commissions"],
   retencion: ["retencion irpf", "retencion", "retenciones", "irpf", "withholding", "tax"],
   saldo: ["saldo efectivo", "saldo", "saldo cuenta", "balance"],
 };
@@ -410,7 +410,7 @@ function deDegiroCuenta(filas: Record<string, unknown>[], cabeceras: string[], s
 }
 
 /** Filas de un fichero que se junta con otro en una sola cuenta: se citan a partir de este número. */
-export const FILA_JUNTA = 100_000;
+export const FILA_JUNTA = 1_000_000; // por encima de las de las capturas (FILA_CAPTURA × k) y por debajo de FILA_OTRO
 
 /**
  * El Estado de cuenta y las Transacciones de Degiro de la misma cuenta, cargados a la vez, se juntan en una sola hoja:
