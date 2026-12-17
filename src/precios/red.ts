@@ -1,4 +1,4 @@
-/** Peticiones a las fuentes: como mucho 4 a la vez, 8 s cada una y un plazo total por llamada a herramienta. */
+/** Peticiones a las fuentes: como mucho 4 a la vez, 8 s cada una (o el plazo de su fuente) y un plazo total por llamada a herramienta. */
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -59,13 +59,13 @@ export class Red {
     this.cola.shift()?.();
   }
 
-  async texto(url: string, init: RequestInit = {}): Promise<string> {
+  async texto(url: string, init: RequestInit = {}, plazoMs?: number): Promise<string> {
     if (!this.quedaTiempo()) throw new SinRespuesta("se acabó el tiempo de esta consulta");
     if (this.opciones.maxPeticiones !== undefined && this.peticiones >= this.opciones.maxPeticiones) throw new SinRespuesta("demasiadas peticiones en una consulta");
     this.peticiones++;
     await this.turno();
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), this.opciones.porPeticionMs ?? 8_000);
+    const t = setTimeout(() => ctl.abort(), Math.min(plazoMs ?? Infinity, this.opciones.porPeticionMs ?? 8_000));
     try {
       const r = await this.f(url, { ...init, headers: { ...NAVEGADOR, ...(init.headers as Record<string, string>) }, signal: ctl.signal }).catch((e) => {
         throw new SinRespuesta(ctl.signal.aborted ? "no responde a tiempo" : `sin conexión (${(e as Error).message})`);
@@ -79,7 +79,7 @@ export class Red {
     }
   }
 
-  async json<T = any>(url: string, init: RequestInit = {}): Promise<T> {
-    return JSON.parse(await this.texto(url, init)) as T;
+  async json<T = any>(url: string, init: RequestInit = {}, plazoMs?: number): Promise<T> {
+    return JSON.parse(await this.texto(url, init, plazoMs)) as T;
   }
 }

@@ -177,6 +177,13 @@ export class Precios {
   private async cadena(i: Instrumento, mic: string | null): Promise<Candidata[]> {
     const c: Candidata[] = [];
     const hoy = this.hoy();
+    // Nasdaq mira en Yahoo los desdoblamientos: la misma consulta a Yahoo se hace una vez (si no responde, tampoco se espera dos veces)
+    const yh = new Map<string, Promise<Bruto>>();
+    const yahoo = (s: string, d: string, h: string) => {
+      const k = `${s}:${d}:${h}`;
+      if (!yh.has(k)) yh.set(k, F.yahoo(this.red, s, d, h));
+      return yh.get(k)!;
+    };
     const ms = async () => {
       const f = await this.fichaMs(i.isin, i.clase, mic);
       if (f) c.push({ fuente: "morningstar", id: `${f.secId}:${f.universo}`, pedir: (d, h) => F.morningstar(this.red, f, i.clase === "fondo", d, h) });
@@ -197,13 +204,16 @@ export class Precios {
           id: ticker,
           // Nasdaq viene ajustado por desdoblamientos y no dice cuáles: si Yahoo ve uno en el tramo, se salta
           pedir: async (d, h) => {
-            const y = await F.yahoo(this.red, ticker, d, h).catch(() => null);
+            const y = await yahoo(ticker, d, h).catch((e) => {
+              if (e instanceof SinRespuesta) throw e;
+              return null;
+            });
             if (!y) throw new Error("sin Yahoo no se sabe si hay desdoblamientos, y Nasdaq da los precios ajustados");
             if (y.desdoblamientos?.some((s) => s >= d)) throw new Error("hay un desdoblamiento en el tramo y Nasdaq da los precios ajustados");
             return F.nasdaq(this.red, ticker, i.clase === "accion" ? "stocks" : "etf", d, h);
           },
         });
-      if (m && ticker) c.push({ fuente: "yahoo", id: ticker + m.yahoo, pedir: (d, h) => F.yahoo(this.red, ticker + m.yahoo, d, h) });
+      if (m && ticker) c.push({ fuente: "yahoo", id: ticker + m.yahoo, pedir: (d, h) => yahoo(ticker + m.yahoo, d, h) });
       if (m?.boursorama && ticker) c.push({ fuente: "boursorama", id: m.boursorama + ticker, pedir: (d, h) => F.boursorama(this.red, m.boursorama + ticker, m.divisa, d, h, hoy) });
       await ms();
     } else await ms(); // sin mercado conocido, Morningstar busca en todas las bolsas
@@ -211,10 +221,16 @@ export class Precios {
   }
 
   private cambios = new Map<string, Promise<Map<string, number>>>();
+  private cambiosFallidos = new Map<string, number>();
 
   /** Unidades de `divisa` por euro, por fecha (BCE). */
   cambio(divisa: string, desde: string, hasta: string): Promise<Map<string, number>> {
     const k = `${divisa}:${desde}:${hasta}`;
+    const fallo = this.cambiosFallidos.get(k);
+    if (fallo !== undefined && Date.now() - fallo >= 60_000) {
+      this.cambios.delete(k);
+      this.cambiosFallidos.delete(k);
+    }
     if (!this.cambios.has(k)) {
       this.cambios.set(
         k,
@@ -225,8 +241,9 @@ export class Precios {
           })
           .then((b) => new Map(b.puntos.map((p) => [p.fecha, p.cierre])))
           .catch((e) => {
-            this.cambios.delete(k); // un fallo de red no se queda guardado
-            throw e;
+            // un fallo de red no se queda guardado, pero durante un minuto no se vuelve a esperar al BCE (cada fuente en dólares lo pediría otra vez)
+            this.cambiosFallidos.set(k, Date.now());
+            throw e instanceof SinRespuesta ? new SinRespuesta(`el cambio ${divisa}/EUR del BCE ${e.message}`) : e;
           }),
       );
     }
@@ -276,8 +293,14 @@ export class Precios {
     const probadas: { c: Candidata; pts: Awaited<ReturnType<Precios["aEur"]>>; divisa: string; comp: ReturnType<typeof comprobar> }[] = [];
     const fallos: string[] = [];
     let sinRespuesta = !cadena.length && this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
+    let caidas = 0;
     for (const c of cadena) {
       if (!this.red.quedaTiempo()) break;
+      // si dos fuentes no responden, no se espera a las demás una a una: se va a Morningstar, que busca en todas las bolsas
+      if (caidas >= 2 && c.fuente !== "morningstar") {
+        fallos.push(`${F.FUENTES[c.fuente].nombre}: no se ha probado (otras dos fuentes no respondían)`);
+        continue;
+      }
       try {
         const b = await this.cache.tramo(`${c.fuente}:${c.id}`, d0, h0, this.ahora(), c.pedir);
         const pts = (await this.aEur(b, d0, h0)).filter((p) => p.fecha >= d0 && p.fecha <= h0);
@@ -286,7 +309,10 @@ export class Precios {
         probadas.push({ c, pts, divisa: b.divisa, comp });
         if (comp.ok) break;
       } catch (e) {
-        if (e instanceof SinRespuesta) sinRespuesta = true;
+        if (e instanceof SinRespuesta) {
+          sinRespuesta = true;
+          caidas++;
+        }
         fallos.push(`${F.FUENTES[c.fuente].nombre}: ${(e as Error).message}`);
       }
     }
