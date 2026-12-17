@@ -6,7 +6,8 @@ import { Precios } from "../src/precios/index.js";
 import { Cache } from "../src/precios/cache.js";
 import { ejecutarV2, type Contexto } from "../src/tools-v2.js";
 import type { Cartera } from "../src/tools.js";
-import { carteraReto, cartera, excel } from "./ayuda.js";
+import { nombrePais } from "../src/core/paises.js";
+import { carteraReto, cartera, excel, llamar as llamarSinRed } from "./ayuda.js";
 
 const FONDO = "IE00TEST0001"; // 60 % RV (EE. UU. y Alemania a medias), 40 % RF (España), cubierto a euros
 const FONDO2 = "LU00TEST0002"; // 100 % RV Japón
@@ -45,6 +46,24 @@ const FICHAS: Record<string, unknown> = {
 
 Object.assign((FICHAS[FONDO] as any[])[0], { OngoingCharge: "0.20", ManagementFee: 0.15 });
 Object.assign((FICHAS[FONDO2] as any[])[0], { TotalExpenseRatio: 0.07 });
+// gastos corrientes menores que la comisión de gestión (como el Carmignac Sécurité en Morningstar)
+Object.assign((FICHAS[FONDO3] as any[])[0], { OngoingCharge: 1.05, ManagementFee: 1.11 });
+// sectores de la renta variable de FONDO2
+(FICHAS[FONDO2] as any[])[0].Portfolios[0].GlobalStockSectorBreakdown = [
+  { SalePosition: "S", BreakdownValues: [{ Type: "309", Value: 100 }] },
+  { SalePosition: "N", BreakdownValues: [{ Type: "311", Value: 60 }, { Type: "206", Value: 40 }] },
+];
+
+// bonos emergentes en dólares: países de los emisores, pero sus mayores bonos están todos en USD
+const BONOS_USD = "IE00TEST0004";
+// bonos emergentes en moneda local: sus mayores bonos, en varias monedas
+const BONOS_LOCAL = "LU00TEST0005";
+const holding = (moneda: string, peso: number, tipo = "BT") => ({ DetailHoldingTypeId: tipo, LocalCurrencyCode: moneda, CurrencyId: moneda, Weighting: peso });
+FICHAS[BONOS_USD] = portfolio([["3", 98], ["7", 2]], [], [["MEX", 50], ["TUR", 50]]);
+Object.assign((FICHAS[BONOS_USD] as any[])[0], { Name: "Bonos EM $ Bond USD Dist", Currency: { Id: "USD" } });
+(FICHAS[BONOS_USD] as any[])[0].Portfolios[0].PortfolioHoldings = [holding("USD", 1.2), holding("USD", 0.8, "B"), holding("EUR", 5, "E")];
+FICHAS[BONOS_LOCAL] = portfolio([["3", 100]], [], [["BRA", 60], ["ZAF", 40]]);
+(FICHAS[BONOS_LOCAL] as any[])[0].Portfolios[0].PortfolioHoldings = [holding("BRL", 3), holding("ZAR", 2)];
 
 function redFalsa(contador = { n: 0 }) {
   return async (url: string) => {
@@ -134,7 +153,11 @@ describe("get_exposure", () => {
     expect(reparto(r1)["Sin datos"]).toBe(16.67); // el que menos pesa
     expect(r1.datos.por_producto.find((x: any) => x.isin === FONDO3).sin_datos).toMatch(/no se ha podido/);
     expect(r1.avisos.join(" ")).toMatch(/Vuelve a preguntar/);
+    expect(r1.datos.completo).toBe(false);
+    expect(r1.datos.faltan_por_consultar).toEqual(["Fondo Francia"]);
+    expect(r1.avisos[0]).toMatch(/^Reparto incompleto/);
     const r2 = await llamar(ctx(c, nueva()), "get_exposure", { por: "pais" });
+    expect(r2.datos.completo).toBe(true);
     expect(reparto(r2)["Sin datos"]).toBeUndefined();
     expect(reparto(r2).Francia).toBe(16.67);
   });
@@ -167,8 +190,49 @@ describe("get_exposure", () => {
     expect(fondo).toMatchObject({ gastos_corrientes_pct: 0.2, comision_gestion_pct: 0.15, valor_eur: 1000, coste_anual_eur: 2 });
     expect(r.datos.productos.find((x: any) => x.isin === ORO).gastos_corrientes_pct).toBeNull();
     expect(r.datos.productos.some((x: any) => x.isin === ACCION)).toBe(false);
-    expect(r.datos.coste_anual_total_eur).toBe(2);
+    // el oro no trae gastos: el coste de los fondos es parcial y no hay total
+    expect(r.datos.coste_anual_fondos_parcial_eur).toBe(2);
+    expect(r.datos.coste_anual_fondos_eur).toBeUndefined();
+    expect(r.datos.total_anual_eur).toBeUndefined();
+    expect(r.datos.sin_gastos).toEqual(["Xetra-Gold"]);
+    expect(r.avisos[0]).toMatch(/parcial: no incluye Xetra-Gold/);
     expect(r.avisos.join(" ")).toMatch(/acciones no tienen gastos corrientes: Apple/);
+    expect(fondo.consultado_el).toBe("2026-12-16");
+    expect(fondo.ficha).toMatch(/^https:\/\/www\.morningstar\.es\//);
+  });
+
+  it("get_fund_fees: coste de los fondos, comisiones de la cuenta del último año y el total, en cifras separadas", async () => {
+    const c = cartera(
+      excel([
+        ["2025-06-01", "Ingreso", "", "Aportación", "", "", "EUR", 2000, 0, 0],
+        ["2025-06-02", "Compra", FONDO2, "Fondo Japón", 5, 100, "EUR", 500, 4, 0], // hace más de un año: no cuenta
+        ["2026-01-02", "Compra", FONDO, "Fondo Global EUR Hedged", 10, 100, "EUR", 1000, 3, 0],
+        ["2026-03-01", "Gasto", "", "Custodia", "", "", "EUR", 1.5, 0, 0],
+      ]),
+    );
+    const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {});
+    // 1000 × 0,20 % + 500 × 0,07 % = 2 + 0,35
+    expect(r.datos.coste_anual_fondos_eur).toBe(2.35);
+    expect(r.datos.comisiones_cuenta_ultimo_anio).toEqual({ desde: "2025-03-02", hasta: "2026-03-01", importe_eur: 8.5 });
+    const c2 = cartera(
+      excel([
+        ["2025-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 2000, 0, 0],
+        ["2025-01-02", "Compra", FONDO2, "Fondo Japón", 5, 100, "EUR", 500, 4, 0],
+        ["2026-01-02", "Compra", FONDO, "Fondo Global EUR Hedged", 10, 100, "EUR", 1000, 3, 0],
+        ["2026-03-01", "Gasto", "", "Custodia", "", "", "EUR", 1.5, 0, 0],
+      ]),
+    );
+    const r2 = await llamar(ctx(c2, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", {});
+    expect(r2.datos.comisiones_cuenta_ultimo_anio.importe_eur).toBe(4.5); // la compra de 2025-01-02 queda fuera
+    expect(r2.datos.total_anual_eur).toBe(6.85);
+    expect(r2.avisos.join(" ")).toMatch(/no sumes tú/);
+  });
+
+  it("get_fund_fees avisa si los gastos corrientes son menores que la comisión de gestión", async () => {
+    const vacia = cartera({ documentos: [] } as any);
+    const r = await llamar(ctx(vacia, new Precios({ fetch: redFalsa(), ahora })), "get_fund_fees", { isines: [FONDO3] });
+    expect(r.datos.productos[0]).toMatchObject({ gastos_corrientes_pct: 1.05, comision_gestion_pct: 1.11, revisar: expect.stringMatching(/KID/) });
+    expect(r.avisos.join(" ")).toMatch(/\(1\.05 %\) menores que su comisión de gestión \(1\.11 %\)/);
   });
 
   it("get_fund_fees con ISIN, sin datos cargados: el TER si no hay gastos corrientes, y lo que no está", async () => {
@@ -189,6 +253,53 @@ describe("get_exposure", () => {
     expect(sinPedir(r1)).toEqual([FONDO3]);
     const r2 = await llamar(ctx(vacia, nueva()), "get_fund_fees", { isines });
     expect(sinPedir(r2)).toEqual([]);
+  });
+
+  it("por sector: los sectores de la renta variable de cada fondo, ponderados por valor; lo demás por su clase", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 700, 0, 0],
+        ["2026-01-02", "Compra", FONDO2, "Fondo Japón", 2, 100, "EUR", 200, 0, 0],
+        ["2026-01-02", "Compra", FONDO, "Fondo Global EUR Hedged", 3, 100, "EUR", 300, 0, 0],
+        ["2026-01-02", "Compra", ACCION, "Apple Inc", 1, 100, "EUR", 100, 0, 0],
+      ]),
+    );
+    const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "sector" });
+    // FONDO2: 200 × 60 % tecnología, 200 × 40 % salud; FONDO: 300 × 60 % RV sin sectores en la ficha, 300 × 40 % RF
+    expect(reparto(r)).toEqual({ Tecnología: 17.14, "Renta variable sin sector": 25.71, Salud: 11.43, "Renta fija": 17.14, "Acciones sueltas (sector sin consultar)": 14.29, Liquidez: 14.29 });
+    expect(r.datos.por_producto.find((x: any) => x.isin === FONDO2).sectores).toEqual([
+      { sector: "Tecnología", peso_pct: 60 },
+      { sector: "Salud", peso_pct: 40 },
+    ]);
+    expect(r.avisos.join(" ")).toMatch(/Sectores de Morningstar/);
+    expect(r.avisos.join(" ")).toMatch(/acciones sueltas/i);
+  });
+
+  it("por divisa: la renta fija va por la moneda de sus bonos si se sabe; si no, por el país del emisor y con aviso", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 2000, 0, 0],
+        ["2026-01-02", "Compra", BONOS_USD, "Bonos EM $", 10, 100, "EUR", 1000, 0, 0],
+        ["2026-01-02", "Compra", BONOS_LOCAL, "Bonos EM moneda local", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "divisa" });
+    // BONOS_USD: 98 % RF en USD y su 2 % de liquidez en la divisa del fondo (USD); BONOS_LOCAL: 60 % Brasil y 40 % Sudáfrica
+    expect(reparto(r)).toEqual({ USD: 50, BRL: 30, ZAR: 20 });
+    const usd = r.datos.por_producto.find((x: any) => x.isin === BONOS_USD);
+    expect(usd.divisa_renta_fija).toMatch(/^USD: sus mayores bonos \(2 % del fondo\)/);
+    expect(r.datos.por_producto.find((x: any) => x.isin === BONOS_LOCAL).divisa_renta_fija).toMatch(/^aproximada por el país del emisor/);
+    expect(r.avisos.join(" ")).toMatch(/Aproximación: de Bonos EM moneda local/);
+    // por país siguen los emisores
+    expect(reparto(await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "pais" }))).toMatchObject({ México: 24.5, Turquía: 24.5 });
+  });
+
+  it("países en castellano, domicilio de Morningstar y fecha anterior a la cartera", async () => {
+    expect(nombrePais("DOM")).toBe("República Dominicana");
+    expect(nombrePais("AGO")).toBe("Angola");
+    const r = await llamar(ctx(sintetica(), new Precios({ fetch: redFalsa(), ahora })), "get_exposure", { por: "pais", fecha: "2025-06-01" });
+    expect(r.avisos.join(" ")).toMatch(/El 01-06-2025 la cartera aún no existía \(empieza el 01-01-2026\)/);
+    expect(r.avisos.join(" ")).toMatch(/domicilio/);
   });
 
   it("sin movimientos pide datos", async () => {
@@ -229,6 +340,32 @@ describe("check_profile", () => {
     expect(perfilDe("Prudente")).toBeNull();
   });
 
+  it("perfiles parecidos: se usa el más cercano y se avisa", async () => {
+    const c = await carteraReto();
+    for (const [dado, perfil] of [
+      ["muy conservador", "conservador"],
+      ["Moderada", "moderado"],
+      ["prudente", "conservador"],
+      ["balanced", "equilibrado"],
+      ["arriesgado", "agresivo"],
+    ]) {
+      const r = await llamar(ctx(c, null), "check_profile", { perfil: dado });
+      expect(r.datos.perfil).toBe(perfil);
+      expect(r.avisos.join(" ")).toContain(`Se usa el perfil «${perfil}» para «${dado}»`);
+    }
+    const exacto = await llamar(ctx(c, null), "check_profile", { perfil: "Dinámico" });
+    expect(exacto.avisos.join(" ")).not.toMatch(/Se usa el perfil/);
+  });
+
+  it("con una fecha anterior a la cartera modelo da su fecha y avisa", async () => {
+    const c = await carteraReto();
+    const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "check_profile", { fecha: "2026-03-31" });
+    expect(r.datos.cartera_modelo.fecha).toBe("2026-11-18");
+    expect(r.avisos.join(" ")).toMatch(/La cartera modelo es del 18-11-2026, posterior a la fecha de las posiciones \(31-03-2026\)/);
+    const hoy = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "check_profile", {});
+    expect(hoy.avisos.join(" ")).not.toMatch(/La cartera modelo es del/);
+  });
+
   it("con el reto: perfil de la hoja Cuenta, modelo de la página 5 y la desviación", async () => {
     const c = await carteraReto();
     const r = await llamar(ctx(c, new Precios({ fetch: redFalsa(), ahora })), "check_profile", {});
@@ -247,6 +384,11 @@ describe("check_profile", () => {
     expect(r.datos.perfil).toBe("agresivo");
     // fondo 1000 y oro 500 con SRRI 5; efectivo 200 como 1; Apple sin SRRI, fuera
     expect(r.datos.srri_medio).toBe(Math.round(((5 * 1500 + 200) / 1700) * 10) / 10);
+    // la cifra principal, con el SRI del KID (4 en la red falsa)
+    expect(r.datos.sri_medio).toBe(Math.round(((4 * 1500 + 200) / 1700) * 10) / 10);
+    expect(r.datos.sri_cubre_pct).toBe(85);
+    expect(r.avisos.join(" ")).toMatch(/sri_medio, con el SRI del documento de datos fundamentales/);
+    expect(r.avisos.join(" ")).toMatch(/el efectivo de las cuentas cuenta como 1/);
     expect(r.datos.sin_indicador.map((x: any) => x.isin)).toEqual([ACCION]);
     expect(r.datos.srri_cubre_pct).toBe(85);
     expect(r.datos.cartera_modelo).toBeNull();
@@ -269,5 +411,21 @@ describe("check_profile", () => {
     const v = await llamar(ctx(vacia, null), "check_profile", {});
     expect(v.datos.reparto_real).toBeNull();
     expect(v.datos.preguntas.length).toBeGreaterThan(3);
+  });
+});
+
+describe("get_allocation", () => {
+  it("con fondos fuera del catálogo avisa y manda a get_exposure; la región es la etiqueta del fondo", () => {
+    const c = cartera(
+      excel([
+        ["2026-01-01", "Ingreso", "", "Aportación", "", "", "EUR", 1000, 0, 0],
+        ["2026-01-02", "Compra", FONDO, "Fondo Global EUR Hedged", 9, 100, "EUR", 900, 0, 0],
+      ]),
+    );
+    const clase = llamarSinRed(c, "get_allocation", { por: "clase" });
+    expect(clase.avisos.join(" ")).toMatch(/El 90 % del patrimonio no está en el catálogo \(«sin clasificar»\): para su reparto, usa get_exposure por clase/);
+    const region = llamarSinRed(c, "get_allocation", { por: "region" });
+    expect(region.avisos.join(" ")).toMatch(/get_exposure por país o grupo/);
+    expect(region.avisos.join(" ")).toMatch(/La región es la etiqueta del fondo/);
   });
 });

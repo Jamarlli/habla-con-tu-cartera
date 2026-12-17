@@ -144,7 +144,28 @@ export interface CarteraMs {
   /** Gastos corrientes (TER) y comisión de gestión, en % anual. */
   gastos: number | null;
   gestion: number | null;
+  /** % de la renta variable en cada sector (nombre en castellano). */
+  sectores?: [string, number][];
+  /** % del fondo en cada moneda, de los bonos de sus mayores posiciones (Morningstar solo publica las 10 primeras). */
+  bonos?: [string, number][];
+  /** Día en que se pidió la ficha (aaaa-mm-dd). */
+  consultado?: string;
 }
+
+/** Sectores de Morningstar (Global Stock Sector). */
+const SECTORES: Record<string, string> = {
+  "101": "Materiales básicos",
+  "102": "Consumo cíclico",
+  "103": "Servicios financieros",
+  "104": "Inmobiliario",
+  "205": "Consumo defensivo",
+  "206": "Salud",
+  "207": "Servicios públicos",
+  "308": "Comunicaciones",
+  "309": "Energía",
+  "310": "Industria",
+  "311": "Tecnología",
+};
 
 const dia10 = (s: unknown) => (typeof s === "string" && s.length >= 10 ? s.slice(0, 10) : null);
 const nums = (bv: { Type: string; Value: number }[] = []) => bv.filter((v) => Number.isFinite(v.Value) && v.Value !== 0);
@@ -167,6 +188,15 @@ export async function morningstarCartera(red: Red, secId: string): Promise<Carte
     nums(p?.CountryExposure?.find((c: any) => c.Type === t && c.SalePosition === "N")?.BreakdownValues)
       .filter((v) => v.Value > 0)
       .map((v) => [v.Type, v.Value]);
+  const sectores: [string, number][] = nums(p?.GlobalStockSectorBreakdown?.find((c: any) => c.SalePosition === "N")?.BreakdownValues)
+    .filter((v) => v.Value > 0 && SECTORES[v.Type])
+    .map((v) => [SECTORES[v.Type], v.Value]);
+  const bonos = new Map<string, number>();
+  for (const h of Array.isArray(p?.PortfolioHoldings) ? p.PortfolioHoldings : []) {
+    const moneda = h?.LocalCurrencyCode ?? h?.CurrencyId;
+    // solo bonos (B, BT, TP…): ni acciones (E), ni derivados, ni liquidez
+    if (typeof moneda === "string" && /^(B|BT|TP|BD|BC)$/.test(h.DetailHoldingTypeId) && Number(h.Weighting) > 0) bonos.set(moneda, (bonos.get(moneda) ?? 0) + Number(h.Weighting));
+  }
   const rango = (o: any) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
   const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   return {
@@ -179,6 +209,8 @@ export async function morningstarCartera(red: Red, secId: string): Promise<Carte
     sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
     gastos: num(x.OngoingCharge) ?? num(x.TotalExpenseRatio),
     gestion: num(x.ManagementFee),
+    sectores,
+    bonos: [...bonos],
   };
 }
 
