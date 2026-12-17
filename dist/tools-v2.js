@@ -576,7 +576,7 @@ export const HERRAMIENTAS_V2 = [
             const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
             const d = totales.diferencia_con_impreso_eur;
             if (d)
-                avisos.push(`El total impreso es ${fmtEur(total)} € y la suma ${comparada_con_efectivo ? "con efectivo" : "de las posiciones"} es ${fmtEur(comparada_con_efectivo ? totales.suma_con_efectivo_eur : totales.suma_posiciones_eur)} €: diferencia de ${fmtEur(d)} €, probablemente de redondeo del documento. Da el total impreso.`);
+                avisos.push(`El total impreso es ${fmtEur(totales.total_impreso_eur)} € y la suma ${comparada_con_efectivo ? "con efectivo" : "de las posiciones"} es ${fmtEur(comparada_con_efectivo ? totales.suma_con_efectivo_eur : totales.suma_posiciones_eur)} €: diferencia de ${fmtEur(d)} €, probablemente de redondeo del documento. Da el total impreso.`);
             if (con_ganancia && con_ganancia < posiciones.length)
                 avisos.push(`La ganancia previa es la de ${con_ganancia} de ${posiciones.length} posiciones: las demás no la traen.`);
             const sustituye = await esp.guardarCaptura(captura);

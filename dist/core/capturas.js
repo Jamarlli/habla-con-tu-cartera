@@ -13,7 +13,8 @@ export function totalesCaptura(c) {
         efectivo_eur: c.efectivo_eur === null ? null : redondear2(c.efectivo_eur),
         suma_con_efectivo_eur: redondear2(conEfectivo),
         total_impreso_eur: t === null ? null : redondear2(t),
-        diferencia_con_impreso_eur: t === null || cercana === null ? null : redondear2(t - cercana),
+        // con las cifras ya redondeadas, para que el aviso cuadre con lo que enseña
+        diferencia_con_impreso_eur: t === null || cercana === null ? null : redondear2(redondear2(t) - redondear2(cercana)),
         ganancia_previa_eur: ganancia === null ? null : redondear2(ganancia),
         coste_previo_eur: coste === null ? null : redondear2(coste),
         ganancia_previa_pct: ganancia === null || !coste ? null : redondear2((ganancia / coste) * 100),

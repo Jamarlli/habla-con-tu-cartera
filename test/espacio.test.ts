@@ -338,6 +338,11 @@ describe("totales de una captura (load_positions y get_positions)", () => {
     expect(r.avisos).toContain("El total impreso es 505,03 € y la suma con efectivo es 505,00 €: diferencia de 0,03 €, probablemente de redondeo del documento. Da el total impreso.");
     const conMilesimas = (await ejecutarV2(ctx, "load_positions", { ...certificado, total_eur: 505.004 })) as any;
     expect(conMilesimas.datos.totales.total_impreso_eur).toBe(505);
+    // 504,996 y 505,004 son 505,00 y 505,00: sin diferencia ni aviso que diga dos cifras iguales
+    const una = { ...certificado, posiciones: [{ ...certificado.posiciones[0], valor_eur: 504.996 }], efectivo_eur: undefined, total_eur: 505.004 };
+    const r2 = (await ejecutarV2(ctx, "load_positions", una)) as any;
+    expect(r2.datos.totales).toMatchObject({ suma_posiciones_eur: 505, total_impreso_eur: 505, diferencia_con_impreso_eur: 0 });
+    expect(r2.avisos.join(" ")).not.toMatch(/total impreso/);
   });
 
   it("get_positions trae los totales de las capturas hasta la fecha pedida", async () => {
