@@ -115,6 +115,30 @@ describe("caché", () => {
     expect(cerradoHasta(e, pedido + 3600_000)).toBe("2026-06-09");
     expect(cerradoHasta(e, pedido + 13 * 3600_000)).toBe("2026-06-05");
   });
+
+  const t = (s: string) => Date.parse(s);
+  const entrada = (ultimo: string, hasta: string, pedido: string) => ({ ...b(["2026-12-01", ultimo]), desde: "2026-12-01", hasta, pedido: t(pedido) });
+
+  it("si falta solo el precio de ayer, se vuelve a pedir a la hora", async () => {
+    const c = new Cache();
+    await c.tramo("k", "2026-12-01", "2026-12-16", t("2026-12-16T23:35:00Z"), async () => b(["2026-12-01", "2026-12-15"]));
+    const e = await c.tramo("k", "2026-12-01", "2026-12-16", t("2026-12-17T01:40:00Z"), async () => b(["2026-12-15", "2026-12-16"]));
+    expect(e.puntos.at(-1)!.fecha).toBe("2026-12-16");
+  });
+
+  it("no se vuelve a pedir cada hora si no falta nada, si lo que falta es el precio de hoy o si falta más de un día", () => {
+    const pide = (e: ReturnType<typeof entrada>, ahora: string) => cerradoHasta(e, t(ahora)) < e.hasta;
+    expect(pide(entrada("2026-12-16", "2026-12-16", "2026-12-16T23:35:00Z"), "2026-12-17T01:40:00Z")).toBe(false);
+    expect(pide(entrada("2026-12-15", "2026-12-16", "2026-12-16T10:00:00Z"), "2026-12-16T12:00:00Z")).toBe(false);
+    // domingo: el último laborable es el viernes, que está
+    expect(pide(entrada("2026-12-11", "2026-12-13", "2026-12-14T08:00:00Z"), "2026-12-14T10:00:00Z")).toBe(false);
+    // faltan el 15 y el 16
+    expect(pide(entrada("2026-12-14", "2026-12-16", "2026-12-17T01:00:00Z"), "2026-12-17T03:00:00Z")).toBe(false);
+    // han pasado más de 36 h desde que acabó el 16-12
+    expect(pide(entrada("2026-12-15", "2026-12-16", "2026-12-18T11:00:00Z"), "2026-12-18T13:00:00Z")).toBe(false);
+    // y el caso que sí: falta el 16-12 y es el 17 de madrugada
+    expect(pide(entrada("2026-12-15", "2026-12-16", "2026-12-16T23:35:00Z"), "2026-12-17T01:40:00Z")).toBe(true);
+  });
 });
 
 describe("comprobación con las operaciones", () => {
@@ -201,6 +225,72 @@ describe("evolución del valor (get_value_history)", () => {
     const dia = (f: string) => h.diarios.find((d) => d.fecha === f)!;
     expect(dia("2026-03-03").traspasos_en_curso_eur).toBe(600);
     expect(dia("2026-03-05").traspasos_en_curso_eur).toBe(0);
+  });
+
+  it("da el cambio desde la fecha de los datos, igual que get_positions en esa fecha", async () => {
+    const c = cartera(excel([
+      ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 1000, 0, 0],
+      ["2026-01-05", "Compra", B, "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+    ]));
+    const ctx = { cartera: () => c, precios: precios(), espacio: null };
+    const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-03-31", solo_resumen: true })).datos as any;
+    expect(r.resumen.valor_final_eur).toBe(900);
+    expect(r.resumen.a_fecha_de_los_datos.valor_eur).toBe(llamar(c, "get_positions").datos.totales.patrimonio_eur);
+    expect(r.resumen.a_fecha_de_los_datos).toMatchObject({ fecha: "2026-01-05", valor_eur: 1000, flujos_desde_esa_fecha_eur: 0, cambio_hasta_el_final_eur: -100, cambio_hasta_el_final_pct: -10 });
+    const antes = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-01-05", solo_resumen: true })).datos as any;
+    expect(antes.resumen.a_fecha_de_los_datos).toBeUndefined();
+  });
+
+  it("el cambio desde la fecha de los datos no cuenta un traspaso que se va después", async () => {
+    const c = cartera(excel([
+      ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 2000, 0, 0],
+      ["2026-01-05", "Compra", B, "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+      ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+      ["2026-01-10", "Traspaso salida", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+    ]));
+    const h = await historia(c, precios(), c.primera, "2026-03-31");
+    // en la fecha de los datos el traspaso está en curso (1000 €); a los 31 días se da por ido a otra entidad
+    expect(h.aFechaDeLosDatos).toMatchObject({ valor_eur: 2000, flujos_desde_esa_fecha_eur: -1000, cambio_hasta_el_final_eur: -100 });
+  });
+
+  it("desglosa la ganancia del periodo y la cuenta escrita cuadra", async () => {
+    const c = cartera(excel([
+      ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+      ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+      ["2026-02-10", "Retirada", "", "Retirada", "", "", "EUR", 500, 0, 0],
+      ["2026-03-02", "Venta", A, "Fondo A", 50, 12, "EUR", 600, 0, 19],
+    ]));
+    const h = await historia(c, precios(), "2026-01-02", "2026-03-31");
+    const r = valorHistorico(c, h).resumen!;
+    expect(r).toMatchObject({ aportaciones_eur: 3000, retiradas_eur: 500, retenciones_eur: 19, ganancia_en_el_periodo_eur: 200 });
+    const cuenta = r.valor_final_eur - r.valor_inicial_eur - r.aportaciones_eur + r.retiradas_eur + r.retenciones_eur;
+    expect(Math.round(cuenta * 100) / 100).toBe(r.ganancia_en_el_periodo_eur);
+    expect(Math.abs(r.ganancia_en_el_periodo_eur - h.diarios.at(-1)!.ganancia_eur)).toBeLessThanOrEqual(0.02);
+    expect(r.explicacion).toBe(`${r.valor_final_eur.toLocaleString("de-DE", { minimumFractionDigits: 2 })} (valor final) − 0,00 (valor inicial) − 3.000,00 (aportado) + 500,00 (retirado) + 19,00 (retenciones) = 200,00`);
+  });
+
+  it("dice la fecha real de los precios y avisa si un producto va por detrás", async () => {
+    const C = "LU0996182563";
+    // B no tiene aún el precio del 31-03; C, vendido en febrero, se quedó en enero y no cuenta
+    const f = responder((url) => {
+      const u = new URL(url);
+      if (!u.pathname.includes("timeseries_price")) return morningstarFalso(url) as any;
+      const isin = u.searchParams.get("id")!.split("]")[0].slice(2);
+      const tope = isin === B ? "2026-03-30" : isin === C ? "2026-01-30" : "2026-12-31";
+      const fechas = habiles(u.searchParams.get("startDate")!, u.searchParams.get("endDate")!).filter((x) => x <= tope);
+      return JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: fechas.map((x) => ({ EndDate: x, Value: String(precio(isin, x)) })) }] } });
+    });
+    const p = new Precios({ fetch: async (url, i) => (url.includes("timeseries_price") ? f(url, i) : morningstarFalso(url, i)), ahora: () => Date.parse("2026-06-01T12:00:00Z") });
+    const c = cartera(excel([
+      ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+      ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+      ["2026-01-05", "Compra", B, "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+      ["2026-01-05", "Compra", C, "Fondo C", 10, 20, "EUR", 200, 0, 0],
+      ["2026-02-02", "Venta", C, "Fondo C", 10, 20, "EUR", 200, 0, 0],
+    ]));
+    const r = await ejecutarV2({ cartera: () => c, precios: p, espacio: null }, "get_value_history", { hasta: "2026-03-31", solo_resumen: true });
+    expect((r.datos as any).resumen.precios_a_fecha).toBe("2026-03-30");
+    expect(r.avisos).toContain("Precios hasta el 31-03-2026 (1 producto) y el 30-03-2026 (Fondo B).");
   });
 });
 

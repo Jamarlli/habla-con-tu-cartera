@@ -4,9 +4,33 @@ const DOCE_HORAS = 12 * 3600_000;
 const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
 const menosDias = (f, n) => dia(Date.parse(f) - n * 86400_000);
+const UNA_HORA = 3600_000;
+const laborable = (f) => new Date(Date.parse(f)).getUTCDay() % 6 !== 0;
+const laborableAntes = (f) => {
+    let d = menosDias(f, 1);
+    while (!laborable(d))
+        d = menosDias(d, 1);
+    return d;
+};
+/**
+ * Falta solo el precio del último día laborable hasta ayer (el de hoy nunca está completo):
+ * se vuelve a pedir cada hora, durante como mucho 36 h desde que acaba ese día. Un fondo semanal,
+ * una serie que se acabó o un hueco de más de un día no se piden cada hora.
+ */
+function esperaUnDia(e, ahora) {
+    const ultimo = e.puntos.at(-1)?.fecha;
+    if (!ultimo)
+        return false;
+    const ayer = menosDias(dia(ahora), 1);
+    let d = e.hasta < ayer ? e.hasta : ayer;
+    while (!laborable(d))
+        d = menosDias(d, 1);
+    return ultimo === laborableAntes(d) && ahora < Date.parse(d) + 86400_000 + 36 * UNA_HORA;
+}
 /** Hasta qué fecha se da por cerrado un tramo: lo de los últimos 5 días antes de pedirlo puede cambiar (un VL que llega tarde). */
 export function cerradoHasta(e, ahora) {
-    const limite = ahora - e.pedido > DOCE_HORAS ? menosDias(dia(e.pedido), 5) : e.hasta;
+    const plazo = esperaUnDia(e, ahora) ? UNA_HORA : DOCE_HORAS;
+    const limite = ahora - e.pedido > plazo ? menosDias(dia(e.pedido), 5) : e.hasta;
     return e.hasta < limite ? e.hasta : limite;
 }
 export class Cache {

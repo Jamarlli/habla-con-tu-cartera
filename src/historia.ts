@@ -1,5 +1,6 @@
 /** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
-import { DIAS_TRASPASO, EPS, valorEnCurso, type Estado } from "./core/ledger.js";
+import { DIAS_TRASPASO, EPS, patrimonio, valorEnCurso, type Estado } from "./core/ledger.js";
+import { redondear2 } from "./core/movimientos.js";
 import { claseDe, ultimaHasta, type Clase, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
 import type { Cartera } from "./tools.js";
 
@@ -8,6 +9,12 @@ const masDias = (f: string, n: number) => dia(Date.parse(f) + n * 86400_000);
 const eur = (x: number) => Math.round(x * 100) / 100;
 const pct = (x: number | null) => (x === null || !Number.isFinite(x) ? null : Math.round(x * 10000) / 100);
 const suma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const fmtFecha = (f: string) => `${f.slice(8, 10)}-${f.slice(5, 7)}-${f.slice(0, 4)}`;
+/** 1234.5 → «1.234,50» */
+const fmtEur = (x: number) => {
+  const [e, d] = Math.abs(x).toFixed(2).split(".");
+  return `${x < 0 ? "-" : ""}${e.replace(/\B(?=(\d{3})+$)/g, ".")},${d}`;
+};
 const esHabil = (f: string) => {
   const d = new Date(f + "T00:00:00Z").getUTCDay();
   return d !== 0 && d !== 6;
@@ -95,6 +102,9 @@ interface Foto {
   enCurso: number;
   aportado: number;
   entra: number; // aportaciones − retiradas − retenciones acumuladas (lo que el cliente ha metido neto)
+  aportaciones: number;
+  retiradas: number;
+  retenciones: number;
 }
 
 function foto(e: Estado): Foto {
@@ -109,6 +119,9 @@ function foto(e: Estado): Foto {
     efectivo: e.efectivo,
     enCurso: suma(e.enTransito.map(valorEnCurso)),
     entra: e.aportaciones - e.retiradas - e.retenciones,
+    aportaciones: e.aportaciones,
+    retiradas: e.retiradas,
+    retenciones: e.retenciones,
     aportado: e.aportaciones - e.retiradas, // como get_performance, sin las retenciones
   };
 }
@@ -133,6 +146,21 @@ export interface Historia {
   diarios: PuntoValor[];
   mercado: Mercado;
   avisos: string[];
+  /** Flujos del periodo, los mismos que usa la ganancia (entra = aportaciones − retiradas − retenciones). */
+  flujos: { aportaciones: number; retiradas: number; retenciones: number };
+  /** Lo que entró con cada captura en el periodo (ya está dentro de las aportaciones). */
+  capturas: { cuenta: string; fecha: string; importe: number }[];
+  /** La fecha más antigua del último precio de mercado de los productos que hay en `hasta`. */
+  preciosAFecha: string | null;
+  /** Si `hasta` es posterior a la fecha de los datos: lo que valía entonces y cuánto ha cambiado sin contar el dinero que entra o sale. */
+  aFechaDeLosDatos?: {
+    fecha: string;
+    valor_eur: number;
+    precios: string;
+    flujos_desde_esa_fecha_eur: number;
+    cambio_hasta_el_final_eur: number;
+    cambio_hasta_el_final_pct: number | null;
+  };
 }
 
 /**
@@ -200,7 +228,52 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
     entraPrev = fo.entra;
   }
   if (hasta > c.corte && c.corte) avisos.push(`Los movimientos llegan hasta el ${c.corte}: a partir de ahí se supone que la cartera no cambió (mismas participaciones y efectivo).`);
-  return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos };
+
+  const fin = fotos.get(ultimaHasta(fechasCambio, hasta)!)!;
+  const flujos = { aportaciones: fin.aportaciones - f0.aportaciones, retiradas: fin.retiradas - f0.retiradas, retenciones: fin.retenciones - f0.retenciones };
+
+  const porCaptura = new Map<string, { cuenta: string; fecha: string; importe: number }>();
+  for (const x of c.movs)
+    if (x.origen && x.fecha >= desde && x.fecha <= hasta && (x.tipo === "Posición inicial" || x.tipo === "Efectivo inicial")) {
+      const k = `${x.origen}|${x.fecha}`;
+      const y = porCaptura.get(k) ?? { cuenta: x.origen.replace(/^capturas\//, "").replace(/\.json$/, ""), fecha: x.fecha, importe: 0 };
+      y.importe += x.importe;
+      porCaptura.set(k, y);
+    }
+
+  // fecha real de los precios: el último precio de mercado hasta `hasta` de cada producto que hay ese día
+  const ultimos = [...fin.q.keys()].map((isin) => ({ isin, p: precioEn(m, isin, hasta) })).filter((x) => x.p);
+  const fechas = [...new Set(ultimos.map((x) => x.p!.fecha))].sort().reverse();
+  const preciosAFecha = fechas.at(-1) ?? null;
+  if (fechas.length > 1) {
+    const nombre = (isin: string) => c.final.productos.get(isin) ?? isin;
+    const partes = fechas.map((f, i) => {
+      const de = ultimos.filter((x) => x.p!.fecha === f);
+      return `el ${fmtFecha(f)} (${i === 0 ? `${de.length} producto${de.length === 1 ? "" : "s"}` : de.map((x) => nombre(x.isin)).join(", ")})`;
+    });
+    avisos.push(`Precios hasta ${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}.`);
+  }
+
+  let aFechaDeLosDatos: Historia["aFechaDeLosDatos"];
+  const ult = diarios.at(-1);
+  if (c.corte && hasta > c.corte && ult) {
+    const valor = redondear2(patrimonio(c.final).total);
+    const flujosDesde = redondear2(fin.entra - foto(c.final).entra);
+    const cambio = redondear2(ult.valor_eur - valor - flujosDesde);
+    aFechaDeLosDatos = {
+      fecha: c.corte,
+      valor_eur: valor,
+      precios: "los de la última operación de cada producto, como get_positions",
+      flujos_desde_esa_fecha_eur: flujosDesde,
+      cambio_hasta_el_final_eur: cambio,
+      cambio_hasta_el_final_pct: valor ? Math.round((cambio / valor) * 10000) / 100 : null,
+    };
+    avisos.push(
+      "El cambio desde la fecha de los datos junta lo que se ha movido el mercado y el paso del precio de la última operación al de mercado." +
+        (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""),
+    );
+  }
+  return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], preciosAFecha, aFechaDeLosDatos };
 }
 
 export type Frecuencia = "diaria" | "semanal" | "mensual";
@@ -219,6 +292,20 @@ export function muestrear<T extends { fecha: string }>(ps: T[], max = 400, pedid
   const sem = ultimoDe(semana);
   if (pedida === "semanal" || (!pedida && sem.length <= max)) return { puntos: sem, frecuencia: "semanal" };
   return { puntos: ultimoDe((f) => f.slice(0, 7)), frecuencia: "mensual" };
+}
+
+/**
+ * La ganancia con los términos redondeados, para que la cuenta escrita cuadre al céntimo:
+ * valor final − valor inicial − aportado + retirado + retenciones.
+ */
+function desglose(h: Historia, valorFinal: number) {
+  const aportaciones = redondear2(h.flujos.aportaciones);
+  const retiradas = redondear2(h.flujos.retiradas);
+  const retenciones = redondear2(h.flujos.retenciones);
+  const ganancia = redondear2(valorFinal - h.inicial - aportaciones + retiradas + retenciones);
+  let explicacion = `${fmtEur(valorFinal)} (valor final) − ${fmtEur(h.inicial)} (valor inicial) − ${fmtEur(aportaciones)} (aportado) + ${fmtEur(retiradas)} (retirado) + ${fmtEur(retenciones)} (retenciones) = ${fmtEur(ganancia)}`;
+  for (const k of h.capturas) explicacion += `. De lo aportado, ${fmtEur(redondear2(k.importe))} entraron con la captura de ${k.cuenta} del ${fmtFecha(k.fecha)}`;
+  return { ganancia_en_el_periodo_eur: ganancia, aportaciones_eur: aportaciones, retiradas_eur: retiradas, retenciones_eur: retenciones, explicacion };
 }
 
 /** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */
@@ -250,10 +337,12 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
           valor_inicial_eur: h.inicial,
           valor_final_eur: ult.valor_eur,
           aportado_neto_en_el_periodo_eur: ult.aportado_neto_eur,
-          ganancia_en_el_periodo_eur: ult.ganancia_eur,
+          ...desglose(h, ult.valor_eur),
           rentabilidad_twr_pct: pct(ult.indice_twr / 100 - 1),
           maximo: { fecha: max.fecha, valor_eur: max.valor_eur },
           minimo: { fecha: min.fecha, valor_eur: min.valor_eur },
+          precios_a_fecha: h.preciosAFecha,
+          ...(h.aFechaDeLosDatos ? { a_fecha_de_los_datos: h.aFechaDeLosDatos } : {}),
         }
       : null,
     puntos,

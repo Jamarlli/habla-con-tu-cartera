@@ -29,7 +29,7 @@ Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimi
 Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history con solo_resumen: true. No calcules valores con tus propios scripts.
 Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes), get_fund_fees.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
-Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado de get_value_history con solo_resumen: true, diciendo la fecha de cada una.
+Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado de get_value_history con solo_resumen: true, diciendo la fecha de cada una. Si dices cuánto ha cambiado entre las dos, da resumen.a_fecha_de_los_datos.cambio_hasta_el_final_eur; no restes tú.
 Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
 ${REGLAS}
 Responde en el idioma del cliente, claro y breve, con las cifras redondeadas como las da la herramienta y diciendo de dónde salen.`;
@@ -193,7 +193,7 @@ export class Cartera {
     const out: string[] = [];
     if (fechas.length) {
       const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
-      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.${e.hasta && e.hasta < this.corte ? "" : " Si preguntan cuánto vale ahora, da esta cifra con su fecha y, aparte, el valor de mercado de get_value_history con solo_resumen: true."} Para precios de mercado, usa get_price_history o get_value_history.`);
+      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.${e.hasta && e.hasta < this.corte ? "" : " Si preguntan cuánto vale ahora, da esta cifra con su fecha y, aparte, el valor de mercado de get_value_history con solo_resumen: true; si dices cuánto ha cambiado, da su a_fecha_de_los_datos.cambio_hasta_el_final_eur, no restes tú."} Para precios de mercado, usa get_price_history o get_value_history.`);
     }
     for (const p of ps) {
       if (p.fechaPrecio) {
