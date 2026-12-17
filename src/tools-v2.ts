@@ -669,16 +669,19 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       fechas: z
         .enum(["dia/mes", "mes/dia"])
         .optional()
-        .describe("Solo si un aviso dice que las fechas del fichero son ambiguas (03/02/2026) y el cliente dice que van al revés de como se han leído: el orden de día y mes. Vale para los ficheros de esta llamada; sin él se leen día/mes."),
+        .describe("Solo si un aviso dice que las fechas del fichero son ambiguas (03/02/2026) y el cliente dice que van al revés de como se han leído: el orden de día y mes. Vale para los ficheros de esta llamada; sin él se leen día/mes (mes/día si la hora va con AM/PM)."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
     ejecutar: async (ctx, { rutas, reemplazar, fechas }) => {
-      const esp = espacio(ctx);
+      // con datos fijos solo se puede cambiar el orden de las fechas, en memoria
+      const fijo = !!fechas && !!ctx.espacio?.soloLectura;
+      const esp = fijo ? ctx.espacio! : espacio(ctx);
       const conEjemplo = esp.hayEjemplo?.() ?? false;
       const copiados = await esp.cargarFicheros(rutas, reemplazar, fechas);
       const r = await ejecutarValorada(ctx, "get_overview", {});
       const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
+      if (fijo) avisos.push("El servidor tiene datos fijos: no se ha copiado nada y este orden de las fechas vale hasta que se cierre el servidor.");
       return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },

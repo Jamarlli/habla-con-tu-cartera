@@ -251,10 +251,11 @@ describe("capturas (load_positions)", () => {
     expect(readdirSync(join(dir, "datos")).filter((f) => f.toLowerCase() === "movs.xlsx")).toHaveLength(1);
   });
 
+  // otro fichero con el mismo nombre; si es el mismo, byte a byte, se vuelve a leer sin copiarlo (carga-r5)
   it("no sobrescribe un fichero que puso el cliente", async () => {
     mkdirSync(join(dir, "datos"), { recursive: true });
     const pdf = join(RAIZ, "data", "reto", "Informe de la cartera.pdf");
-    copyFileSync(pdf, join(dir, "datos", "Informe de la cartera.pdf"));
+    copyFileSync(join(RAIZ, "data", "reto", "Informes de estrategia", readdirSync(join(RAIZ, "data", "reto", "Informes de estrategia"))[0]), join(dir, "datos", "Informe de la cartera.pdf"));
     await expect(ejecutarV2(ctx, "load_files", { rutas: [pdf] })).rejects.toThrow(/no se sobrescribe/);
   });
 

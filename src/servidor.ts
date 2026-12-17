@@ -27,7 +27,7 @@ export function instruccionesWeb(subir: string, ejemplo: boolean): string {
 /** En la web no hay load_files: unas fechas leídas al revés se arreglan subiendo otra vez los ficheros con el orden elegido. */
 export const fechasWeb = (t: string, subir: string) =>
   (["dia/mes", "mes/dia"] as const).reduce(
-    (x, o) => x.replaceAll(corregirFechas(o), `hay que volver a subir los ficheros en ${subir} eligiendo «${o === "mes/dia" ? "mes/día" : "día/mes"}» en «Orden de las fechas» y conectar el enlace nuevo (el orden solo cambia los ficheros con fechas ambiguas).`),
+    (x, o) => x.replaceAll(corregirFechas(o), `hay que volver a subir los ficheros en ${subir} eligiendo «${o === "mes/dia" ? "mes/día" : "día/mes"}» en «Orden de las fechas» junto a ese fichero, y conectar el enlace nuevo.`),
     t,
   );
 

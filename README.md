@@ -28,7 +28,7 @@ npx -y github:Jamarlli/habla-con-tu-cartera
 
 En Claude Code: `claude mcp add cartera -- npx -y github:Jamarlli/habla-con-tu-cartera`.
 
-Arranca vacío y el asistente te pide tus datos: la ruta del Excel de movimientos y de los PDF del banco, o lo que ves en una captura de tu app (producto, valor y, si salen, participaciones y ganancia). Los guarda en tu ordenador, en `~/.habla-con-tu-cartera/datos/` (o en `HABLA_CARTERA_DIR`), y la caché de precios en `~/.habla-con-tu-cartera/cache/` (o en `HABLA_CARTERA_CACHE`). Con `--ejemplo` arranca con el material del reto, y con `--datos <carpeta>`, con los ficheros de esa carpeta; en los dos casos no se carga ni se borra nada.
+Arranca vacío y el asistente te pide tus datos: la ruta del Excel de movimientos y de los PDF del banco, o lo que ves en una captura de tu app (producto, valor y, si salen, participaciones y ganancia). Los guarda en tu ordenador, en `~/.habla-con-tu-cartera/datos/` (o en `HABLA_CARTERA_DIR`), y la caché de precios en `~/.habla-con-tu-cartera/cache/` (o en `HABLA_CARTERA_CACHE`). Con `--ejemplo` arranca con el material del reto, y con `--datos <carpeta>`, con los ficheros de esa carpeta; en los dos casos no se carga ni se borra nada (solo se pueden leer al revés unas fechas ambiguas, con `load_files` y `fechas`, mientras siga el servidor).
 
 La URL pública general solo sirve el material del reto; tus datos van en tu enlace personal o en local. El código es el mismo.
 

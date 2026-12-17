@@ -1,15 +1,15 @@
 // Fechas ambiguas (03/02/2026): día/mes salvo que el cliente diga otra cosa o la hora vaya con AM/PM; cómo corregirlas
 // en local (load_files con fechas) y en la web (la página de subida). Y las hojas de un Excel con las cabeceras escritas distinto.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as XLSX from "xlsx";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { leerExcel } from "../src/carga-node.js";
-import { EspacioCarpeta } from "../src/espacio-node.js";
-import { ejecutarV2, type Contexto } from "../src/tools-v2.js";
+import { EspacioCarpeta, abrirFija } from "../src/espacio-node.js";
+import { HERRAMIENTAS_V2, ejecutarV2, type Contexto } from "../src/tools-v2.js";
 import { ejecutar } from "../src/tools.js";
 import { Precios } from "../src/precios/index.js";
 import type { KV } from "../src/remoto.js";
@@ -138,5 +138,119 @@ describe("Excel con varias hojas de movimientos", () => {
     expect(c.movs.map((m) => `${m.fecha} ${m.tipo} ${m.importe}`)).toEqual(["2024-01-10 Ingreso 3000", "2024-01-15 Compra 500", "2025-02-15 Compra 550", "2026-03-15 Compra 600"]);
     expect(avisos(c)).not.toMatch(/repite filas|no se lee/);
     expect(llamar(c, "get_positions").datos.posiciones[0].participaciones).toBe(15);
+  });
+});
+
+describe("fechas ambiguas: más casos", () => {
+  it("la hora «p. m.» de las configuraciones en español no hace leer mes/día", () => {
+    const c = cartera(
+      datos(csv("Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Importe\n02/01/2026 03:04:05 p. m.;Ingreso;;;;;1000\n05/01/2026 10:00:00 a. m.;Compra;IE00B4L5Y983;iShares;5;100;500\n03/02/2026 04:00:00 p. m.;Compra;IE00B4L5Y983;iShares;2;105;210\n")),
+    );
+    expect(c.movs.map((m) => m.fecha)).toEqual(["2026-01-02", "2026-01-05", "2026-02-03"]);
+    expect(avisos(c)).toMatch(/ambiguas.*Se leen como día\/mes\/año/);
+  });
+
+  it("el orden dado a los ficheros de Degiro se conserva al juntar el Estado de cuenta y las Transacciones", () => {
+    const cuentaDg = `Fecha,Hora,Fecha valor,Producto,ISIN,Descripción,Tipo,Variación,,Saldo,,ID Orden
+10-03-2026,09:05,10-03-2026,VANGUARD FTSE ALL-WORLD UCITS ETF,IE00B3RBWM25,"Compra 10 VANGUARD FTSE ALL-WORLD UCITS ETF@100 EUR (IE00B3RBWM25)",,EUR,"-1000,00",EUR,"1000,00",o-1
+01-02-2026,10:00,01-02-2026,,,Ingreso,,EUR,"2000,00",EUR,"2000,00",`;
+    const transDg = `Fecha,Hora,Producto,ISIN,Bolsa de referencia,Centro de ejecución,Número,Precio,,Valor local,,Valor EUR,Tipo de cambio,Comisión AutoFX,Costes de transacción y/o externos EUR,Total EUR,ID Orden
+10-03-2026,09:05,VANGUARD FTSE ALL-WORLD UCITS ETF,IE00B3RBWM25,EAM,XAMS,10,"100,0000",EUR,"-1000,00",EUR,"-1000,00",,"0,00","0,00","-1000,00",o-1`;
+    const [a, t] = [csv(cuentaDg, "Account.csv"), csv(transDg, "Transactions.csv")];
+    const c = cartera({ movimientos: { ...a.movimientos, fechas: "mes/dia" }, otrosMovimientos: [{ ...t.movimientos, fechas: "mes/dia" }], cuenta: null, documentos: [] });
+    expect(c.movs.map((m) => m.fecha)).toEqual(["2026-01-02", "2026-10-03"]);
+    expect(avisos(c)).toMatch(/como se indicó al cargarla/);
+    expect(avisos(c)).not.toMatch(/load_files/);
+  });
+
+  it("la descripción de fechas en load_files dice que sin él la hora con AM/PM se lee mes/día", () => {
+    const h = HERRAMIENTAS_V2.find((x) => x.nombre === "load_files")!;
+    expect((h.esquema.fechas as { description?: string }).description).toMatch(/sin él se leen día\/mes \(mes\/día si la hora va con AM\/PM\)/);
+  });
+});
+
+describe("fechas ambiguas con datos fijos (--datos)", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "carga-r5-fija-"));
+    writeFileSync(join(dir, "etoro.csv"), INGLES);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("load_files con fechas lee al revés, en memoria, un fichero de la carpeta; sin fechas sigue sin cargar nada", async () => {
+    const ctx: Contexto = { ...(await abrirFija(dir, RAIZ, "Datos fijos.")), precios: sinRed };
+    expect(ejecutar(ctx.cartera(), "get_overview", {}).avisos.join("\n")).toMatch(/load_files y fechas: 'mes\/dia'/);
+    const r = await ejecutarV2(ctx, "load_files", { rutas: [join(dir, "etoro.csv")], fechas: "mes/dia" });
+    expect((r.datos as any).resumen.fecha_corte).toBe("2026-05-01");
+    expect(r.avisos.join("\n")).toMatch(/datos fijos: no se ha copiado nada/);
+    expect(ctx.cartera().movs.map((m) => m.fecha)).toEqual(["2026-02-01", "2026-03-02", "2026-05-01"]);
+    expect(readdirSync(dir)).toEqual(["etoro.csv"]);
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [join(dir, "etoro.csv")] })).rejects.toThrow(/Datos fijos/);
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [join(dir, "otro.csv")], fechas: "dia/mes" })).rejects.toThrow(/de la carpeta: etoro\.csv/);
+    expect(ctx.cartera().corte).toBe("2026-05-01");
+  });
+});
+
+describe("load_files con un fichero que el cliente dejó a mano en la carpeta", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "carga-r5-mano-"));
+    mkdirSync(join(dir, "datos"));
+    writeFileSync(join(dir, "datos", "etoro.csv"), INGLES);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("el mismo fichero se vuelve a leer con el orden dado, sin copiarlo ni borrarlo con clear_data; uno distinto con su nombre no se sobrescribe", async () => {
+    const espacio = await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ);
+    const ctx: Contexto = { cartera: () => espacio.cartera(), precios: sinRed, espacio };
+    expect(ctx.cartera().corte).toBe("2026-02-03");
+    // la copia que sigue en Descargas, igual byte a byte
+    writeFileSync(join(dir, "etoro.csv"), INGLES);
+    await ejecutarV2(ctx, "load_files", { rutas: [join(dir, "etoro.csv")], fechas: "mes/dia" });
+    expect(ctx.cartera().movs.map((m) => m.fecha)).toEqual(["2026-02-01", "2026-03-02", "2026-05-01"]);
+    expect(llamar(ctx.cartera(), "get_positions").datos.posiciones[0].participaciones).toBe(7);
+    expect((await EspacioCarpeta.abrir(join(dir, "datos"), RAIZ)).cartera().corte).toBe("2026-05-01");
+    await ejecutarV2(ctx, "clear_data", { confirmar: true });
+    expect(readdirSync(join(dir, "datos"))).toContain("etoro.csv");
+    writeFileSync(join(dir, "etoro.csv"), INGLES.replace("2,105.00", "3,105.00"));
+    await expect(ejecutarV2(ctx, "load_files", { rutas: [join(dir, "etoro.csv")], fechas: "mes/dia" })).rejects.toThrow(/que no cargó el servidor/);
+  });
+});
+
+describe("la página de subida", () => {
+  // un DOM mínimo: cada id es un elemento que se crea al pedirlo
+  const els = new Map<string, any>();
+  const el = (id: string) => {
+    if (!els.has(id)) els.set(id, { id, value: "", innerHTML: "", textContent: "", classList: { add() {}, remove() {} }, oy: {} as Record<string, (e: unknown) => void>, addEventListener(t: string, f: (e: unknown) => void) { this.oy[t] = f; } });
+    return els.get(id);
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("cada Excel o CSV lleva su orden de las fechas", async () => {
+    let cuerpo: Datos | undefined;
+    vi.stubGlobal("document", { getElementById: el });
+    vi.stubGlobal("fetch", async (_u: string, i: RequestInit) => {
+      cuerpo = JSON.parse(String(i.body));
+      return Response.json({ enlace: "e", borrar: "b", resumen: {}, avisos: [] });
+    });
+    await import("../src/navegador/subir.js");
+    const fichero = (name: string, texto: string) => ({ name, size: texto.length, arrayBuffer: async () => new TextEncoder().encode(texto).buffer });
+    el("ficheros").oy.change({ target: { files: [fichero("a-etoro.csv", INGLES), fichero("b-us.csv", INGLES.replace("Amount", "Net Amount"))] } });
+    el("fechas-1").value = "mes/dia";
+    el("fechas-1").onchange();
+    el("enviar").oy.click({});
+    await vi.waitFor(() => expect(cuerpo).toBeDefined());
+    expect([cuerpo!.movimientos, ...(cuerpo!.otrosMovimientos ?? [])].map((h) => `${h!.fichero} ${h!.fechas ?? "-"}`)).toEqual(["a-etoro.csv -", "b-us.csv mes/dia"]);
+  });
+});
+
+describe("Excel con una hoja de movimientos que solo tiene la cabecera", () => {
+  it("la hoja vacía (la del año nuevo) no impide leer las demás", () => {
+    const wb = XLSX.utils.book_new();
+    const cab = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Importe"];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cab]), "2027");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cab, ["10/01/2026", "Ingreso", "", "", "", "", 1000], ["15/01/2026", "Compra", "IE00B4L5Y983", "iShares", 5, 100, 500]]), "2026");
+    const c = cartera(datos(leerExcel(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }), "anual.xlsx")));
+    expect(c.movs.map((m) => `${m.fecha} ${m.tipo}`)).toEqual(["2026-01-10 Ingreso", "2026-01-15 Compra"]);
   });
 });

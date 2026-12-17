@@ -469,6 +469,8 @@ export function combinarDegiro(datos: Datos): Datos {
     fichero: trans.fichero,
     hoja: trans.hoja,
     filaCabecera: trans.filaCabecera,
+    // el orden de las fechas que dio el cliente para cualquiera de los dos
+    ...((trans.fechas ?? cuenta.fechas) ? { fechas: trans.fechas ?? cuenta.fechas } : {}),
     filas: [
       ...deDegiro(trans.filas, cabs(trans)),
       ...deCuenta.filas.map((f) => ({ ...f, [FILA]: FILA_JUNTA + Number(f[FILA] ?? 0) })),
@@ -552,7 +554,8 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   // europeos, también con cabeceras en inglés), salvo que el cliente diga otra cosa o la hora vaya con AM/PM, a la americana
   const ejemplo = fechasTexto.find((m) => m[1] !== m[2]);
   const ambiguas = !!ejemplo && !fechasTexto.some((m) => +m[1] > 12 || +m[2] > 12);
-  const ampm = textos(["fecha"]).some((t) => /\d:\d{2}(:\d{2})?\s?[ap]\.?\s?m\.?$/i.test(t.trim()));
+  // «3:04 PM», no «3:04 p. m.», que es la hora de las configuraciones en español, con las fechas día/mes
+  const ampm = textos(["fecha"]).some((t) => /\d:\d{2}(:\d{2})?\s?[ap]m$/i.test(t.trim()));
   const mdy = ambiguas ? (fechasDadas ? fechasDadas === "mes/dia" : ampm) : fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
   const enLetra = (m: RegExpMatchArray, md: boolean) => {
     const [d, mes] = md ? [+m[2], +m[1]] : [+m[1], +m[2]];
