@@ -23,6 +23,10 @@ describe("identificar productos", () => {
     expect(() => llamar(c, "simulate_sale", { isin: "Amundi S&P 500" })).toThrow(/no es ningún producto/);
   });
 
+  it("la marca se nombra como la escribió el cliente", () => {
+    expect(resolver("iShares Core MSCI World").avisos).toContain("Ningún producto de la cartera es de iShares: es otro producto.");
+  });
+
   it("una palabra que el producto no tiene («Patrimoine» frente a «Sécurité») no da el 0,95", () => {
     const r = resolver("Carmignac Patrimoine");
     expect(r.datos.no_encontrado).toBe(true);

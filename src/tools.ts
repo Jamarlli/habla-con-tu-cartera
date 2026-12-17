@@ -499,7 +499,8 @@ export const HERRAMIENTAS: Herramienta[] = [
       if (!buenos.length) {
         const relacionados = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
         const avisos = [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`];
-        if (marcas.length) avisos.push(`Ningún producto de la cartera es de ${marcas.join(" ni de ")}: es otro producto.`);
+        const tal = (m: string) => texto.match(new RegExp(`\\b${m}\\b`, "i"))?.[0] ?? m;
+        if (marcas.length) avisos.push(`Ningún producto de la cartera es de ${marcas.map(tal).join(" ni de ")}: es otro producto.`);
         for (const x of relacionados.filter((x) => x.no_coincide.length && !x.otra_marca.length))
           avisos.push(`El nombre no coincide con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
         if (relacionados.length) {
