@@ -379,7 +379,7 @@ describe("errores de carga claros", () => {
   it("dicen el fichero y el motivo", async () => {
     expect(() => leerExcel(Buffer.alloc(0), "vacio.csv")).toThrow(/^vacio\.csv: está vacío/);
     expect(() => csv("Fecha;Tipo;ISIN;Importe\n", "cabecera.csv")).toThrow(/^cabecera\.csv: solo tiene la cabecera/);
-    expect(() => csv("hola;adiós\n1;2\n", "raro.csv")).toThrow(/^raro\.csv: Ninguna hoja/);
+    expect(() => csv("hola;adiós\n1;2\n", "raro.csv")).toThrow(/^raro\.csv: no tiene cabeceras de movimientos/);
     await expect(leerPdf(Buffer.from("no soy un pdf"), "roto.pdf")).rejects.toThrow(/^roto\.pdf: el PDF está dañado/);
   });
 

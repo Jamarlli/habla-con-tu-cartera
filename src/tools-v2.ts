@@ -671,6 +671,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const cuenta = String(a.cuenta).trim();
       if (!/^[\p{L}\p{N} _-]{1,40}$/u.test(cuenta)) throw new Error("El nombre de la cuenta solo puede llevar letras, números, espacios, «_» y «-» (hasta 40).");
       const avisos: string[] = [];
+      const avisosIsin: string[] = []; // se guardan con la captura y salen mientras siga guardada
       const enExcel = new Set(c.movs.filter((m) => !m.origen && m.isin).map((m) => m.isin!));
       const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin!, m.origen!]));
       const posiciones: Captura["posiciones"] = [];
@@ -715,7 +716,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           [isin, nombre, clase] = [cands[0].isin, cands[0].nombre, cands[0].clase];
         }
         if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) throw new Error(`«${isin}» no es un ISIN válido.`);
-        if (!isinValido(isin)) avisos.push(avisoIsin(isin, nombre));
+        if (!isinValido(isin)) avisosIsin.push(avisoIsin(isin, nombre));
         if (enExcel.has(isin)) throw new Error(`${isin} ya está en el Excel de movimientos: un producto no puede venir a la vez del Excel y de una captura.`);
         if (deOtras.has(isin)) throw new Error(`${isin} ya está en otra captura (${deOtras.get(isin)}).`);
         if (posiciones.some((y) => y.isin === isin)) throw new Error(`${isin} sale dos veces en la captura.`);
@@ -762,7 +763,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         return e.replace(/\B(?=(\d{3})+$)/g, ".") + (f ? `,${f}` : "");
       };
       const sinComprobar: string[] = [];
-      const avisosGuardados: string[] = [];
+      const avisosGuardados: string[] = [...avisosIsin];
+      avisos.push(...avisosIsin);
       const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
       comprobar.forEach((k, i) => {
         const m = deMercado[i];
@@ -803,7 +805,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     ejecutar: async (ctx) => {
       await espacio(ctx).cargarEjemplo();
       const r = ejecutar(ctx.cartera(), "get_overview", {});
-      return { ...r, avisos: ["Es la cartera de ejemplo, no la del cliente.", ...r.avisos] };
+      return r.avisos.some((x) => x.startsWith("Es la cartera de ejemplo")) ? r : { ...r, avisos: ["Es la cartera de ejemplo, no la del cliente.", ...r.avisos] };
     },
   },
   {

@@ -301,12 +301,20 @@ const DEGIRO = {
   autofx: /\bautofx\b/,
 };
 const columnaDegiro = (cabeceras: string[], ok: (n: string) => boolean) => cabeceras.find((c) => ok(normalizar(c)));
+// Cabecera antigua: «Valor» (en euros, la divisa del bróker) con su divisa en la columna sin nombre de detrás, sin «Valor EUR»
+const VALOR_ANTIGUO = ["valor", "value", "waarde", "wert", "valore", "valeur"];
+const sinNombre = (c?: string) => c !== undefined && (!c.trim() || c.startsWith("__EMPTY"));
+const columnaValor = (cabeceras: string[]) =>
+  columnaDegiro(cabeceras, (n) => DEGIRO.valor.includes(n)) ?? cabeceras.find((c, i) => VALOR_ANTIGUO.includes(normalizar(c)) && sinNombre(cabeceras[i + 1]));
+/** ¿Parece de Degiro (ISIN, número e ID de orden) aunque no se reconozcan sus columnas? */
+export const pareceDegiro = (cabeceras: string[]) =>
+  !!columnaDegiro(cabeceras, (n) => n === "isin") && !!columnaDegiro(cabeceras, (n) => DEGIRO.numero.includes(n)) && !!columnaDegiro(cabeceras, (n) => CUENTA_DEGIRO.orden.includes(n));
 
 export function esDegiro(cabeceras: string[]): boolean {
   return (
     !!columnaDegiro(cabeceras, (n) => n === "isin") &&
     !!columnaDegiro(cabeceras, (n) => DEGIRO.numero.includes(n)) &&
-    !!columnaDegiro(cabeceras, (n) => DEGIRO.valor.includes(n)) &&
+    !!columnaValor(cabeceras) &&
     !cabeceras.some((c) => columnaDe(c, true) === "tipo")
   );
 }
@@ -319,14 +327,18 @@ function deDegiro(filas: Record<string, unknown>[], cabeceras: string[]): Record
     col((n) => ["producto", "product", "produkt", "prodotto", "produit"].includes(n)),
     col((n) => n === "isin"),
     col((n) => DEGIRO.numero.includes(n)),
-    col((n) => DEGIRO.valor.includes(n)),
+    columnaValor(cabeceras),
     col((n) => DEGIRO.costes.test(n)),
     col((n) => DEGIRO.autofx.test(n)),
   ];
   const n = (v: unknown) => Math.abs(aNumero(v) ?? 0);
+  // en la cabecera antigua la divisa del valor va en la columna de detrás (casi siempre EUR); si no, se convierte con «Tipo de cambio»
+  const colDivisa = valor && !DEGIRO.valor.includes(normalizar(valor)) ? cabeceras[cabeceras.indexOf(valor) + 1] : undefined;
+  const cambio = col((n) => ["tipo de cambio", "exchange rate", "wisselkoers", "wechselkurs", "tasso di cambio", "taux de change"].includes(n));
   return filas.map((f) => {
     const q = aNumero(numero && f[numero]) ?? 0;
     const importe = n(valor && f[valor]);
+    const div = String((colDivisa && f[colDivisa]) ?? "").trim().toUpperCase() || "EUR";
     return {
       [FILA]: f[FILA],
       Fecha: fecha ? f[fecha] : null,
@@ -335,9 +347,10 @@ function deDegiro(filas: Record<string, unknown>[], cabeceras: string[]): Record
       Producto: producto ? f[producto] : null,
       Participaciones: Math.abs(q),
       Precio: q ? importe / Math.abs(q) : null,
-      Divisa: "EUR",
+      Divisa: div,
       Importe: importe,
       Comisión: n(costes && f[costes]) + n(autofx && f[autofx]),
+      ...(div !== "EUR" && cambio ? { "Tipo de cambio": f[cambio] } : {}),
     };
   });
 }
@@ -354,7 +367,7 @@ const CUENTA_DEGIRO = {
   orden: ["id orden", "order id", "orderid", "id de orden", "auftragsnummer", "id ordine"],
   saldo: ["saldo", "balance", "kontostand"],
 };
-const CAB_NORMAL = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Tipo de cambio"];
+const CAB_NORMAL = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Tipo de cambio", "Comisión"];
 
 export function esDegiroCuenta(cabeceras: string[]): boolean {
   const n = cabeceras.map(normalizar);
@@ -375,6 +388,9 @@ function deDegiroCuenta(filas: Record<string, unknown>[], cabeceras: string[], s
   let internas = 0;
   let operaciones = 0;
   const out: Record<string, unknown>[] = [];
+  // los costes de transacción con el ID de orden de una compra o venta son su comisión (entran en su coste o en su ganancia)
+  const ops = new Map<string, Record<string, unknown>>();
+  const costes: { fila: Record<string, unknown>; orden: string }[] = [];
   for (const f of filas) {
     const d = String((descripcion && f[descripcion]) ?? "").trim();
     const n = normalizar(d);
@@ -405,6 +421,10 @@ function deDegiroCuenta(filas: Record<string, unknown>[], cabeceras: string[], s
       fila.Tipo = /^(compra|buy|koop|kauf|achat)$/i.test(op[1]) ? "Compra" : "Venta";
       fila.Participaciones = aNumero(op[2].replace(/\.(?=\d{3}\b)/g, ""));
       fila.Precio = aNumero(op[3]);
+      if (orden && f[orden]) ops.set(String(f[orden]).trim(), fila);
+    } else if (coste && orden && f[orden]) {
+      fila.Tipo = "Gasto";
+      costes.push({ fila, orden: String(f[orden]).trim() });
     } else if (coste || /\b(conectividad|connection fee|aansluitingskosten|stamp duty|externe kosten|costes externos|external costs)\b/.test(n)) fila.Tipo = "Gasto";
     else if (/\b(retencion|dividend tax|dividendbelasting|quellensteuer|withholding)\b/.test(n)) fila.Tipo = "Retención";
     else if (/^(dividendo|dividend|fondsuitkering|distribution|ausschuttung)\b/.test(n)) fila.Tipo = "Dividendo";
@@ -413,11 +433,20 @@ function deDegiroCuenta(filas: Record<string, unknown>[], cabeceras: string[], s
     else if (/\b(retirada|withdrawal|terugstorting|auszahlung)\b/.test(n)) fila.Tipo = "Retirada";
     out.push(fila);
   }
+  const juntados: unknown[] = [];
+  for (const c of costes) {
+    const o = ops.get(c.orden);
+    if (!o || String(o.Divisa ?? "") !== String(c.fila.Divisa ?? "")) continue;
+    o["Comisión"] = Math.abs(Number(o["Comisión"] ?? 0)) + Math.abs(Number(c.fila.Importe ?? 0));
+    juntados.push(c.fila[FILA]);
+    out.splice(out.indexOf(c.fila), 1);
+  }
   const avisos = [
     "Estado de cuenta de Degiro: ingresos, retiradas, dividendos, retenciones y costes salen de la descripción de cada fila" +
       (sinOperaciones ? "." : "; las compras y ventas, también de la descripción (número y precio), con su importe."),
   ];
   if (internas) avisos.push(`Estado de cuenta de Degiro: ${internas} filas son cambios de divisa o traspasos internos (con la cuenta de efectivo de flatexDEGIRO Bank o el fondo monetario): no entran ni sacan dinero de la cartera y se omiten.`);
+  if (juntados.length) avisos.push(`Estado de cuenta de Degiro: los costes de transacción de las filas ${juntados.join(", ")} tienen el ID de orden de una compra o venta y se cuentan como su comisión (en su coste o en su ganancia), no como un gasto aparte.`);
   if (operaciones) avisos.push(`Estado de cuenta de Degiro: ${operaciones} filas de compras, ventas o sus costes de transacción se omiten porque ya están en el fichero de transacciones.`);
   return { filas: out, avisos };
 }
@@ -468,7 +497,7 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   for (const f of filas) for (const k of Object.keys(f)) if (k !== FILA && !cabeceras.includes(k)) cabeceras.push(k);
   if (esDegiro(cabeceras)) {
     filas = deDegiro(filas, cabeceras);
-    cabeceras = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Comisión"];
+    cabeceras = ["Fecha", "Tipo", "ISIN", "Producto", "Participaciones", "Precio", "Divisa", "Importe", "Comisión", "Tipo de cambio"];
     avisos.push("Fichero de transacciones de Degiro: el precio es el de cada operación en euros (valor en EUR ÷ número). No trae ingresos, retiradas ni dividendos, que están en el «Estado de cuenta» (Account.csv): cárgalo también y se combinan sin contar dos veces las compras.");
   } else if (esDegiroCuenta(cabeceras)) {
     const d = deDegiroCuenta(filas, cabeceras, false);
@@ -513,8 +542,18 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   const formato: FormatoNumero = (en > es ? "en" : es > en ? "es" : null) ?? formatoDado ?? null;
   if (formato === "en" && !formatoDado) avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
   const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m): m is RegExpMatchArray => !!m);
-  const mdy = fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
-  if (mdy) avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
+  // Si ninguna fecha pasa del 12 en el día ni en el mes, valen las dos lecturas: con cabeceras en inglés se toma mes/día (la de IBKR y otros brókers americanos)
+  const ejemplo = fechasTexto.find((m) => m[1] !== m[2]);
+  const ambiguas = !!ejemplo && !fechasTexto.some((m) => +m[1] > 12 || +m[2] > 12);
+  const ingles = /^\s*((trade|settle(ment)?|transaction|value|activity)\s+)?date\b/i.test(columnas.fecha ?? "");
+  const mdy = (fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12)) || (ambiguas && ingles);
+  if (ambiguas && ejemplo) {
+    const [d, mes] = mdy ? [+ejemplo[2], +ejemplo[1]] : [+ejemplo[1], +ejemplo[2]];
+    const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][mes - 1];
+    avisos.push(
+      `Las fechas de la hoja son ambiguas: ninguna pasa del 12, así que pueden ser día/mes o mes/día. ${mdy ? "Como las cabeceras están en inglés, se leen como mes/día/año" : "Se leen como día/mes/año"} («${ejemplo[0]}» es el ${d} de ${MES}). Si el cliente las ve de la otra forma, las fechas y lo que depende de ellas saldrán mal: pregúntaselo.`,
+    );
+  } else if (mdy) avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
   // Nombre del producto → ISIN, para las filas que traen el nombre pero no el ISIN.
   const isinDe = new Map<string, string>();
   for (const f of filas) {
@@ -640,13 +679,8 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
     }
     let retencion = Math.abs(num("retencion") ?? 0);
     for (const c of otrasRetenciones) retencion += Math.abs(aNumero(f[c], undefined, formato) ?? 0);
-    if (colOrigen && tipo !== "Retención") {
-      const origen = Math.abs(aNumero(f[colOrigen], undefined, formato) ?? 0);
-      if (origen) {
-        totalOrigen += origen;
-        filasOrigen.push(fila);
-      }
-    }
+    // la retención en origen va en la divisa de la fila: se suma más abajo, ya en euros
+    let origen = colOrigen && tipo !== "Retención" ? Math.abs(aNumero(f[colOrigen], undefined, formato) ?? 0) : 0;
     if (tipo === "Retención") {
       // en una fila de retención la cifra es el importe; si va solo en su columna, se toma de ahí (y no se cuenta dos veces)
       if (!importe && retencion) importe = retencion;
@@ -699,8 +733,13 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
         if (precio !== null) precio *= factor;
         comision = redondear2(comision * factor);
         retencion = redondear2(retencion * factor);
+        origen *= factor;
         div = "EUR";
       }
+    }
+    if (origen && div === "EUR") {
+      totalOrigen += origen;
+      filasOrigen.push(fila);
     }
     movimientos.push({
       fila,
