@@ -66,12 +66,16 @@ export interface Datos {
   avisos?: string[];
 }
 
+export type OrdenFechas = "dia/mes" | "mes/dia";
+
 export interface Hoja {
   fichero: string;
   hoja: string;
   filas: Record<string, unknown>[];
   filaCabecera: number;
   formato?: "es" | "en";
+  /** Orden de día y mes que dio el cliente para las fechas ambiguas (03/02/2026). */
+  fechas?: OrdenFechas;
   /** Avisos de la lectura del fichero (otras hojas que se juntan, ficheros que se combinan…). */
   avisos?: string[];
 }

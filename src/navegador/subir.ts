@@ -1,7 +1,7 @@
 // La página /subir: lee en el navegador los ficheros del cliente (Excel, CSV y PDF) y manda al servidor lo leído.
 // El servidor lo guarda cifrado y devuelve un enlace de conector personal. Se empaqueta en public/subir.js (scripts/navegador.ts).
 import { leerExcel, leerPdf } from "../carga.js";
-import type { Datos, Hoja } from "../core/types.js";
+import type { Datos, Hoja, OrdenFechas } from "../core/types.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -36,6 +36,7 @@ async function enviar() {
   $<HTMLButtonElement>("enviar").disabled = true;
   try {
     const hojas: Hoja[] = [];
+    const fechas = $<HTMLSelectElement>("fechas").value as OrdenFechas | "";
     const datos: Datos = { cuenta: null, documentos: [] };
     for (const f of [...elegidos].sort((a, b) => (a.name < b.name ? -1 : 1))) {
       estado(`Leyendo ${f.name}…`);
@@ -44,7 +45,7 @@ async function enviar() {
         if (/\.pdf$/i.test(f.name)) datos.documentos.push(await leerPdf(buf, f.name));
         else {
           const l = leerExcel(buf, f.name);
-          hojas.push(l.movimientos);
+          hojas.push(fechas ? { ...l.movimientos, fechas } : l.movimientos);
           datos.cuenta ??= l.cuenta;
         }
       } catch (e) {

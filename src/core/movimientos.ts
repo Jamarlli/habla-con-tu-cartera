@@ -1,4 +1,4 @@
-import { TIPOS, type Datos, type Hoja, type Movimiento, type Tipo } from "./types.js";
+import { TIPOS, type Datos, type Hoja, type Movimiento, type OrdenFechas, type Tipo } from "./types.js";
 
 export function normalizar(s: string): string {
   return s
@@ -263,7 +263,7 @@ export function aFecha(v: unknown, mdy = false): string | null {
     return Number.isNaN(v.getTime()) ? null : `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
   }
   const s = String(v).trim();
-  const hora = String.raw`(?:[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$`;
+  const hora = String.raw`(?:[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?[AaPp]\.?\s?[Mm]\.?)?(?:Z|[+-]\d{2}:?\d{2})?)?$`;
   let m = s.match(new RegExp(String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})` + hora));
   if (m) return iso(+m[1], +m[2], +m[3]);
   m = s.match(new RegExp(String.raw`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})` + hora));
@@ -490,8 +490,14 @@ export class ExtractoEfectivo extends Error {}
 
 const ES_ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
 
-/** `formatoDado`: el formato de los números si se sabe por el fichero (un CSV con comas va con punto decimal). */
-export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera = 1, formatoDado?: FormatoNumero): LecturaMovimientos {
+/** Qué hacer si las fechas ambiguas van al revés (en la web, servidor.ts lo cambia por la página de subida). */
+export const corregirFechas = (orden: OrdenFechas) => `hay que volver a cargar solo ese fichero con load_files y fechas: '${orden}'.`;
+
+/**
+ * `formatoDado`: el formato de los números si se sabe por el fichero (un CSV con comas va con punto decimal).
+ * `fechasDadas`: el orden de día y mes que dio el cliente, para cuando las fechas son ambiguas.
+ */
+export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera = 1, formatoDado?: FormatoNumero, fechasDadas?: OrdenFechas): LecturaMovimientos {
   const avisos: string[] = [];
   let cabeceras: string[] = [];
   for (const f of filas) for (const k of Object.keys(f)) if (k !== FILA && !cabeceras.includes(k)) cabeceras.push(k);
@@ -542,18 +548,29 @@ export function leerMovimientos(filas: Record<string, unknown>[], filaCabecera =
   const formato: FormatoNumero = (en > es ? "en" : es > en ? "es" : null) ?? formatoDado ?? null;
   if (formato === "en" && !formatoDado) avisos.push("Los números de la hoja vienen en formato inglés (1,234.56): se leen así.");
   const fechasTexto = textos(["fecha"]).map((t) => t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/)).filter((m): m is RegExpMatchArray => !!m);
-  // Si ninguna fecha pasa del 12 en el día ni en el mes, valen las dos lecturas: con cabeceras en inglés se toma mes/día (la de IBKR y otros brókers americanos)
+  // Si ninguna fecha pasa del 12 en el día ni en el mes, valen las dos lecturas: se toma día/mes (la de los bancos y brókers
+  // europeos, también con cabeceras en inglés), salvo que el cliente diga otra cosa o la hora vaya con AM/PM, a la americana
   const ejemplo = fechasTexto.find((m) => m[1] !== m[2]);
   const ambiguas = !!ejemplo && !fechasTexto.some((m) => +m[1] > 12 || +m[2] > 12);
-  const ingles = /^\s*((trade|settle(ment)?|transaction|value|activity)\s+)?date\b/i.test(columnas.fecha ?? "");
-  const mdy = (fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12)) || (ambiguas && ingles);
-  if (ambiguas && ejemplo) {
-    const [d, mes] = mdy ? [+ejemplo[2], +ejemplo[1]] : [+ejemplo[1], +ejemplo[2]];
-    const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][mes - 1];
+  const ampm = textos(["fecha"]).some((t) => /\d:\d{2}(:\d{2})?\s?[ap]\.?\s?m\.?$/i.test(t.trim()));
+  const mdy = ambiguas ? (fechasDadas ? fechasDadas === "mes/dia" : ampm) : fechasTexto.some((m) => +m[2] > 12 && +m[1] <= 12) && !fechasTexto.some((m) => +m[1] > 12);
+  const enLetra = (m: RegExpMatchArray, md: boolean) => {
+    const [d, mes] = md ? [+m[2], +m[1]] : [+m[1], +m[2]];
+    return `el ${d} de ${["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][mes - 1]}`;
+  };
+  const orden = (md: boolean) => (md ? "mes/día/año" : "día/mes/año");
+  if (ambiguas && fechasDadas) avisos.push(`Las fechas de la hoja se leen como ${orden(mdy)}, como se indicó al cargarla: «${ejemplo![0]}» es ${enLetra(ejemplo!, mdy)}.`);
+  else if (ambiguas) {
     avisos.push(
-      `Las fechas de la hoja son ambiguas: ninguna pasa del 12, así que pueden ser día/mes o mes/día. ${mdy ? "Como las cabeceras están en inglés, se leen como mes/día/año" : "Se leen como día/mes/año"} («${ejemplo[0]}» es el ${d} de ${MES}). Si el cliente las ve de la otra forma, las fechas y lo que depende de ellas saldrán mal: pregúntaselo.`,
+      `Las fechas de la hoja son ambiguas: ninguna pasa del 12, así que pueden ser día/mes o mes/día. ${mdy ? "Como la hora va con AM/PM, a la americana, se leen" : "Se leen"} como ${orden(mdy)}: «${ejemplo![0]}» es ${enLetra(ejemplo!, mdy)} (al revés sería ${enLetra(ejemplo!, !mdy)}). ` +
+        `Pregunta al cliente si su banco o bróker las escribe así: si es al revés, las fechas y lo que depende de ellas salen mal y ${corregirFechas(mdy ? "dia/mes" : "mes/dia")}`,
     );
-  } else if (mdy) avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
+  } else {
+    if (mdy) avisos.push("Las fechas de la hoja van a la americana (mes/día/año): se leen así.");
+    const decide = fechasTexto.find((m) => +m[mdy ? 2 : 1] > 12);
+    if (fechasDadas && decide && mdy !== (fechasDadas === "mes/dia"))
+      avisos.push(`Se indicó leer las fechas como ${fechasDadas === "mes/dia" ? "mes/día" : "día/mes"}, pero «${decide[0]}» solo puede ser ${mdy ? "mes/día" : "día/mes"}: se leen como ${orden(mdy)}.`);
+  }
   // Nombre del producto → ISIN, para las filas que traen el nombre pero no el ISIN.
   const isinDe = new Map<string, string>();
   for (const f of filas) {

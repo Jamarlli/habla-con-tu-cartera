@@ -140,10 +140,15 @@ function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable
     for (const [k, v] of n) vistas.set(k, Math.max(v, vistas.get(k) ?? 0));
   };
   anotar(filas);
+  // otra hoja puede escribir las cabeceras distinto («FECHA», «Operacion»): sus filas pasan a los nombres de la primera
+  const nombres = new Map(Object.keys(filas[0] ?? {}).filter((k) => k !== FILA).map((k) => [normalizar(k), k]));
+  const renombrar = (f: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(f).map(([k, v]) => [k === FILA || k.startsWith("__EMPTY") ? k : (nombres.get(normalizar(k)) ?? k), v]));
   hojas.slice(1).forEach((h, i) => {
     const desde = FILA_JUNTA * (i + 1);
-    const otras = leer(h, desde);
+    let otras = leer(h, desde);
     if (columnas(otras) === base) {
+      otras = otras.map(renombrar);
       const usadas = new Map<string, number>();
       const repetidas: number[] = [];
       const nuevas = otras.filter((f) => {

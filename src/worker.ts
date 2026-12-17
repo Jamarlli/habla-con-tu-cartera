@@ -1,7 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Cartera, HERRAMIENTAS } from "./tools.js";
 import { HERRAMIENTAS_V2, type Contexto } from "./tools-v2.js";
-import { crearServidor } from "./servidor.js";
+import { crearServidor, fechasWeb } from "./servidor.js";
 import { Precios } from "./precios/index.js";
 import { Cache } from "./precios/cache.js";
 import datos from "./generated/datos.json" with { type: "json" };
@@ -145,7 +145,8 @@ const esTexto = (x: unknown) => typeof x === "string";
 const esHoja = (h: unknown): h is Datos["movimientos"] => {
   const x = h as Record<string, unknown> | null;
   return !!x && esTexto(x.fichero) && esTexto(x.hoja) && Array.isArray(x.filas) && x.filas.every((f) => !!f && typeof f === "object") &&
-    Number.isInteger(x.filaCabecera) && (x.formato === undefined || x.formato === "es" || x.formato === "en");
+    Number.isInteger(x.filaCabecera) && (x.formato === undefined || x.formato === "es" || x.formato === "en") &&
+    (x.fechas === undefined || x.fechas === "dia/mes" || x.fechas === "mes/dia");
 };
 
 /** Lo que manda la página de subida: lo leído de los ficheros en el navegador. Se comprueba montando la cartera. */
@@ -175,7 +176,7 @@ async function subir(request: Request, env: Env, origen: string): Promise<Respon
     return Response.json({ error: (e as Error).message }, { status: 400 });
   }
   const token = await guardar(env.PRECIOS, datos);
-  return Response.json({ enlace: `${origen}/c/${token}/mcp`, borrar: `${origen}/c/${token}/borrar`, resumen: resumen.datos, avisos: resumen.avisos });
+  return Response.json({ enlace: `${origen}/c/${token}/mcp`, borrar: `${origen}/c/${token}/borrar`, resumen: resumen.datos, avisos: resumen.avisos.map((a) => fechasWeb(a, `${origen}/subir`)) });
 }
 
 const CORS = {

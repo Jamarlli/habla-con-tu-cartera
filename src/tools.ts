@@ -84,7 +84,7 @@ export class Cartera {
     this.datos = datos;
     let lectura: { movimientos: Movimiento[]; avisos: string[] } = { movimientos: [], avisos: [] };
     try {
-      if (datos.movimientos) lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato);
+      if (datos.movimientos) lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato, datos.movimientos.fechas);
       if (Array.isArray(datos.movimientos?.avisos)) lectura.avisos.unshift(...datos.movimientos.avisos.map(String));
       if (opciones.comoSecundario) lectura.movimientos = lectura.movimientos.map((m) => ({ ...m, saldoHoja: null }));
     } catch (e) {
@@ -100,7 +100,7 @@ export class Cartera {
     (datos.otrosMovimientos ?? []).forEach((h, i) => {
       let l: typeof lectura;
       try {
-        l = leerMovimientos(h.filas, h.filaCabecera, h.formato);
+        l = leerMovimientos(h.filas, h.filaCabecera, h.formato, h.fechas);
         if (Array.isArray(h.avisos)) l.avisos.unshift(...h.avisos.map(String));
       } catch (e) {
         if (e instanceof ExtractoEfectivo) throw new Error(`${h.fichero} ${e.message}`);
