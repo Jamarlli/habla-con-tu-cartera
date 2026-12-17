@@ -265,8 +265,8 @@ describe("evolución del valor (get_value_history)", () => {
     expect(r).toMatchObject({ aportaciones_eur: 3000, retiradas_eur: 500, retenciones_eur: 19, ganancia_en_el_periodo_eur: 200 });
     const cuenta = r.valor_final_eur - r.valor_inicial_eur - r.aportaciones_eur + r.retiradas_eur + r.retenciones_eur;
     expect(Math.round(cuenta * 100) / 100).toBe(r.ganancia_en_el_periodo_eur);
-    expect(Math.abs(r.ganancia_en_el_periodo_eur - h.diarios.at(-1)!.ganancia_eur)).toBeLessThanOrEqual(0.02);
-    expect(r.explicacion).toBe(`${r.valor_final_eur.toLocaleString("de-DE", { minimumFractionDigits: 2 })} (valor final) − 0,00 (valor inicial) − 3.000,00 (aportado) + 500,00 (retirado) + 19,00 (retenciones) = 200,00`);
+    expect(Math.abs(r.ganancia_en_el_periodo_eur! - h.diarios.at(-1)!.ganancia_eur)).toBeLessThanOrEqual(0.02);
+    expect(r.explicacion).toBe(`${r.valor_final_eur.toLocaleString("de-DE", { minimumFractionDigits: 2 })} (valor final) − 0,00 (valor inicial, al cierre del 01-01-2026) − 3.000,00 (aportado) + 500,00 (retirado) + 19,00 (retenciones) = 200,00`);
   });
 
   it("dice la fecha real de los precios y avisa si un producto va por detrás", async () => {

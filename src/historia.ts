@@ -1,7 +1,7 @@
 /** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
 import { DIAS_TRASPASO, EPS, patrimonio, valorEnCurso, type Estado } from "./core/ledger.js";
 import { redondear2 } from "./core/movimientos.js";
-import { claseDe, ultimaHasta, type Clase, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
+import { SinPrecios, claseDe, ultimaHasta, type Clase, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
 import type { Cartera } from "./tools.js";
 
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -59,6 +59,7 @@ export async function mercado(c: Cartera, precios: Precios, isins: string[], des
   const m: Mercado = { series: new Map(), fechas: new Map(), errores: new Map() };
   await Promise.all(
     isins.map(async (isin) => {
+      let sinRespuesta = false;
       for (const clase of clasesDe(c, isin))
         try {
           const s = await precios.serie({ ...instrumento(c, isin), clase }, desde, hasta, operaciones(c, isin));
@@ -67,7 +68,10 @@ export async function mercado(c: Cartera, precios: Precios, isins: string[], des
           m.errores.delete(isin);
           break;
         } catch (e) {
-          m.errores.set(isin, (e as Error).message);
+          // si alguna fuente no respondió, ese es el motivo que se da (vale la pena volver a intentarlo)
+          const sr = e instanceof SinPrecios && e.sinRespuesta;
+          if (!sinRespuesta || sr) m.errores.set(isin, (e as Error).message);
+          sinRespuesta ||= sr;
         }
     }),
   );
@@ -318,27 +322,145 @@ export function muestrear<T extends { fecha: string }>(ps: T[], max = 400, pedid
  * La ganancia con los términos redondeados, para que la cuenta escrita cuadre al céntimo:
  * valor final − valor inicial − aportado + retirado + retenciones.
  */
-function desglose(h: Historia, valorFinal: number) {
+function desglose(h: Historia, valorFinal: number, conMercado: boolean) {
   const aportaciones = redondear2(h.flujos.aportaciones);
   const retiradas = redondear2(h.flujos.retiradas);
   const retenciones = redondear2(h.flujos.retenciones);
   const ganancia = redondear2(valorFinal - h.inicial - aportaciones + retiradas + retenciones);
-  let explicacion = `${fmtEur(valorFinal)} (valor final) − ${fmtEur(h.inicial)} (valor inicial) − ${fmtEur(aportaciones)} (aportado) + ${fmtEur(retiradas)} (retirado) + ${fmtEur(retenciones)} (retenciones) = ${fmtEur(ganancia)}`;
-  for (const k of h.capturas) explicacion += `. De lo aportado, ${fmtEur(redondear2(k.importe))} € entraron con la captura de ${k.cuenta} del ${fmtFecha(k.fecha)}`;
-  return { ganancia_en_el_periodo_eur: ganancia, aportaciones_eur: aportaciones, retiradas_eur: retiradas, retenciones_eur: retenciones, explicacion };
+  let explicacion = conMercado
+    ? `${fmtEur(valorFinal)} (valor final) − ${fmtEur(h.inicial)} (valor inicial, al cierre del ${fmtFecha(masDias(h.desde, -1))}) − ${fmtEur(aportaciones)} (aportado) + ${fmtEur(retiradas)} (retirado) + ${fmtEur(retenciones)} (retenciones) = ${fmtEur(ganancia)}`
+    : "Sin precios de mercado de todos los productos: no se calcula la ganancia del periodo.";
+  if (conMercado) for (const k of h.capturas) explicacion += `. De lo aportado, ${fmtEur(redondear2(k.importe))} € entraron con la captura de ${k.cuenta} del ${fmtFecha(k.fecha)}`;
+  return { ganancia_en_el_periodo_eur: conMercado ? ganancia : null, aportaciones_eur: aportaciones, retiradas_eur: retiradas, retenciones_eur: retenciones, explicacion };
+}
+
+/** Mayor caída del índice TWR desde un máximo anterior (el peor momento sin contar aportaciones ni retiradas). */
+export function caidaMaxima(base: { fecha: string; indice_twr: number; valor_eur: number }, ds: PuntoValor[]) {
+  let pico = base;
+  let peor: { pico: typeof base; valle: typeof base; pct: number } | null = null;
+  for (const p of ds) {
+    if (p.indice_twr > pico.indice_twr) pico = p;
+    const x = p.indice_twr / pico.indice_twr - 1;
+    if (x < 0 && (!peor || x < peor.pct)) peor = { pico, valle: p, pct: x };
+  }
+  if (!peor) return { caida_pct: 0, nota: "El índice TWR no ha bajado de ningún máximo anterior en el periodo." };
+  const { pico: a, valle: b } = peor;
+  const vuelta = ds.find((p) => p.fecha > b.fecha && p.indice_twr >= a.indice_twr);
+  const punto = (p: typeof base) => ({ fecha: p.fecha, indice_twr: p.indice_twr, valor_eur: p.valor_eur });
+  return {
+    caida_pct: pct(peor.pct),
+    pico: punto(a),
+    valle: punto(b),
+    recuperada: !!vuelta,
+    fecha_recuperacion: vuelta?.fecha ?? null,
+    nota: "Del índice TWR (valle ÷ pico − 1), sin contar aportaciones ni retiradas; valor_eur es lo que valía la cartera esos días.",
+  };
+}
+
+/** Rentabilidad de un índice (con su ETF) o de un producto en el mismo periodo que el TWR de la cartera, y la diferencia. */
+export async function compararCon(c: Cartera, precios: Precios, texto: string, desde: string, hasta: string, twrPct: number | null) {
+  const ref = indiceDe(texto);
+  if (!ref) throw new Error(`No sé con qué comparar «${texto}»: da el ISIN de un fondo o ETF, o uno de estos índices: ${INDICES.map((i) => i.indice).join(", ")}.`);
+  const base = masDias(desde, -1);
+  let serie: Serie | null = null;
+  let motivo = "";
+  for (const clase of ref.etf ? (["etf"] as Clase[]) : clasesDe(c, ref.isin))
+    try {
+      serie = await precios.serie({ ...instrumento(c, ref.isin), clase, ...(ref.etf ? { mercado: "XETR" } : {}) }, masDias(base, -10), hasta);
+      break;
+    } catch (e) {
+      motivo = (e as Error).message;
+    }
+  const con = ref.etf ? `${ref.indice}, medido con el ${ref.etf} (${ref.isin}), un ETF que replica el índice y reinvierte los dividendos: no es el índice en sí` : `${c.final.productos.get(ref.isin) ?? ref.isin} (${ref.isin})`;
+  const fs = serie?.puntos.map((p) => p.fecha) ?? [];
+  const a = ultimaHasta(fs, base);
+  const b = ultimaHasta(fs, hasta);
+  if (!serie || !a || !b) return { comparacion: { con, isin: ref.isin, rentabilidad_pct: null, diferencia_puntos: null, motivo: serie ? `No hay precio de ${ref.isin} al cierre del ${fmtFecha(base)}.` : motivo }, serie };
+  const pa = serie.puntos[fs.indexOf(a)].precio_eur;
+  const pb = serie.puntos[fs.indexOf(b)].precio_eur;
+  const r = pct(pb / pa - 1)!;
+  return {
+    comparacion: {
+      con,
+      isin: ref.isin,
+      precio_inicial: { fecha: a, precio_eur: pa },
+      precio_final: { fecha: b, precio_eur: pb },
+      rentabilidad_pct: r,
+      rentabilidad_cartera_twr_pct: twrPct,
+      diferencia_puntos: twrPct === null ? null : Math.round((twrPct - r) * 100) / 100,
+      fuente: serie.fuente,
+      oficial: serie.oficial,
+      nota: `Mismo periodo que el TWR de la cartera (del cierre del ${fmtFecha(base)} al ${fmtFecha(hasta)}). rentabilidad_pct = precio_final ÷ precio_inicial − 1, en euros; diferencia_puntos = TWR de la cartera − esa rentabilidad (positiva: la cartera lo ha hecho mejor).`,
+    },
+    serie,
+  };
+}
+
+/** Índices que se pueden pedir por su nombre, cada uno con un ETF de acumulación que lo replica (cotiza en Xetra). */
+export const INDICES: { claves: string[]; indice: string; isin: string; etf: string }[] = [
+  { claves: ["msci world", "world"], indice: "MSCI World", isin: "IE00B4L5Y983", etf: "iShares Core MSCI World UCITS ETF (Acc)" },
+  { claves: ["s&p 500", "s&p500", "sp500", "sp 500", "s and p 500"], indice: "S&P 500", isin: "IE00B5BMR087", etf: "iShares Core S&P 500 UCITS ETF (Acc)" },
+  { claves: ["euro stoxx 50", "eurostoxx 50", "eurostoxx50", "euro stoxx"], indice: "EURO STOXX 50", isin: "IE00B53L3W79", etf: "iShares Core EURO STOXX 50 UCITS ETF (Acc)" },
+  { claves: ["nasdaq 100", "nasdaq100", "nasdaq"], indice: "Nasdaq 100", isin: "IE00B53SZB19", etf: "iShares Nasdaq 100 UCITS ETF (Acc)" },
+  { claves: ["msci acwi", "acwi"], indice: "MSCI ACWI", isin: "IE00B44Z5B48", etf: "SPDR MSCI ACWI UCITS ETF (Acc)" },
+  { claves: ["ftse all-world", "ftse all world", "all-world", "all world"], indice: "FTSE All-World", isin: "IE00BK5BQT80", etf: "Vanguard FTSE All-World UCITS ETF (Acc)" },
+  { claves: ["msci emerging markets", "emergentes", "msci em", "emerging markets"], indice: "MSCI Emerging Markets IMI", isin: "IE00BKM4GZ66", etf: "iShares Core MSCI EM IMI UCITS ETF (Acc)" },
+];
+
+/** «MSCI World» → su ETF; un ISIN → ese producto; si no, null. */
+export function indiceDe(texto: string): { isin: string; indice: string | null; etf: string | null } | null {
+  const t = texto.trim().toLowerCase().replace(/\s+/g, " ");
+  const isin = texto.trim().toUpperCase();
+  if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) {
+    const x = INDICES.find((i) => i.isin === isin);
+    return { isin, indice: x?.indice ?? null, etf: x?.etf ?? null };
+  }
+  const x = INDICES.find((i) => i.claves.some((k) => t === k || t === `el ${k}` || t === `índice ${k}` || t === `indice ${k}`));
+  return x ? { isin: x.isin, indice: x.indice, etf: x.etf } : null;
 }
 
 /** Por defecto la serie es corta (hasta 60 puntos) para que quepa en el contexto de cualquier asistente. */
+export const TOPE_DIARIOS = 400;
+export const TOPE_EVENTOS = 200;
+
 export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
-  const { puntos, frecuencia } = muestrear(h.diarios, 60, pedida);
+  const avisos: string[] = [];
+  const muestra = muestrear(h.diarios, 60, pedida);
+  const { frecuencia } = muestra;
+  let { puntos } = muestra;
+  if (puntos.length > TOPE_DIARIOS) {
+    avisos.push(`La serie diaria tiene ${puntos.length} puntos: solo van los ${TOPE_DIARIOS} últimos (desde el ${fmtFecha(puntos[puntos.length - TOPE_DIARIOS].fecha)}). Para ver el resto, acorta el periodo con desde y hasta, o pide frecuencia semanal o mensual. El resumen es del periodo entero.`);
+    puntos = puntos.slice(-TOPE_DIARIOS);
+  }
   const ds = h.diarios;
-  const max = ds.reduce((a, p) => (p.valor_eur > a.valor_eur ? p : a), ds[0]);
-  const min = ds.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), ds[0]);
+  // máximo y mínimo, solo en días con cotización (no en festivos ni fines de semana, que repiten el día anterior)
+  const cotiza = new Set([...h.mercado.fechas.values()].flat());
+  const conCotizacion = ds.filter((p) => cotiza.has(p.fecha));
+  const dm = conCotizacion.length ? conCotizacion : ds;
+  const max = dm.reduce((a, p) => (p.valor_eur > a.valor_eur ? p : a), dm[0]);
+  const min = dm.reduce((a, p) => (p.valor_eur < a.valor_eur ? p : a), dm[0]);
   const ult = ds[ds.length - 1];
-  const eventos = c.movs
+  // ¿son de mercado todos los precios? Si falta alguno, ni TWR ni máximo, mínimo, caída o ganancia del periodo
+  const sinMercado = new Set([...h.mercado.errores.keys(), ...ds.flatMap((p) => p.sin_mercado ?? [])]);
+  const preciosDeMercado = !sinMercado.size ? "todos" : h.mercado.series.size ? "parte" : "ninguno";
+  const conMercado = preciosDeMercado === "todos";
+  if (!conMercado) {
+    const nombres = [...sinMercado].map((i) => c.final.productos.get(i) ?? i).join(", ");
+    avisos.unshift(
+      `Faltan precios de mercado (${preciosDeMercado === "ninguno" ? "de todos los productos" : `de ${nombres}`}): ${preciosDeMercado === "ninguno" ? "se valoran" : "se valoran esos"} con el precio de su última operación, y no se dan la rentabilidad (TWR), el máximo, el mínimo, la caída máxima ni la ganancia del periodo. Dilo así y vuelve a intentarlo más tarde.`,
+    );
+  }
+  const base = masDias(h.desde, -1);
+  // días hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
+  const fin = h.preciosAFecha && ult && h.preciosAFecha < ult.fecha ? h.preciosAFecha : ult?.fecha;
+  const dias = fin ? Math.round((Date.parse(fin) - Date.parse(base)) / 86400_000) : 0;
+  const twr = ult ? ult.indice_twr / 100 - 1 : null;
+  const todos = c.movs
     // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
-    .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.divisa === "EUR" && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))))
-    .slice(0, 200)
+    .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.divisa === "EUR" && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))));
+  if (todos.length > TOPE_EVENTOS) avisos.push(`Hay ${todos.length} movimientos en el periodo: en eventos van los ${TOPE_EVENTOS} más recientes. Para los anteriores, acorta el periodo o usa get_transactions.`);
+  const eventos = todos
+    .slice(-TOPE_EVENTOS)
     .map((m) => {
       const t = m.tipo === "Traspaso salida" ? c.final.traspasos.find((x) => x.filaSalida === m.fila) : null;
       return {
@@ -352,25 +474,32 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
     desde: h.desde,
     hasta: h.hasta,
     frecuencia,
+    precios_de_mercado: preciosDeMercado,
     resumen: ult
       ? {
           valor_inicial_eur: h.inicial,
+          valor_inicial_a_fecha: base,
           valor_final_eur: ult.valor_eur,
           posiciones: h.posiciones,
           efectivo_eur: ult.efectivo_eur,
           traspasos_en_curso_eur: ult.traspasos_en_curso_eur,
           aportado_neto_en_el_periodo_eur: ult.aportado_neto_eur,
-          ...desglose(h, ult.valor_eur),
-          rentabilidad_twr_pct: pct(ult.indice_twr / 100 - 1),
-          maximo: { fecha: max.fecha, valor_eur: max.valor_eur },
-          minimo: { fecha: min.fecha, valor_eur: min.valor_eur },
+          ...desglose(h, ult.valor_eur, conMercado),
+          rentabilidad_twr_pct: conMercado ? pct(twr) : null,
+          // anualizada solo con un año o más: con menos, extrapolar engaña
+          rentabilidad_twr_anual_pct: conMercado && dias >= 365 ? pct(Math.pow(1 + twr!, 365 / dias) - 1) : null,
+          dias_del_periodo: dias,
+          maximo: conMercado ? { fecha: max.fecha, valor_eur: max.valor_eur } : null,
+          minimo: conMercado ? { fecha: min.fecha, valor_eur: min.valor_eur, nota: "Solo el valor más bajo en euros (depende del dinero que había); el peor momento es caida_maxima." } : null,
+          caida_maxima: conMercado ? caidaMaxima({ fecha: base, indice_twr: 100, valor_eur: h.inicial }, ds) : null,
           precios_a_fecha: h.preciosAFecha,
-          ...(h.aFechaDeLosDatos ? { a_fecha_de_los_datos: h.aFechaDeLosDatos } : {}),
+          ...(h.aFechaDeLosDatos ? { a_fecha_de_los_datos: conMercado ? h.aFechaDeLosDatos : { ...h.aFechaDeLosDatos, cambio_hasta_el_final_eur: null, cambio_hasta_el_final_pct: null } } : {}),
         }
       : null,
     puntos,
     precios: resumenFuentes(c, h.mercado),
     eventos,
+    avisos,
   };
 }
 
@@ -385,6 +514,9 @@ export async function evaluarDecisiones(
   o: { desde?: string; hasta?: string; producto?: string; tipos?: string[]; fecha_final?: string },
 ) {
   const avisos: string[] = [];
+  // una fecha final futura no tiene precios: se compara con el último cierre, y se dice
+  const futura = o.fecha_final && o.fecha_final > precios.hoy() ? o.fecha_final : null;
+  if (futura) o = { ...o, fecha_final: undefined };
   const tipos = new Set(o.tipos?.length ? o.tipos : ["compra", "venta", "traspaso", "retirada"]);
   if (o.producto) tipos.delete("retirada");
   const dentro = (f: string) => (!o.desde || f >= o.desde) && (!o.hasta || f <= o.hasta) && (!o.fecha_final || f <= o.fecha_final);
@@ -420,6 +552,7 @@ export async function evaluarDecisiones(
   const m = await mercado(c, precios, isins, masDias(primera, -31), finalPedido);
   const ultimas = [...m.series.values()].map((s) => s.puntos[s.puntos.length - 1]?.fecha).filter(Boolean).sort();
   const fechaFinal = o.fecha_final ?? ultimas[ultimas.length - 1] ?? finalPedido;
+  if (futura) avisos.push(`La fecha_final pedida (${fmtFecha(futura)}) es futura: se compara con el último cierre disponible, el ${fmtFecha(fechaFinal)}.`);
   let hist: Historia | null = null;
   if (retiradas.length && elegidas.some((d) => d.tipo === "retirada")) hist = await historia(c, precios, masDias(primera, -7), fechaFinal); // con margen: la retirada puede caer en fin de semana
 
