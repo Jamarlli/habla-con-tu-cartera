@@ -26,9 +26,10 @@ export function instruccionesWeb(subir: string, ejemplo: boolean): string {
 const AVISO_EJEMPLO = (subir: string) =>
   `Es la cartera de ejemplo del servidor público (una clienta ficticia), no la del cliente. Para la suya, que cree su enlace personal en ${subir} y lo añada como conector.`;
 
-async function responder(f: () => Resultado<unknown> | Promise<Resultado<unknown>>, adaptar: (t: string) => string) {
+async function responder(f: () => Resultado<unknown> | Promise<Resultado<unknown>>, adaptar: (t: string) => string, aviso?: string) {
   try {
-    return { content: [{ type: "text" as const, text: adaptar(JSON.stringify(await f(), null, 1)) }] };
+    const r = await f();
+    return { content: [{ type: "text" as const, text: adaptar(JSON.stringify(aviso ? { ...r, avisos: [aviso, ...r.avisos] } : r, null, 1)) }] };
   } catch (err) {
     return { isError: true, content: [{ type: "text" as const, text: adaptar(`Error: ${(err as Error).message}`) }] };
   }
@@ -52,12 +53,12 @@ export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
         responder(async () => {
           const r = VALORADAS.has(h.nombre) ? await ejecutarValorada(ctx, h.nombre, args) : ejecutar(ctx.cartera(), h.nombre, args);
           return ejemplo && web && h.nombre === "get_overview" ? { ...r, avisos: [AVISO_EJEMPLO(web), ...r.avisos] } : r;
-        }, adaptar),
+        }, adaptar, ctx.aviso),
     );
   for (const h of HERRAMIENTAS_V2) {
     if (web && SOLO_LOCAL.has(h.nombre)) continue;
     server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: h.anotaciones }, (args: unknown) =>
-      responder(() => ejecutarV2(ctx, h.nombre, args), adaptar),
+      responder(() => ejecutarV2(ctx, h.nombre, args), adaptar, ctx.aviso),
     );
   }
   return server;

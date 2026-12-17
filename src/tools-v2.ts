@@ -28,6 +28,8 @@ export interface Espacio {
   queSeBorra?(): Promise<string>;
   /** ¿Está puesta la cartera de ejemplo? */
   hayEjemplo?(): boolean;
+  /** Dónde queda guardada una captura, si no es en un fichero de la carpeta. */
+  dondeCaptura?(): string;
 }
 
 export interface Contexto {
@@ -36,6 +38,8 @@ export interface Contexto {
   espacio: Espacio | null;
   /** En la versión web, la página donde el cliente sube sus ficheros. */
   subir?: string;
+  /** Un aviso que va en todas las respuestas (en la web, si no se ha podido mirar qué capturas hay). */
+  aviso?: string;
 }
 
 export interface HerramientaV2 {
@@ -786,7 +790,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       if (sustituye) avisos.push(`Sustituye a la captura anterior de ${cuenta}.`);
       avisos.push("La rentabilidad de estas posiciones se cuenta desde la captura. Su coste es su valor en la captura, no el coste fiscal real: una venta simulada no da la ganancia fiscal.");
       const r = ejecutar(ctx.cartera(), "get_overview", {});
-      return { ...r, datos: { guardada: ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
+      return { ...r, datos: { guardada: esp.dondeCaptura?.() ?? ficheroCaptura(cuenta), posiciones, totales, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },
   {

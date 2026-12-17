@@ -86,7 +86,7 @@ async function contextoPersonal(env: Env, token: string, origen: string, llamada
     actual = d ? montar(d) : montar({ cuenta: null, documentos: [] });
     recordar(token, null);
   });
-  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env), espacio, subir };
+  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env), espacio, subir, aviso: r.aviso };
 }
 
 async function mcp(request: Request, ctx: Contexto, ejemplo = false): Promise<Response> {
