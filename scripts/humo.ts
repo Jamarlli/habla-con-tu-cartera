@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SOLO_LOCAL } from "../src/servidor.js";
 
 const [modo, destino] = process.argv.slice(2);
 const vacio = modo !== "http" && !destino;
@@ -74,7 +75,7 @@ const LLAMADAS: Llamada[] = vacio
       ["get_positions", {}],
       ["clear_data", { confirmar: true }],
     ]
-  : [...ONCE, PRECIO, ...PRECIOS, ...NUEVAS, ...CARGA.map(([n, a]): Llamada => [n, a, "error"])];
+  : [...ONCE, PRECIO, ...PRECIOS, ...NUEVAS, ...CARGA.filter(([n]) => modo !== "http" || !SOLO_LOCAL.has(n)).map(([n, a]): Llamada => [n, a, "error"])];
 
 async function conectar(): Promise<Client> {
   const cliente = new Client({ name: "humo", version: "1.0.0" });
@@ -93,7 +94,8 @@ let fallos = 0;
 const cliente = await conectar();
 const { tools } = await cliente.listTools();
 console.log(`${tools.length} herramientas: ${tools.map((t) => t.name).join(", ")}`);
-if (tools.length !== 22) fallos++;
+// en la web no se ofrecen las que leen el ordenador del cliente
+if (tools.length !== (modo === "http" ? 22 - SOLO_LOCAL.size : 22)) fallos++;
 let primerAbierto: string | undefined;
 let conDatos = !vacio;
 for (const [nombre, argsFijos, espera] of LLAMADAS) {

@@ -32,7 +32,7 @@ En Git Bash, `npx` y los `.cmd` fallan («""node"" no se reconoce»). Usa siempr
 
 Dos ayudantes, ambos con el cliente MCP oficial (`@modelcontextprotocol/sdk`):
 
-- `node --import tsx scripts/humo.ts stdio [carpeta]` o `… humo.ts http <url>/mcp`: lista las herramientas (deben ser 22), llama a todas con argumentos típicos y, en HTTP, comprueba que `GET /mcp` da 405. Termina con «todo bien» y exit 0, o «N fallos» y exit 1. Con `HUMO_BIN=<ruta>/dist/mcp-stdio.js` prueba un binario ya instalado en vez del código fuente.
+- `node --import tsx scripts/humo.ts stdio [carpeta]` o `… humo.ts http <url>/mcp`: lista las herramientas (deben ser 22; 19 en la web, que no ofrece find_files, load_files ni load_example), llama a todas con argumentos típicos y, en HTTP, comprueba que `GET /mcp` da 405. Termina con «todo bien» y exit 0, o «N fallos» y exit 1. Con `HUMO_BIN=<ruta>/dist/mcp-stdio.js` prueba un binario ya instalado en vez del código fuente.
 - `node --import tsx scripts/llamar.ts <stdio|url> <herramienta> '<json>' [--datos carpeta]`: llama a una herramienta con los argumentos que quieras y escribe su JSON. Exit 1 si la herramienta da error (por ejemplo, validación).
 
 Las recetas por función están en [funciones/README.md](funciones/README.md).
