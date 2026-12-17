@@ -19,6 +19,8 @@ export interface Captura {
   }[];
   efectivo_eur: number | null;
   total_eur: number | null;
+  /** Avisos que se repiten mientras siga guardada (participaciones que no cuadran con el mercado por más de un 50 %). */
+  avisos?: string[];
 }
 
 /** Totales de una captura: se suma sin redondear y se redondea al final. La diferencia con el total impreso es con la suma que más se acerca (con o sin efectivo). */

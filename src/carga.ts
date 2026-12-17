@@ -1,11 +1,12 @@
 // Lectura de un Excel, CSV o PDF desde sus bytes, sin nada de Node: la usan el servidor local y la página de subida (en el navegador).
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
-import { FILA, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
+import { FILA, FILA_JUNTA, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
 import type { Datos, DocumentoPdf } from "./core/types.js";
 
-/** Busca la hoja de movimientos: la que tenga cabeceras con «fecha» y «tipo». */
-function hojaMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: number } {
+/** Las hojas de movimientos: las que tengan cabeceras con «fecha» y «tipo» (puede haber una por año). */
+function hojasMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: number }[] {
+  const out: { nombre: string; filaCabecera: number }[] = [];
   for (const nombre of wb.SheetNames) {
     const ws = wb.Sheets[nombre];
     const filas = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true });
@@ -13,10 +14,12 @@ function hojaMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: num
     const inicio = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
     for (let i = 0; i < Math.min(filas.length, 10); i++) {
       if (esCabecera(filas[i] ?? [])) {
-        return { nombre, filaCabecera: inicio + i + 1 };
+        out.push({ nombre, filaCabecera: inicio + i + 1 });
+        break;
       }
     }
   }
+  if (out.length) return out;
   throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
 }
 
@@ -73,11 +76,22 @@ function decodificar(buf: Uint8Array): string {
 }
 
 export function leerExcel(buf: Uint8Array, fichero: string): { movimientos: NonNullable<Datos["movimientos"]>; cuenta: Datos["cuenta"] } {
+  if (!buf.length) throw new Error(`${fichero}: está vacío (0 bytes).`);
+  try {
+    return leerLibro(buf, fichero);
+  } catch (e) {
+    const m = (e as Error).message;
+    throw new Error(m.startsWith(`${fichero}:`) ? m : `${fichero}: ${m}`);
+  }
+}
+
+function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable<Datos["movimientos"]>; cuenta: Datos["cuenta"] } {
   let wb: XLSX.WorkBook;
   let formato: "en" | undefined;
   if (/\.csv$/i.test(fichero)) {
     // como texto, en UTF-8 o, si no lo es, en Windows-1252 (el de muchos bancos): los números y fechas se leen después, como en el Excel
     const texto = decodificar(buf);
+    if (!texto.trim()) throw new Error("está vacío.");
     // el separador, por la línea con más campos (la cabecera, no un título que haya antes)
     const cuenta = (l: string, c: string) => l.split(c).length - 1;
     const cabecera = texto.split(/\r?\n/, 20).reduce((a, l) => (cuenta(l, ",") + cuenta(l, ";") > cuenta(a, ",") + cuenta(a, ";") ? l : a), "");
@@ -88,20 +102,40 @@ export function leerExcel(buf: Uint8Array, fichero: string): { movimientos: NonN
     wb = XLSX.read(decodificar(buf), { type: "string", raw: true });
     wb = deInversis(wb) ?? wb;
   } else wb = XLSX.read(buf, { type: "buffer" });
-  const { nombre, filaCabecera } = hojaMovimientos(wb);
-  const ws = wb.Sheets[nombre];
-  const filas = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { raw: true, range: filaCabecera - 1, defval: null });
-  // sheet_to_json se salta las filas en blanco: se guarda la fila real para citarla bien
-  for (const f of filas) f[FILA] = ((f as { __rowNum__?: number }).__rowNum__ ?? 0) + 1;
-  const nombreCuenta = wb.SheetNames.find((n) => n !== nombre && /cuenta|cliente|datos|info/i.test(n));
+  const hojas = hojasMovimientos(wb);
+  const { nombre, filaCabecera } = hojas[0];
+  const leer = (h: (typeof hojas)[0], desde: number) => {
+    const filas = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[h.nombre], { raw: true, range: h.filaCabecera - 1, defval: null });
+    // sheet_to_json se salta las filas en blanco: se guarda la fila real para citarla bien
+    for (const f of filas) f[FILA] = desde + ((f as { __rowNum__?: number }).__rowNum__ ?? 0) + 1;
+    return filas;
+  };
+  const filas = leer(hojas[0], 0);
+  if (!filas.length && hojas.length === 1) throw new Error(`solo tiene la cabecera (hoja «${nombre}»), sin ningún movimiento.`);
+  // Más hojas de movimientos (una por año…): con las mismas columnas se leen como la misma cuenta, una detrás de otra
+  const avisos: string[] = [];
+  const columnas = (fs: Record<string, unknown>[]) => [...new Set(fs.flatMap((f) => Object.keys(f)).filter((k) => k !== FILA && !k.startsWith("__EMPTY")))].map(normalizar).sort().join("|");
+  const base = columnas(filas);
+  hojas.slice(1).forEach((h, i) => {
+    const desde = FILA_JUNTA * (i + 1);
+    const otras = leer(h, desde);
+    if (columnas(otras) === base) {
+      filas.push(...otras);
+      avisos.push(`El Excel tiene varias hojas de movimientos: «${h.nombre}» se lee con «${nombre}» como la misma cuenta; sus filas se citan como ${desde.toLocaleString("es-ES")} + su fila (la fila ${desde + 5} es su fila 5).`);
+    } else avisos.push(`La hoja «${h.nombre}» también parece de movimientos, pero con otras columnas que «${nombre}», y NO se lee: faltan sus movimientos. Guárdala como un fichero aparte y cárgalo también.`);
+  });
+  const nombreCuenta = wb.SheetNames.find((n) => !hojas.some((h) => h.nombre === n) && /cuenta|cliente|datos|info/i.test(n));
   const cuenta = nombreCuenta
     ? leerCuenta(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nombreCuenta], { header: 1, raw: true }))
     : null;
-  return { movimientos: { fichero, hoja: nombre, filas, filaCabecera, ...(formato ? { formato } : {}) }, cuenta };
+  return { movimientos: { fichero, hoja: nombre, filas, filaCabecera, ...(formato ? { formato } : {}), ...(avisos.length ? { avisos } : {}) }, cuenta };
 }
 
 export async function leerPdf(buf: Uint8Array, fichero: string): Promise<DocumentoPdf> {
-  const pdf = await getDocumentProxy(new Uint8Array(buf));
+  if (!buf.length) throw new Error(`${fichero}: está vacío (0 bytes).`);
+  const pdf = await getDocumentProxy(new Uint8Array(buf)).catch((e: Error) => {
+    throw new Error(`${fichero}: el PDF está dañado o no es un PDF (${e.message}).`);
+  });
   const { text } = await extractText(pdf, { mergePages: false });
   return { fichero, paginas: text as string[] };
 }
