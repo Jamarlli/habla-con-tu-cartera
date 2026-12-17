@@ -178,6 +178,26 @@ describe("plazos de las fuentes", () => {
   });
 });
 
+describe("hasta hoy", () => {
+  it("con hasta = hoy y la bolsa ya cerrada, get_value_history llega hasta ayer, como get_performance: mismo valor final y mismo TWR", async () => {
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", MSCI, "ETF MSCI", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    // hoy, 17-12 a las 19:00 en Madrid, Xetra ya ha cerrado: el ETF sube de 100 a 120 hoy
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: red({ [MSCI]: (f) => (f < "2026-12-17" ? 110 : 120) }), ahora: ahora("2026-12-17T18:00:00Z") }), espacio: null };
+    const vh = await valor(ctx, { desde: "2026-01-01", hasta: "2026-12-17", solo_resumen: true });
+    const p = ((await ejecutarValorada(ctx, "get_performance", { desde: "2026-01-01", hasta: "2026-12-17" })) as any).datos;
+    expect(vh.datos.hasta).toBe("2026-12-16");
+    expect(vh.datos.resumen.valor_final_eur).toBe(3100);
+    expect(p.patrimonio_final_eur).toBe(3100);
+    expect(vh.datos.resumen.rentabilidad_twr_pct).toBe(p.rentabilidad_twr_pct);
+    expect(vh.avisos[0]).toMatch(/^La fecha final pedida \(2026-12-17\) es la de hoy: llega hasta el 2026-12-16/);
+  });
+});
+
 describe("fuentes que no responden", () => {
   afterEach(() => vi.useRealTimers());
   /** Acepta la petición y no contesta nunca (hasta que se corta). */
@@ -216,29 +236,139 @@ describe("fuentes que no responden", () => {
     expect(pedidas.filter((h) => h === "lt.morningstar.com")).toHaveLength(2);
   });
 
-  it("get_overview no espera los cierres más de unos segundos, lo dice y que se puede volver a llamar; las siguientes no vuelven a esperar", async () => {
+  it("una fuente que manda las cabeceras y no el cuerpo también se da por caída", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
-    const c = cartera(
+    const pedidas: string[] = [];
+    const muda: Fetch = async (url, init) => {
+      pedidas.push(url);
+      const cuerpo = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(" "));
+          init?.signal?.addEventListener("abort", () => c.error(new DOMException("abortada", "AbortError")));
+        },
+      });
+      return new Response(cuerpo);
+    };
+    const r = new Red(muda);
+    const motivo = (p: Promise<string>) => p.then(() => "", (e: Error) => `${e.constructor.name}: ${e.message}`);
+    expect((await cronometro(motivo(r.texto("https://lt.morningstar.com/a")))).r).toBe("SinRespuesta: no responde a tiempo");
+    const otra = await cronometro(motivo(r.texto("https://lt.morningstar.com/b")));
+    expect(otra.ms).toBeLessThanOrEqual(100);
+    expect(otra.r).toMatch(/no respondía hace un momento/);
+    expect(pedidas).toHaveLength(1);
+  });
+
+  it("dos peticiones iguales a la vez se esperan una sola vez (la que get_overview dejó pidiendo y la de la herramienta siguiente)", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const pedidas: string[] = [];
+    const r = new Red(colgada(pedidas));
+    const motivo = (p: Promise<string>) => p.then(() => "", (e: Error) => e.message);
+    const [a, b] = await Promise.all([cronometro(motivo(r.texto("https://www.vanguard.co.uk/x"))), cronometro(motivo(r.texto("https://www.vanguard.co.uk/x")))]);
+    expect([a.r, b.r]).toEqual(["no responde a tiempo", "no responde a tiempo"]);
+    expect(pedidas).toHaveLength(1);
+  });
+
+  it("si la búsqueda en Morningstar no responde, cuenta como una fuente caída: con otra más, no se espera a las demás", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const pedidas: string[] = [];
+    const p = new Precios({ fetch: colgada(pedidas), ahora: ahora("2026-06-01T10:00:00Z") });
+    const s = await cronometro(p.serie({ isin: MSCI, clase: "etf", mercado: "XETR", ticker: "EUNL" }, "2026-05-01", "2026-05-29").catch((e: Error) => e.message));
+    expect(s.r).toMatch(/las fuentes no han respondido.*Boursorama: no se ha probado/);
+    expect(pedidas).toEqual(["lt.morningstar.com", "query2.finance.yahoo.com"]);
+    expect(s.ms).toBeLessThanOrEqual(12_200); // 8 s de Morningstar y 4 de Yahoo
+  });
+
+  const dos = () =>
+    cartera(
       excel([
         ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
         ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
         ["2026-01-05", "Compra", "FR0010149120", "Fondo B", 50, 20, "EUR", 1000, 0, 0],
       ]),
     );
+
+  it("get_overview no espera los cierres más de unos segundos, lo dice y que se puede volver a llamar; las siguientes no vuelven a esperar", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const c = dos();
     const pedidas: string[] = [];
-    const ctx = { cartera: () => c, precios: new Precios({ fetch: colgada(pedidas), ahora: ahora("2026-06-01T10:00:00Z") }), espacio: null };
+    // en el Worker, lo que sigue pidiéndose va a waitUntil
+    const fondo: Promise<unknown>[] = [];
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: colgada(pedidas), ahora: ahora("2026-06-01T10:00:00Z"), segundoPlano: (p) => fondo.push(p) }), espacio: null };
     const o = await cronometro(ejecutarValorada(ctx, "get_overview", {}));
     expect(o.ms).toBeLessThanOrEqual(PLAZO_RESUMEN_MS + 200);
+    expect(fondo).toHaveLength(1);
     expect((o.r.datos as any).patrimonio_a_fecha_corte_eur).toBe(3000); // con el precio de la última operación
-    expect(o.r.avisos[0]).toMatch(/^Los cierres de mercado no han llegado en 5 s: .*precio de su última operación.*vuelve a llamar a get_overview/);
+    expect(o.r.avisos[0]).toMatch(/^Alguna fuente de precios no ha respondido o va lenta \(get_overview espera los cierres como mucho 5 s\): .*precio de su última operación.*vuelve a llamar a get_overview/);
+    // lo que get_overview dejó pidiendo acaba en su plazo (8 s) y deja la fuente por caída: la siguiente espera como mucho eso
+    const a = await cronometro(ejecutarValorada(ctx, "get_allocation", {}));
+    expect(a.ms).toBeLessThanOrEqual(8_000 - PLAZO_RESUMEN_MS + 200);
+    expect(a.r.avisos.join(" ")).toMatch(/Alguna fuente de precios no ha respondido: .*vuelve a llamar a get_allocation/);
     const n = pedidas.length;
-    for (const nombre of ["get_allocation", "get_positions", "get_bank_view"]) {
+    for (const nombre of ["get_overview", "get_positions", "get_bank_view"]) {
       const r = await cronometro(ejecutarValorada(ctx, nombre, nombre === "get_bank_view" ? { isin: A } : {}));
       expect(r.ms, nombre).toBeLessThanOrEqual(100);
-      expect(r.r.avisos.join(" "), nombre).toMatch(/Alguna fuente de precios no ha respondido: .*vuelve a llamar a /);
+      expect(r.r.avisos.join(" "), nombre).toMatch(new RegExp(`Alguna fuente de precios no ha respondido.*vuelve a llamar a ${nombre}`));
     }
     const e = await cronometro(ejecutarV2(ctx, "get_exposure", {}));
     expect(e.ms).toBeLessThanOrEqual(100);
     expect(pedidas.length).toBe(n);
+  });
+
+  /** Morningstar responde bien pero tarda `ms` en cada petición. */
+  const lenta = (ms: number): Fetch => {
+    const base = red({ [A]: () => 12, FR0010149120: () => 22 });
+    return (url, init) =>
+      new Promise((ok, no) => {
+        const t = setTimeout(() => ok(base(url, init)), ms);
+        init?.signal?.addEventListener("abort", () => (clearTimeout(t), no(new Error("abortada"))));
+      });
+  };
+  const aMercado = (r: { datos: unknown }) => (r.datos as any).posiciones.map((p: any) => p.precio_de);
+
+  it("una fuente lenta que sí responde no se da por caída aunque get_overview no la espere: lo que sigue la valora a mercado", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const c = dos();
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: lenta(5_500), ahora: ahora("2026-06-01T10:00:00Z") }), espacio: null };
+    const o = await cronometro(ejecutarValorada(ctx, "get_overview", {}));
+    expect(o.ms).toBeLessThanOrEqual(PLAZO_RESUMEN_MS + 200);
+    expect(o.r.avisos.join(" ")).toMatch(/lo que no tiene cierre se valora con el precio de su última operación/);
+    // lo pedido sigue y llena la caché
+    const p = await cronometro(ejecutarValorada(ctx, "get_positions", {}));
+    expect(aMercado(p.r)).toEqual(["mercado", "mercado"]);
+    expect(p.r.avisos.join(" ")).not.toMatch(/no ha respondido/);
+    expect((p.r.datos as any).totales.valor_invertido_eur).toBe(2300); // 100 x 12 + 50 x 22
+  });
+
+  it("get_overview en paralelo no acorta el plazo de otra herramienta", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const c = dos();
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: lenta(5_500), ahora: ahora("2026-06-01T10:00:00Z") }), espacio: null };
+    const pos = ejecutarValorada(ctx, "get_positions", {});
+    await vi.advanceTimersByTimeAsync(300);
+    const [p, o] = await Promise.all([cronometro(pos), cronometro(ejecutarValorada(ctx, "get_overview", {}))]);
+    expect(aMercado(p.r)).toEqual(["mercado", "mercado"]);
+    expect(o.ms).toBeLessThanOrEqual(PLAZO_RESUMEN_MS + 200);
+  });
+
+  it("get_bank_view no pide precios de un producto que ya no tiene, y solo avisa de la red si le falta el cierre al producto pedido", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-01-05", "Compra", "FR0010149120", "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+        ["2026-02-02", "Venta", "FR0010149120", "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const pedidas: string[] = [];
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: colgada(pedidas), ahora: ahora("2026-06-01T10:00:00Z") }), espacio: null };
+    const b = await cronometro(ejecutarValorada(ctx, "get_bank_view", { isin: "FR0010149120" }));
+    expect(b.ms).toBeLessThanOrEqual(100);
+    expect(pedidas).toEqual([]);
+    expect((b.r.datos as any).posicion_del_cliente.abierta).toBe(false);
+    expect(b.r.avisos.join(" ")).not.toMatch(/no ha respondido/);
+    // A sí la tiene: sin red, se dice que se puede volver a llamar
+    const a = await cronometro(ejecutarValorada(ctx, "get_bank_view", { isin: A }));
+    expect(a.r.avisos.join(" ")).toMatch(/Alguna fuente de precios no ha respondido: .*vuelve a llamar a get_bank_view/);
   });
 });

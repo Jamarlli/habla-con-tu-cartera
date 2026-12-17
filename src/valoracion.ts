@@ -15,12 +15,10 @@ export const VALORADAS = new Set(["get_positions", "get_performance", "get_overv
 /** get_overview es la primera llamada: no espera los cierres más de esto. */
 export const PLAZO_RESUMEN_MS = 5_000;
 
-/** Si alguna fuente no ha respondido y a algo le falta el cierre de `f`: que se diga y que se puede volver a llamar. */
-function avisoSinRespuesta(ctx: Contexto, f: string, m: AMercado, nombre?: string): string[] {
-  const p = ctx.precios!;
-  const c = ctx.cartera();
-  if (!p.red.sinRespuesta || [...c.estado(f).lotes.keys()].every((isin) => m.precio(isin, f))) return [];
-  const motivo = nombre === "get_overview" && !p.red.quedaTiempo() ? `Los cierres de mercado no han llegado en ${PLAZO_RESUMEN_MS / 1000} s` : "Alguna fuente de precios no ha respondido";
+/** Si a algo de lo que se valora (`isins`) le falta el cierre porque alguna fuente no ha respondido: que se diga y que se puede volver a llamar. */
+function avisoSinRespuesta(m: AMercado, isins: string[], nombre?: string): string[] {
+  if (!isins.some((isin) => m.sinRespuesta?.has(isin))) return [];
+  const motivo = nombre === "get_overview" ? `Alguna fuente de precios no ha respondido o va lenta (get_overview espera los cierres como mucho ${PLAZO_RESUMEN_MS / 1000} s)` : "Alguna fuente de precios no ha respondido";
   return [`${motivo}: lo que no tiene cierre se valora con el precio de su última operación (ver avisos). Suele ser pasajero: vuelve a llamar a ${nombre ?? "esta herramienta"} dentro de un par de minutos para tenerlo a mercado.`];
 }
 
@@ -31,7 +29,7 @@ export async function cierresDelReparto(ctx: Contexto, fecha?: string): Promise<
   try {
     const f = fecha && fecha < c.corte ? fecha : c.corte;
     const m = await cierresA(c, ctx.precios, f);
-    return { m, avisos: avisoSinRespuesta(ctx, f, m) };
+    return { m, avisos: avisoSinRespuesta(m, [...c.estado(f).lotes.keys()]) };
   } catch (e) {
     return { avisos: [`No se han podido pedir los precios de mercado (${(e as Error).message}): se valora con el precio de la última operación.`] };
   }
@@ -43,10 +41,16 @@ export async function ejecutarValorada(ctx: Contexto, nombre: string, args: unkn
   const h = HERRAMIENTAS.find((x) => x.nombre === nombre);
   if (!ctx.precios || !h || !c.movs.length) return ejecutar(c, nombre, args);
   const a = z.object(h.esquema).parse(args ?? {}) as { fecha?: string; desde?: string; hasta?: string; isin?: string };
-  // get_bank_view solo valora la posición en un producto
-  if (nombre === "get_bank_view" && !a.isin) return ejecutar(c, nombre, args);
+  // get_bank_view solo valora la posición en un producto, si aún lo tiene
+  let isins: string[] | null = null;
+  if (nombre === "get_bank_view") {
+    const r = ejecutar(c, nombre, args) as Resultado<{ producto: { isin: string } | null; posicion_del_cliente: { abierta?: boolean } | null }>;
+    const pos = r.datos.posicion_del_cliente;
+    if (!pos || pos.abierta === false) return r;
+    isins = [r.datos.producto!.isin];
+  }
   const p = ctx.precios;
-  p.red.reiniciar(nombre === "get_overview" ? PLAZO_RESUMEN_MS : undefined);
+  p.red.reiniciar();
   const tope = masDias(p.hoy(), -1);
   // un periodo imposible da su error antes de pedir precios
   const fin = nombre === "get_performance" ? finPeriodo(c, a.desde, a.hasta, tope).h : null;
@@ -63,7 +67,7 @@ export async function ejecutarValorada(ctx: Contexto, nombre: string, args: unkn
     } else {
       // get_positions puede pasar de la fecha de los datos; get_overview y get_allocation, no
       const pedida: string = nombre === "get_positions" ? (a.fecha ?? c.corte) : a.fecha && a.fecha < c.corte ? a.fecha : c.corte;
-      m = await cierresA(c, p, pedida);
+      m = await cierresA(c, p, pedida, nombre === "get_overview" ? PLAZO_RESUMEN_MS : undefined);
       f = pedida > tope ? tope : pedida;
     }
   } catch (e) {
@@ -71,5 +75,5 @@ export async function ejecutarValorada(ctx: Contexto, nombre: string, args: unkn
     return { ...r, avisos: [...r.avisos, `No se han podido pedir los precios de mercado (${(e as Error).message}): se valora con el precio de la última operación.`] };
   }
   const r = ejecutar(c, nombre, args, m);
-  return { ...r, avisos: [...avisoSinRespuesta(ctx, f, m, nombre), ...r.avisos] };
+  return { ...r, avisos: [...avisoSinRespuesta(m, isins ?? [...c.estado(f).lotes.keys()], nombre), ...r.avisos] };
 }

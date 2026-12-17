@@ -108,11 +108,14 @@ export interface OpcionesPrecios {
   sin?: NombreFuente[];
   /** Qué fuentes no han respondido hace poco (para compartirlo entre peticiones del Worker). */
   caidas?: Map<string, number>;
+  /** Para lo que se sigue pidiendo después de responder (en el Worker, waitUntil). */
+  segundoPlano?: (p: Promise<unknown>) => void;
 }
 
 export class Precios {
   red: Red;
   cache: Cache;
+  segundoPlano?: (p: Promise<unknown>) => void;
   ahora: () => number;
   private fichasMs = new Map<string, Promise<FichaMs | null>>();
   private sin: Set<NombreFuente>;
@@ -124,6 +127,7 @@ export class Precios {
     this.cache = o.cache ?? new Cache(o.almacen ?? null);
     this.ahora = o.ahora ?? Date.now;
     this.sin = new Set(o.sin ?? []);
+    this.segundoPlano = o.segundoPlano;
   }
 
   /** Hoy en Madrid, no en UTC. */
@@ -299,8 +303,10 @@ export class Precios {
     const cadena = await this.cadena(i, mic);
     const probadas: { c: Candidata; pts: Awaited<ReturnType<Precios["aEur"]>>; divisa: string; comp: ReturnType<typeof comprobar> }[] = [];
     const fallos: string[] = [];
-    let sinRespuesta = !cadena.length && this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
-    let caidas = 0;
+    const msCaida = this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
+    let sinRespuesta = !cadena.length && msCaida;
+    // la búsqueda en Morningstar que no ha respondido cuenta como una fuente caída
+    let caidas = msCaida ? 1 : 0;
     for (const c of cadena) {
       if (!this.red.quedaTiempo()) break;
       // si dos fuentes no responden, no se espera a las demás una a una: se va a Morningstar, que busca en todas las bolsas

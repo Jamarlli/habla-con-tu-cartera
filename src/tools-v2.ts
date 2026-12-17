@@ -229,7 +229,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     nombre: "get_value_history",
     titulo: "Evolución del valor de la cartera",
     descripcion:
-      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo (solo el valor más bajo), la caída máxima del TWR (el peor momento), la rentabilidad anual si el periodo dura un año o más y los movimientos. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
+      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo (solo el valor más bajo), la caída máxima del TWR (el peor momento), la rentabilidad anual si el periodo dura un año o más y los movimientos. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, get_positions con la fecha de hoy. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
     esquema: {
       desde: fecha.optional(),
       hasta: fecha.optional(),
@@ -250,15 +250,15 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const d = desde && desde > c.primera ? desde : c.primera;
       const hoy = p.hoy();
       const dmy = (x: string) => x.split("-").reverse().join("-");
-      if (desde && desde > hoy) throw new Error(`La fecha de inicio pedida (${dmy(desde)}) es futura (hoy es ${dmy(hoy)}): todavía no hay precios de ese periodo. Para lo que vale ahora, get_value_history con solo_resumen: true y sin fechas.`);
+      if (desde && desde > hoy) throw new Error(`La fecha de inicio pedida (${dmy(desde)}) es futura (hoy es ${dmy(hoy)}): todavía no hay precios de ese periodo. Para lo que vale ahora, get_positions con la fecha de hoy.`);
       if (hasta && hasta < c.primera) {
         const captura = c.movs.some((m) => m.fecha === c.primera && m.origen && (m.tipo === "Posición inicial" || m.tipo === "Efectivo inicial"));
         throw new Error(`La cartera empieza el ${dmy(c.primera)}${captura ? " (captura)" : " (primer movimiento)"}: no hay datos del periodo pedido, que acaba el ${dmy(hasta)}.`);
       }
-      // una fecha futura llega hasta hoy (con el último cierre de cada producto), siempre igual
-      const futura = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado de cada producto (precios_a_fecha).`] : [];
-      // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
-      const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1) < d ? d : masDias(hoy, -1);
+      // como get_positions y get_performance, hasta ayer (el de hoy aún no es un cierre), siempre igual; una cartera que empieza hoy (una captura de hoy) llega hasta hoy
+      const ayer = masDias(hoy, -1);
+      const h = hasta && hasta < ayer ? hasta : ayer < d ? d : ayer;
+      const futura = hasta && hasta > h ? [`La fecha final pedida (${hasta}) es ${hasta > hoy ? "futura" : "la de hoy"}: llega hasta el ${h}, el último día con cierres, como get_positions y get_performance (la fecha de cada precio va en precios_a_fecha).`] : [];
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const hi = await historia(c, p, d, h);
       const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia, solo_resumen === true);
@@ -666,7 +666,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       rutas: z.array(z.string()).min(1).describe("Rutas completas de los ficheros."),
       reemplazar: z.boolean().default(false).describe("true para sustituir el extracto anterior del mismo bróker."),
     },
-    anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
+    anotaciones: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
     conDatos: false,
     ejecutar: async (ctx, { rutas, reemplazar }) => {
       const esp = espacio(ctx);
@@ -827,7 +827,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     titulo: "Cargar la cartera de ejemplo",
     descripcion: "Carga en memoria la cartera de ejemplo (una clienta ficticia con su Excel y los informes del banco) para probar el servidor. No toca los datos guardados del cliente; clear_data vuelve a ellos.",
     esquema: {},
-    anotaciones: { readOnlyHint: false, openWorldHint: false },
+    anotaciones: { readOnlyHint: false, openWorldHint: true },
     conDatos: false,
     ejecutar: async (ctx) => {
       await espacio(ctx).cargarEjemplo();

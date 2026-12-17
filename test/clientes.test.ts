@@ -33,7 +33,7 @@ describe("compatibilidad con otros clientes", () => {
     expect(out).toEqual([]);
     // las que valoran a cierre de mercado piden los precios a internet
     const abierta = (n: string) => tools.find((t) => t.name === n)!.annotations?.openWorldHint;
-    for (const n of ["get_overview", "get_allocation", "get_bank_view", "get_positions", "get_performance"]) expect(abierta(n), n).toBe(true);
+    for (const n of ["get_overview", "get_allocation", "get_bank_view", "get_positions", "get_performance", "load_files", "load_example", "load_positions"]) expect(abierta(n), n).toBe(true);
     for (const n of ["get_transactions", "search_documents", "resolve_instrument"]) expect(abierta(n), n).toBe(false);
     await c.close();
   });
@@ -42,5 +42,10 @@ describe("compatibilidad con otros clientes", () => {
     const { INSTRUCCIONES } = await import("../src/tools.js");
     expect(INSTRUCCIONES).not.toMatch(/vale hoy, get_value_history/);
     expect(INSTRUCCIONES.match(/get_positions con la fecha de hoy/g)).toHaveLength(2);
+    // ni en las descripciones ni en los errores
+    const { HERRAMIENTAS_V2 } = await import("../src/tools-v2.js");
+    expect(HERRAMIENTAS_V2.find((h) => h.nombre === "get_value_history")!.descripcion).toMatch(/Para lo que vale hoy, get_positions con la fecha de hoy/);
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/tools-v2.ts", "utf8")).not.toMatch(/(vale hoy|vale ahora)[^.]*solo_resumen: true y sin fechas/);
   });
 });
