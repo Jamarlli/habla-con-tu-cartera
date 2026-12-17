@@ -1,6 +1,7 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
-import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
+import { Cartera, avisosValor, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
+import { cierresDelReparto } from "./valoracion.js";
 import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, recortarATamano, valorHistorico } from "./historia.js";
 import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
 import { mercado, precioEn } from "./historia.js";
@@ -310,7 +311,9 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     ejecutar: async (ctx, { por, fecha: f }) => {
       const p = precios(ctx);
       const c = ctx.cartera();
-      const k = await composiciones(c, p, f);
+      // los mismos cierres de mercado que get_positions
+      const v = await cierresDelReparto(ctx, f);
+      const k = await composiciones(c, p, f, v.m);
       const total = k.patrimonio;
       const peso = (v: number) => (total > 0 ? pct(v / total) : null);
       // sin el efectivo de las cuentas (que no está en ningún país ni divisa de inversión)
@@ -362,7 +365,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU. Cada grupo trae sus países con valor (iso3), para un mapa."] : []),
         ...(efectivo > 0 ? [`El efectivo de las cuentas va en su propia fila («${EFECTIVO}»); peso_pct es sobre todo el patrimonio y peso_sobre_lo_invertido_pct, sin ese efectivo.`] : []),
         ...k.avisos,
-        ...c.avisoPrecios(c.estado(k.fecha), k.fecha),
+        ...v.avisos,
+        ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m),
       ];
       const urls = [...new Set(k.filas.map((x) => x.fuente).filter((u): u is string => !!u))];
       return res(
@@ -468,10 +472,11 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       if (!c.movs.length) avisos.push("No hay posiciones cargadas: no se puede comparar el reparto real.");
       else if (!ctx.precios) avisos.push("Este servidor no tiene acceso a Morningstar: no se puede calcular el reparto real.");
       else {
-        const k = await composiciones(c, precios(ctx), f);
+        const v = await cierresDelReparto(ctx, f);
+        const k = await composiciones(c, precios(ctx), f, v.m);
         a_fecha = k.fecha;
         k_faltan = k.faltan;
-        avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...c.avisoPrecios(c.estado(k.fecha), k.fecha));
+        avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...v.avisos, ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m));
         fuentes.push(c.fuenteExcel(), ...[...new Set(k.filas.map((x) => x.fuente).filter((u): u is string => !!u))].map((u) => ({ fichero: `Morningstar (${u})` })));
         const total = k.patrimonio;
         const peso = (v: number) => (total > 0 ? pct(v / total) : null);
@@ -582,8 +587,10 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       } else {
         const c = ctx.cartera();
         if (!c.movs.length) throw new Error("No hay datos cargados: pasa los ISIN de los fondos (isines) o carga primero los datos del cliente.");
-        const k = await composiciones(c, p, f);
+        const v = await cierresDelReparto(ctx, f);
+        const k = await composiciones(c, p, f, v.m);
         a_fecha = k.fecha;
+        avisos.push(...v.avisos, ...avisosValor(c, c.estado(k.fecha), k.fecha, v.m));
         if (k.avisos.some((a) => /^(Sin composición en esta consulta|Morningstar no ha respondido)/.test(a)))
           avisos.push("Algún fondo no se ha podido consultar en esta llamada (mira «sin_datos»): vuelve a preguntar, lo ya consultado se guarda.");
         // las acciones no tienen gastos corrientes; el efectivo, tampoco

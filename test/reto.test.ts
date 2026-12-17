@@ -38,7 +38,7 @@ describe("cifras del reto (contra el oráculo en Python)", async () => {
     cerca(r.datos.efectivo_eur, 927);
     cerca(r.datos.totales.patrimonio_eur, esperado.total.patrimonio);
     expect(r.datos.posiciones_cerradas.map((x: any) => x.isin).sort()).toEqual(["DE000A0S9GB0", "FR0010149120"]);
-    expect(r.avisos.join(" ")).toMatch(/No hay cotizaciones actuales/);
+    expect(r.avisos.join(" ")).toMatch(/Sin precios de mercado: cada producto se valora con el precio de su última operación/);
   });
 
   it("realizados: S&P −8,07, VanEck +894,01, oro −43,42 (calculados aparte)", () => {

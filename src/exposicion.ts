@@ -1,5 +1,6 @@
 /** Composición de cada producto (clase de activo, países, divisa) según su última cartera publicada en Morningstar. */
 import { patrimonio, posiciones, valorEnCurso } from "./core/ledger.js";
+import { aMercado, type AMercado } from "./core/rentabilidad.js";
 import { SIN_DATOS, SIN_PAIS, divisaPais, paisDeIsin } from "./core/paises.js";
 import { morningstarCartera, SinDatos, type CarteraMs } from "./precios/fuentes.js";
 import { claseDe, type Precios } from "./precios/index.js";
@@ -174,10 +175,10 @@ export interface Composiciones {
   faltan: string[];
 }
 
-/** Composición de todo el patrimonio en una fecha: cada posición, el efectivo y los traspasos en curso. */
-export async function composiciones(c: Cartera, p: Precios, fecha?: string): Promise<Composiciones> {
+/** Composición de todo el patrimonio en una fecha: cada posición (a su cierre de mercado si `m` lo tiene), el efectivo y los traspasos en curso. */
+export async function composiciones(c: Cartera, p: Precios, fecha?: string, m?: AMercado): Promise<Composiciones> {
   const a = fecha && fecha < c.corte ? fecha : c.corte;
-  const e = c.estado(a);
+  const e = aMercado(c.estado(a), a, m);
   const pat = patrimonio(e);
   const avisos: string[] = [];
   if (fecha && c.primera && fecha < c.primera) avisos.push(`El ${fecha.split("-").reverse().join("-")} la cartera aún no existía (empieza el ${c.primera.split("-").reverse().join("-")}).`);

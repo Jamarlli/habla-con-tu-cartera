@@ -260,7 +260,7 @@ export class Cartera {
     const out: string[] = [];
     if (fechas.length) {
       const cuando = fechas[0] === fechas[fechas.length - 1] ? `del ${fmt(fechas[0])}` : `entre el ${fmt(fechas[0])} y el ${fmt(fechas[fechas.length - 1])}`;
-      out.push(`No hay cotizaciones actuales: cada producto se valora con el precio de su última operación (${cuando}). Dilo al dar valores.${e.hasta && e.hasta < this.corte ? "" : " Si preguntan cuánto vale ahora, da esta cifra con su fecha y, aparte, el valor de mercado de get_value_history con solo_resumen: true; si dices cuánto ha cambiado, da su a_fecha_de_los_datos.cambio_hasta_el_final_eur, no restes tú."} Para precios de mercado, usa get_price_history o get_value_history.`);
+      out.push(`${SIN_CIERRES} cada producto se valora con el precio de su última operación (${cuando}), no con su cierre de mercado. Dilo al dar valores.${e.hasta && e.hasta < this.corte ? "" : " Para lo que vale hoy, get_positions con la fecha de hoy; si dices cuánto ha cambiado desde la fecha de los datos, da a_fecha_de_los_datos.cambio_hasta_el_final_eur de get_value_history, no restes tú."}`);
     }
     for (const p of ps) {
       if (p.fechaPrecio) {
@@ -271,6 +271,8 @@ export class Cartera {
     return out;
   }
 }
+
+const SIN_CIERRES = "Sin precios de mercado:";
 
 export function res<T>(datos: T, fuentes: Fuente[], a_fecha: string | null, avisos: string[] = []): Resultado<T> {
   return { datos, fuentes: [...new Map(fuentes.map((f) => [JSON.stringify(f), f])).values()], a_fecha, avisos: [...new Set(avisos)] };
@@ -592,9 +594,14 @@ function avisoMercado(c: Cartera, e: Estado, f: string, m: AMercado, dondeVer = 
   if (con) out.push(`Valorado con el cierre de mercado de cada producto en el ${fmt(f)} o el último anterior (${dondeVer}). Di la fecha y la fuente, y si es oficial.`);
   if (sin.length) {
     out.push(`Sin precio de mercado para ${sin.map((p) => p.producto).join(", ")}: se valora con el precio de su última operación (precio_de: ultima_operacion). Dilo al dar su valor.`);
-    out.push(...c.avisoPrecios({ ...e, lotes: new Map([...e.lotes].filter(([isin]) => sin.some((p) => p.isin === isin))) }, f).filter((x) => !x.startsWith("No hay cotizaciones actuales")));
+    out.push(...c.avisoPrecios({ ...e, lotes: new Map([...e.lotes].filter(([isin]) => sin.some((p) => p.isin === isin))) }, f).filter((x) => !x.startsWith(SIN_CIERRES)));
   }
   return out;
+}
+
+/** Avisos de con qué precios está valorado el estado `e` en `f`: cierres de mercado si los hay, si no la última operación. */
+export function avisosValor(c: Cartera, e: Estado, f: string, m?: AMercado, dondeVer = "el precio de cada producto, en get_positions con esa fecha"): string[] {
+  return m ? avisoMercado(c, e, f, m, dondeVer) : c.avisoPrecios(e, f);
 }
 
 /** Fin del periodo de get_performance: sin mercado, hasta la fecha de los datos; con mercado, hasta el último cierre. */
@@ -652,7 +659,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       "Llámala primero. Devuelve el titular y su perfil (si el Excel lo trae), las reglas de la cuenta (comisiones, fiscalidad, precios), las fechas de los datos, los productos (abiertos y cerrados), los totales desde el inicio (aportado, retirado, aportado neto, comisiones, retenciones, ganancia realizada), los documentos cargados con su tipo y fecha, y los avisos de coherencia (por ejemplo, un informe PDF que es de otro cliente). " +
       REGLAS,
     esquema: {},
-    ejecutar: (c) => {
+    ejecutar: (c, _a, m?: AMercado) => {
       const documentos = c.bib.info.map((d: InfoDocumento) => ({
         id: d.id,
         tipo: d.sin_texto ? "PDF sin texto (escaneado): no se puede leer" : { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)", otro: "PDF que no parece del banco" }[d.clase],
@@ -668,7 +675,8 @@ export const HERRAMIENTAS: Herramienta[] = [
           null,
           c.bib.avisos,
         );
-      const pat = patrimonio(c.final);
+      const e = aMercado(c.final, c.corte, m);
+      const pat = patrimonio(e);
       return res(
         {
           titular: c.campo("titular", "cliente"),
@@ -693,11 +701,11 @@ export const HERRAMIENTAS: Herramienta[] = [
           productos_abiertos: [...c.final.lotes.keys()].map((isin) => ({ isin, producto: c.final.productos.get(isin) })),
           productos_cerrados: [...c.final.productos].filter(([isin]) => !c.final.lotes.has(isin)).map(([isin, producto]) => ({ isin, producto })),
           documentos,
-          cotizaciones_actuales: "Estas cifras usan el precio de la última operación de cada producto. Los precios de mercado de cualquier día están en get_price_history y get_value_history (con solo_resumen: true, lo que vale hoy en una cifra).",
+          cotizaciones_actuales: `${m ? "El patrimonio está valorado con el cierre de mercado de cada producto en la fecha de los datos o el último anterior (el de su última operación si no tiene cierre: ver avisos), como get_positions." : "El patrimonio está valorado con el precio de la última operación de cada producto, sin precios de mercado."} Para lo que vale hoy, get_positions con la fecha de hoy.`,
         },
-        [c.fuenteExcel(), ...c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id }))],
+        [c.fuenteExcel(), ...c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })), ...(m?.fuentes ?? [])],
         c.corte,
-        [...c.avisosCarga, ...c.avisoPrecios(c.final, c.corte)],
+        [...c.avisosCarga, ...avisosValor(c, e, c.corte, m, "el precio de cada producto, en get_positions")],
       );
     },
   },
@@ -801,7 +809,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             coste_fifo_eur: eur(ps.reduce((s, p) => s + p.coste, 0) + e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)),
             ...(e.enTransito.length ? { de_ello_en_traspasos_en_curso_eur: eur(e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)) } : {}),
             // de las cifras redondeadas que se ven al lado, para que la resta cuadre
-            plusvalia_latente_eur: eur(eur(pat.invertido) - eur(ps.filter((p) => p.valor !== null).reduce((s, p) => s + p.coste, 0))),
+            plusvalia_latente_eur: eur(ps.filter((p) => p.valor !== null).reduce((s, p) => s + eur(eur(p.valor!) - eur(p.coste)), 0)),
             efectivo_eur: eur(pat.efectivo),
             traspasos_en_curso_eur: eur(pat.enTransito),
             patrimonio_eur: eur(pat.total),
@@ -1061,6 +1069,8 @@ export const HERRAMIENTAS: Herramienta[] = [
           hasta: r.hasta,
           dias: r.dias,
           patrimonio_inicial_eur: eur(r.patrimonioInicial),
+          // como valor_inicial_a_fecha de get_value_history: el cierre del día anterior al inicio
+          patrimonio_inicial_a_fecha: new Date(Date.parse(r.desde) - 86400_000).toISOString().slice(0, 10),
           patrimonio_final_eur: eur(r.patrimonioFinal),
           patrimonio_final_desglose: { invertido_eur: eur(pfin.invertido), efectivo_eur: eur(pfin.efectivo), traspasos_en_curso_eur: eur(pfin.enTransito) },
           aportaciones_eur: eur(r.aportaciones),
@@ -1090,15 +1100,15 @@ export const HERRAMIENTAS: Herramienta[] = [
     descripcion:
       "Reparto del patrimonio por tipo de producto, clase de activo, región o instrumento, en euros y en %, con el efectivo como categoría propia. La clase y la región son la etiqueta de cada fondo en el catálogo (todo el fondo en una clase y una región, con el enlace a su ficha); lo que no está en el catálogo sale como «sin clasificar». Para lo que tienen dentro los fondos (países, divisas, clases o sectores), get_exposure.",
     esquema: { por: z.enum(["tipo", "clase", "region", "instrumento"]).default("clase"), fecha: fecha.optional() },
-    ejecutar: (c, { por, fecha: f }) => {
+    ejecutar: (c, { por, fecha: f }, m?: AMercado) => {
       const a = f && f < c.corte ? f : c.corte;
       const avisos: string[] = [];
       if (f && f < c.primera) avisos.push(`El ${fmt(f)} la cartera aún no existía (empieza el ${fmt(c.primera)}).`);
       if (f && f > c.corte) avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; se da el reparto de esa fecha.`);
-      const e = c.estado(a);
+      const e = aMercado(c.estado(a), a, m);
       const pat = patrimonio(e);
       const grupos = new Map<string, number>();
-      const fuentes: Fuente[] = [c.fuenteExcel()];
+      const fuentes: Fuente[] = [c.fuenteExcel(), ...(m?.fuentes ?? [])];
       for (const p of posiciones(e)) {
         const fi = c.ficha(p.isin);
         const k =
@@ -1126,7 +1136,7 @@ export const HERRAMIENTAS: Herramienta[] = [
         },
         fuentes,
         a,
-        [...avisos, ...c.avisoPrecios(e, a)],
+        [...avisos, ...avisosValor(c, e, a, m)],
       );
     },
   },
