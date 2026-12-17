@@ -57,8 +57,9 @@ const SINONIMOS: string[][] = [
   ["oro", "gold", "or"],
   ["plata", "silver", "argent"],
   ["semiconductores", "semiconductor", "semiconductors", "semi conductores", "semi conducteurs", "semiconducteurs", "semi conducteur", "semiconducteur", "chips", "chip", "semis"],
-  ["acciones", "accion", "equity", "equities", "stock", "stocks", "share", "shares", "actions", "renta variable", "bolsa", "bolsas"],
+  ["acciones", "accion", "equity", "equities", "stock", "stocks", "actions", "renta variable", "bolsa", "bolsas"],
   ["eeuu", "us", "usa", "u s", "u s a", "america", "american", "americano", "americana", "americanos", "americanas", "estadounidense", "estadounidenses", "estados unidos", "etats unis", "united states", "sp", "sp500:eeuu 500", "norteamericano", "norteamericana", "norteamericanos", "norteamericanas", "americain", "americaine", "americains", "americaines"],
+  ["zona euro", "eurozona", "zona del euro", "eurozone", "euro zone", "euro area", "zone euro", "emu"],
   ["europa", "europe", "european", "europeo", "europea", "europeos", "europeas", "europeen", "europeenne", "europeens", "europeennes"],
   ["global", "globales", "mundial", "mundiales", "world", "monde", "mondial", "mondiale", "mondiaux", "mondiales", "todo el mundo", "mundo"],
   // «All World» es el nombre de un índice (el FTSE All-World), no «el mundial» a secas
@@ -84,8 +85,8 @@ for (const g of SINONIMOS) for (const x of g) { const [forma, a] = x.split(":");
 const RELLENO = new Set(
   "cuanto cuanta cuantos cuantas como cual cuales tal va van vale valen valor precio precios tiene tienes tenia llevo he ha has ido gane ganado perdido rentabilidad rendimiento posicion participaciones compre compra compras vendi venta ventas mis tu tus su sus ese esa este esta lo al por con sobre para hoy ahora actual cartera dinero euros invertido fondos producto todo toda todos todas parte mitad vender vendo vendiera quiero si comprar ganar gano perder pierdo".split(" "),
 );
-// lo mismo en inglés y francés
-for (const w of "how much many what which is are was do does did have has had worth price prices own bought sold sell buy position portfolio money invested now today current this that it in on for with about all half part combien quel quelle quels vaut valent valeur prix ai achete vendu vendre acheter portefeuille maintenant aujourd hui actuel ce cette qui pour sur avec tout toute moitie".split(" "))
+// lo mismo en inglés y francés («shares» de un fondo son participaciones, no acciones)
+for (const w of "how much many what which is are was do does did have has had worth price prices own bought sold sell buy share shares units parts position portfolio money invested now today current this that it in on for with about all half part combien quel quelle quels vaut valent valeur prix ai achete vendu vendre acheter portefeuille maintenant aujourd hui actuel ce cette qui pour sur avec tout toute moitie".split(" "))
   RELLENO.add(w);
 
 /** Gestoras y marcas: si la consulta nombra una que el producto no tiene, es otro producto («iShares MSCI World» no es el Fidelity). */
@@ -201,7 +202,12 @@ function rasgosDe(f: Ficha | null, nombre: string, tipoDado?: string | null, isi
   if (f?.region) de("region", canonico(f.region.replace(/\(.*?\)/g, "")));
   else if (accion && PAIS[isin.slice(0, 2)]) pon(`region:${PAIS[isin.slice(0, 2)]}`);
   else de("region", n.replace(" allworld ", " global "));
-  if (/indexado/.test(tipo) || (tipo === "etf" && (f ? f.indice && !/referencia/i.test(f.indice) : !/ active /.test(n)))) pon("tipo:indexado");
+  const hay = (familia: string) => [...tiene.keys()].some((r) => r.startsWith(familia));
+  // sin ficha, «Euro» en el nombre es la zona euro («iShares Core Euro Government Bond»)
+  if (!hay("region") && !f?.region && / euro /.test(n)) pon("region:zonaeuro");
+  // un indexado de una región sin bonos ni oro en el nombre es de bolsa («iShares Developed World Index Fund»)
+  if (!hay("clase") && hay("region") && /\b(index|indexado|etf)\b/.test(`${tipo} ${norm(nombre)}`)) pon("clase:rv");
+  if (/indexado/.test(tipo) || (!f && /\bindex\b/.test(norm(nombre))) || (tipo === "etf" && (f ? f.indice && !/referencia/i.test(f.indice) : !/ active /.test(n)))) pon("tipo:indexado");
   if (/activa/.test(tipo)) pon("tipo:activa");
   const concentrado = accion || ((!!f?.sector || / (semiconductores|tecnologia|salud|energia|inmobiliario) /.test(n)) && !tiene.has("clase:rf") && !tiene.has("clase:mp"));
   return { tiene, concentrado };
@@ -238,6 +244,7 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
   const pedidos = RASGOS.filter((x) => new RegExp(x.re.source).test(ct));
   const dice = (x: (typeof RASGOS)[number]) => [...ct.matchAll(x.re)].flatMap((m) => m[0].split(" "));
   const deRasgo = new Set(pedidos.flatMap(dice));
+  const deClase = new Set(pedidos.filter((x) => !/^(region|metal):/.test(x.rasgo)).flatMap(dice));
   const { tiene, concentrado } = rasgosDe(f, nombre, tipo, isin);
   const familia = (r: string) => r.split(":")[0];
   // lo que el producto dice distinto (emergentes frente a mundial) lo descarta; lo que no dice, no
@@ -255,6 +262,8 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
         // el prefijo vale solo si el cliente escribe menos («semicon» → semiconductor), no más («eurozone» no es «euro»)
         ((w.length >= 4 && v.startsWith(w)) ||
           singular(w) === singular(v) ||
+          // «el ETF de oro»: para el cliente, un ETC también es un ETF
+          (w === "etf" && v === "etc") ||
           (w.length >= 5 && w[0] === v[0] && lev(w, v) <= 1) ||
           // «semis» → semiconductores
           (w.length >= 5 && w.endsWith("s") && v.startsWith(w.slice(0, -1)))),
@@ -263,23 +272,23 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
   // «Japón» no es el MSCI World ni «Nvidia» el ETF de semiconductores, por eso pesan menos.
   let aciertos = 0;
   let deMarca = 0;
-  // palabras de rasgo que el producto no dice (la región de «Apple Inc.»): ni suman ni restan
-  let neutras = 0;
-  // compartir solo la clase o la región que se nombra («bolsa» en «bolsa europea») no lo relaciona por tema
+  // compartir solo la clase que se nombra («bolsa» en «bolsa europea») no lo relaciona por tema; la región, sí
   let porRasgo = 0;
   const sueltas: string[] = [];
   const comunes: string[] = [];
+  const soloRasgos = consulta.every((w) => deRasgo.has(w) || RELLENO.has(w));
+  // escrito más largo que una palabra del nombre («Eurozone» frente a «Euro»): es otro nombre, salvo en una búsqueda solo por rasgos
+  const alargada = (o: string) => !soloRasgos && !o.includes(" ") && [...vocab].some((v) => v.length >= 4 && o.length > v.length && o.startsWith(v));
   for (const w of consulta) {
     const antes = aciertos;
     let deClave = false;
     if (vocab.has(w)) aciertos += 1;
     else if (parecida(w, vocab)) aciertos += 0.8;
     else if ((deClave = clave.has(w) || parecida(w, clave))) aciertos += 0.4;
-    else if (deRasgo.has(w) && !contra.has(w)) {
-      if (cumple(w)) aciertos += cumple(w);
-      else neutras++;
-    } else if (!RELLENO.has(w)) sueltas.push(comoDijo(w));
-    if (deRasgo.has(w) && !deClave) porRasgo += aciertos - antes;
+    // una palabra de rasgo que el producto no dice cuenta 0, no se quita: «el Amundi mundial» no es el monetario de Amundi
+    else if (deRasgo.has(w) && !contra.has(w) && !alargada(comoDijo(w))) aciertos += cumple(w);
+    else if (!RELLENO.has(w)) sueltas.push(comoDijo(w));
+    if (deClase.has(w) && !deClave) porRasgo += aciertos - antes;
     if ((MARCAS.has(w) || GENERICAS.has(w)) && aciertos > antes) {
       deMarca += aciertos - antes;
       comunes.push(w);
@@ -287,7 +296,6 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
   }
   const no_coincide = [...new Set([...otra_marca.map(comoDijo), ...sueltas])];
   const solo_marca = aciertos > 0 && aciertos === deMarca ? (comunes.every((w) => MARCAS.has(w)) ? "la gestora" : `«${comunes.map(comoDijo).join(" ")}»`) : undefined;
-  const n = consulta.length - neutras;
   if (!no_coincide.length && !choca) {
     // El alias dentro de la frase vale si es casi toda la frase: «el de bonos» sí, «bonos high yield» no.
     // También dicho en otro idioma: «the bond fund» es el alias «bonos».
@@ -296,7 +304,7 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
     if (alias.some((a) => a === t || enFrase(a, ` ${t} `) || canonico(a) === ct || enFrase(canonico(a), ct))) return { puntuacion: 0.95, no_coincide, otra_marca };
     // Solo clase, región o tipo («el de EE. UU.», «renta variable», «el indexado»): 0,7 el que los cumple todos y menos
     // cuantos menos cumple; uno que solo incluye la región (China en Asia) cuenta medio, y uno que no la dice, nada.
-    if (pedidos.length && consulta.every((w) => deRasgo.has(w) || RELLENO.has(w))) {
+    if (pedidos.length && soloRasgos) {
       const suma = pedidos.reduce((s, x) => s + (tiene.get(x.rasgo) ?? 0), 0);
       // un fondo de un sector o una acción no es «el europeo» ni «el mundial»
       const sector = concentrado && pedidos.some((x) => familia(x.rasgo) === "region");
@@ -307,7 +315,7 @@ export function parecido(texto: string, isin: string, nombre: string, f: Ficha |
       return { puntuacion: suma ? 0.5 + (0.2 * suma) / (pedidos.length + (sector ? 1 : 0)) : 0, no_coincide, otra_marca, ...(suma ? { encaja } : {}) };
     }
   }
-  let p = n > 0 ? Math.min(0.9, aciertos / n) * (n === 1 ? 1 : 0.95) : 0;
+  let p = Math.min(0.9, aciertos / consulta.length) * (consulta.length === 1 ? 1 : 0.95);
   // Otra gestora o una clase o región distinta: es otro producto, como mucho «relacionado por tema».
   if (otra_marca.length || choca) p = Math.min(p, 0.3);
   if ((no_coincide.length || choca) && aciertos === porRasgo) p = 0;

@@ -20,6 +20,38 @@ const revisor = () =>
     ]),
   );
 
+// cartera de fondos indexados que no están en el catálogo: sin ficha, todo sale del nombre
+const AW = "LU0996182563", AEM = "LU0996177134", VBOND = "IE00B42W3S00", VJAP = "IE0007201266", VPAC = "IE0007286036", AEU = "LU0389811885";
+const IDW = "IE00BD0NCM55", IBE = "ES0144580Y14", MSFT = "US5949181045", MM = "LU0128495834", HC = "IE00BYZK4776", GOLD = "IE00B4ND3602";
+const SP = "IE00B5BMR087", VDW = "IE00BKX55T58", VEM = "IE00B3VVMM84", XW = "LU0274208692", IEG = "IE00B4WXJJ64", VEG = "IE00BZ163G84";
+const sinFicha = () => {
+  const compra = (isin: string, n: string) => ["2025-02-04", "Compra", isin, n, 10, 500, "EUR", 5000, 0, 0];
+  return cartera(
+    excel([
+      ["2025-02-01", "Ingreso", "", "Aportación", "", "", "EUR", 100000, 0, 0],
+      compra(AW, "Amundi Index MSCI World AE-C"),
+      compra(AEM, "Amundi Index MSCI Emerging Markets AE-C"),
+      compra(VBOND, "Vanguard Global Bond Index Fund EUR Hedged Acc"),
+      compra(VJAP, "Vanguard Japan Stock Index Fund EUR Acc"),
+      compra(VPAC, "Vanguard Pacific ex-Japan Stock Index Fund EUR Acc"),
+      compra(AEU, "Amundi Index MSCI Europe AE-C"),
+      compra(IDW, "iShares Developed World Index Fund (IE) D Acc EUR"),
+      compra(IBE, "Iberdrola"),
+      compra(MSFT, "Microsoft Corp"),
+      compra(MM, "Amundi Money Market Fund Short Term EUR"),
+      compra(HC, "iShares Healthcare Innovation UCITS ETF"),
+      compra(GOLD, "iShares Physical Gold ETC"),
+      compra(SP, "iShares Core S&P 500 UCITS ETF"),
+      ["2025-06-04", "Venta", SP, "iShares Core S&P 500 UCITS ETF", 10, 500, "EUR", 5000, 0, 0],
+      compra(VDW, "Vanguard FTSE Developed World UCITS ETF"),
+      compra(VEM, "Vanguard FTSE Emerging Markets UCITS ETF"),
+      compra(XW, "Xtrackers MSCI World Swap UCITS ETF 1C"),
+      compra(IEG, "iShares Core Euro Government Bond UCITS ETF"),
+      compra(VEG, "Vanguard EUR Eurozone Government Bond UCITS ETF"),
+    ]),
+  );
+};
+
 /**
  * Lo que tiene que dar cada frase: un ISIN (es ese, sin empate), varios (encajan igual: se pregunta al cliente)
  * o null (no es ningún producto de la cartera).
@@ -34,7 +66,7 @@ const RETO: [string, Esperado][] = [
   ["el europeo", EUR], ["el de bolsa europea", EUR], ["el Vanguard europeo", EUR],
   ["los bonos", BONOS], ["el de renta fija", BONOS], ["el de bonos del estado", BONOS], ["la deuda pública", BONOS],
   ["el conservador", CARM], ["el Carmignac", CARM], ["el de corto plazo", CARM], ["el de gestión activa", CARM],
-  ["el de la zona euro", [BONOS, CARM]],
+  ["el de la zona euro", [BONOS, CARM]], ["el ETF de oro", ORO],
   ["renta variable", [US, FID, EUR, SEMI]], ["acciones", [US, FID, EUR, SEMI]],
   ["el de emergentes", null], ["el de Japón", null], ["el asiático", null], ["el monetario", null], ["la plata", null],
   ["Apple", null], ["Tesla", null], ["iShares Core MSCI World", null], ["All World", null], ["Vanguard Emerging Markets", null],
@@ -46,6 +78,9 @@ const RETO: [string, Esperado][] = [
   ["the European fund", EUR], ["european equities", EUR],
   ["government bonds", BONOS], ["the bond fund", BONOS],
   ["the emerging markets fund", null], ["the Japan fund", null], ["money market", null],
+  // «shares» de un fondo son participaciones, no acciones
+  ["my bond fund shares", BONOS], ["how many shares of the bond fund do I have", BONOS], ["my shares of the gold ETC", ORO], ["the gold ETF", ORO],
+  ["the eurozone fund", [BONOS, CARM]], ["the euro area fund", [BONOS, CARM]],
   // francés
   ["le fonds de semi-conducteurs", SEMI],
   ["le fonds d'or", ORO], ["l'or", ORO],
@@ -54,6 +89,23 @@ const RETO: [string, Esperado][] = [
   ["le fonds européen", EUR], ["les actions européennes", EUR],
   ["les obligations d'État", BONOS], ["le fonds obligataire", BONOS],
   ["les marchés émergents", null], ["le fonds japonais", null], ["le fonds monétaire", null],
+  ["le fonds de la zone euro", [BONOS, CARM]],
+];
+
+const SIN_FICHA: [string, Esperado][] = [
+  // una palabra de rasgo que el producto no dice no se descuenta: el monetario de Amundi no es «el Amundi mundial»
+  ["el Amundi mundial", AW], ["el iShares de oro", GOLD], ["el ETF de emergentes", VEM], ["the emerging markets ETF", VEM],
+  ["el Vanguard japonés", VJAP], ["el ETF americano", SP], ["el Amundi europeo", AEU], ["el Amundi de emergentes", AEM],
+  ["el ETF de oro", GOLD], ["the gold ETF", GOLD], ["my shares of the gold ETC", GOLD], ["el ETC", GOLD], ["my Microsoft shares", MSFT],
+  ["el Vanguard de la zona euro", VEG], ["Vanguard Eurozone Government Bond", VEG], ["iShares Euro Government Bond", IEG],
+  // por rasgos, sacados del nombre
+  ["el de bolsa mundial", [AW, IDW, VDW, XW]], ["el de emergentes", [AEM, VEM]], ["les marchés émergents", [AEM, VEM]],
+  ["el de Japón", VJAP], ["le fonds japonais", VJAP], ["el asiático", VPAC], ["the Pacific fund", VPAC], ["el europeo", AEU],
+  ["el de la zona euro", [IEG, VEG]], ["the eurozone fund", [IEG, VEG]], ["le fonds de la zone euro", [IEG, VEG]], ["the euro area fund", [IEG, VEG]],
+  ["el de bonos", [VBOND, IEG, VEG]],
+  ["my bond fund shares", [VBOND, IEG, VEG]], ["el monetario", MM], ["le fonds monétaire", MM], ["money market", MM],
+  ["el oro", GOLD], ["le fonds d'or", GOLD], ["el de salud", HC], ["the healthcare ETF", HC], ["las acciones americanas", SP],
+  ["la plata", null], ["el de China", null],
 ];
 
 const REVISOR: [string, Esperado][] = [
@@ -108,6 +160,13 @@ describe("nombres coloquiales en castellano, inglés y francés", () => {
 
   it.each(RETO)("cartera del reto: «%s»", (t, e) => comprobar(reto, t, e));
   it.each(REVISOR)("cartera con un MSCI World, un global y un emergentes cerrado: «%s»", (t, e) => comprobar(revisor(), t, e));
+  it.each(SIN_FICHA)("cartera de productos sin ficha en el catálogo: «%s»", (t, e) => comprobar(sinFicha(), t, e));
+
+  it("las herramientas que aceptan un nombre trabajan con el producto bueno", () => {
+    const c = sinFicha();
+    expect(llamar(c, "get_transactions", { isin: "el iShares de oro" }).datos.movimientos.map((m: any) => m.isin)).toEqual([GOLD]);
+    expect(llamar(c, "simulate_sale", { isin: "el Amundi mundial", participaciones: 1 }).datos.isin).toBe(AW);
+  });
 });
 
 describe("búsqueda por rasgos (clase, región, tipo)", () => {
@@ -160,5 +219,14 @@ describe("búsqueda por rasgos (clase, región, tipo)", () => {
     expect(p("el monetario", "Amundi Euro Money Market Fund")).toBe(0.7);
     expect(p("el monetario", "Carmignac Sécurité", undefined)).toBe(0);
     expect(parecido("el de renta fija", "X", "Amundi Euro Money Market Fund", null).encaja).toBe("parte de renta fija");
+    // sin ficha: «Index» en el nombre es un indexado, y un indexado de una región sin bonos ni oro, de bolsa
+    expect(p("el indexado", "Amundi Index MSCI World AE-C")).toBe(0.7);
+    expect(p("el de bolsa mundial", "iShares Developed World Index Fund (IE) D Acc EUR")).toBe(0.7);
+  });
+
+  it("compartir la región sí relaciona por tema; compartir solo la clase, no", async () => {
+    const reto = await carteraReto();
+    expect(llamar(reto, "resolve_instrument", { texto: "el ETF americano" }).datos.relacionados_por_tema.map((x: any) => x.isin)).toEqual([US]);
+    expect(llamar(reto, "resolve_instrument", { texto: "las acciones de Apple" }).datos.relacionados_por_tema).toEqual([]);
   });
 });
