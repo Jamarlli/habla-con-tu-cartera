@@ -1,7 +1,7 @@
 // Repite una conversación entera contra el servidor, turno a turno y en la misma sesión.
 //   node --import tsx evals/repetir.ts <conversacion.json> <carpeta-salida> [--modelo opus] [--adjuntos carpeta]
 // El JSON es { nombre, inicio: "vacio" | "ejemplo", turnos: [{ texto }] }. El agente puede leer ficheros (Read),
-// como en un chat con adjuntos, pero no ejecutar nada. Guarda, por turno, las herramientas que llamó y la respuesta.
+// como en un chat con adjuntos, pero no ejecutar nada. Con --internet también puede buscar y leer webs. Guarda, por turno, las herramientas que llamó y la respuesta.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -42,7 +42,7 @@ const lanzar = prepararClaude(`repetir-${conv.nombre}`, undefined, espacio);
 function turno(texto: string, sesion?: string): Promise<{ r: Resultado; sesion?: string }> {
   const t0 = Date.now();
   return new Promise((ok) => {
-    const p = lanzar(texto, { modelo, sesion, guardarSesion: true, herramientas: "Read", carpetas: opcion("--adjuntos") ? [opcion("--adjuntos")!] : [] });
+    const p = lanzar(texto, { modelo, sesion, guardarSesion: true, herramientas: args.includes("--internet") ? "Read,WebSearch,WebFetch" : "Read", carpetas: opcion("--adjuntos") ? [opcion("--adjuntos")!] : [] });
     let buf = "";
     let err = "";
     p.stdout.on("data", (d) => (buf += d));

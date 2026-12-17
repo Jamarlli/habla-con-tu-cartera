@@ -1,5 +1,5 @@
 // Pasa preguntas a Claude conectado solo a este MCP y comprueba la respuesta.
-//   node --import tsx evals/correr.ts evals/propias.yaml [--solo P01,P02] [--modelo sonnet] [--datos carpeta]
+//   node --import tsx evals/correr.ts evals/propias.yaml [--solo P01,P02] [--modelo sonnet] [--datos carpeta] [--internet]
 // Un yaml con `carpeta_por_pregunta: true` y `preguntas:` arranca el servidor vacío, con una carpeta de trabajo nueva
 // para cada pregunta; en el texto de la pregunta, {RETO} es una copia de los ficheros del reto.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,6 +17,8 @@ const fichero = args[0];
 const solo = opcion("--solo")?.split(",");
 const modelo = opcion("--modelo") ?? "sonnet";
 const datos = opcion("--datos");
+// con --internet puede buscar y leer webs, como el asistente de muchos clientes
+const herramientas = args.includes("--internet") ? "WebSearch,WebFetch" : undefined;
 
 const yaml = parse(readFileSync(fichero, "utf8")) as Pregunta[] | { carpeta_por_pregunta?: boolean; preguntas: Pregunta[] };
 const porPregunta = !Array.isArray(yaml) && !!yaml.carpeta_por_pregunta;
@@ -53,7 +55,7 @@ function numerosJson(t: string): number[] {
 function correrClaude(p0: Pregunta): Promise<{ final: string; llamadas: { nombre: string; args: unknown }[]; salidas: string[]; error?: string }> {
   return new Promise((ok) => {
     const { lanzar, texto } = lanzador(p0);
-    const p = lanzar(texto, { modelo });
+    const p = lanzar(texto, { modelo, herramientas });
     let buf = "";
     let err = "";
     p.stdout.on("data", (d) => (buf += d));
@@ -136,7 +138,7 @@ for (const p of preguntas) {
   for (const f of e.fallos) console.log(`        ${f}`);
   if (e.sospechosas.length) console.log(`        cifras que no salen de ninguna herramienta: ${e.sospechosas.join(", ")}`);
   if (e.citasMalas.length) console.log(`        citas que no salen de ninguna herramienta: ${e.citasMalas.join(", ")}`);
-  resultados.push({ ...p, modelo, datos: datos ?? null, respuesta: r.final, llamadas: r.llamadas, ...e, ok });
+  resultados.push({ ...p, modelo, internet: !!herramientas, datos: datos ?? null, respuesta: r.final, llamadas: r.llamadas, ...e, ok });
 }
 mkdirSync(join(RAIZ, "evals", "resultados"), { recursive: true });
 const salida = join(RAIZ, "evals", "resultados", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
