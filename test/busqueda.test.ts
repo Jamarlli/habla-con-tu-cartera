@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { cartera, carteraReto, datosReto, llamar } from "./ayuda.js";
 import { Biblioteca, limpiar } from "../src/core/documentos.js";
+import { parecido, zonasDe } from "../src/core/catalogo.js";
 import type { Cartera } from "../src/tools.js";
 
 let c: Cartera;
@@ -65,7 +66,8 @@ describe("identificar productos", () => {
   it("«letra» no se parece a «Xetra»", () => {
     const r = resolver("letra del tesoro");
     expect(r.datos.no_encontrado).toBe(true);
-    expect(r.datos.relacionados_por_tema).toEqual([]);
+    // «tesoro» sí lo relaciona con el fondo de deuda pública, pero no con el oro
+    expect(r.datos.relacionados_por_tema.map((x: any) => x.isin)).not.toContain("DE000A0S9GB0");
   });
 });
 
@@ -154,5 +156,83 @@ describe("buscar en los informes", () => {
     expect(llamar(c2, "search_documents", { consulta: "huevos" }).datos.pasajes).toEqual([]);
     expect(llamar(c2, "search_documents", { consulta: "huevos", documento: "escaneado" }).avisos.join(" ")).toMatch(/no se puede leer, no es que no lo diga/);
     expect(new Biblioteca([{ fichero: "m.pdf", paginas: ["Comentario semanal de mercados"] }]).info[0].clase).toBe("estrategia");
+  });
+});
+
+describe("nombres coloquiales en castellano, inglés y francés, y búsquedas sin parecidos de letras", () => {
+  it("sinónimos generales y relleno en inglés y francés, también sin ficha en el catálogo", () => {
+    expect(isins("the gold one")).toEqual(["DE000A0S9GB0"]);
+    expect(isins("my semiconductor fund")).toEqual(["IE00BMC38736"]);
+    expect(isins("le fonds d'or")).toEqual(["DE000A0S9GB0"]);
+    expect(isins("le fonds de semi-conducteurs")).toEqual(["IE00BMC38736"]);
+    expect(isins("los bonos del gobierno")[0]).toBe("IE0007472115");
+    expect(isins("government bonds")[0]).toBe("IE0007472115");
+    // «the» no es otro nombre: vuelve el 0,95 sin no_coincide
+    expect(resolver("the S&P 500 fund").datos.candidatos[0]).toMatchObject({ isin: "IE0032620787", puntuacion: 0.95 });
+    expect(resolver("the S&P 500 fund").datos.candidatos[0].no_coincide).toBeUndefined();
+    // un producto que no está en el catálogo, solo por su nombre
+    const em = "iShares Core MSCI EM IMI UCITS ETF";
+    for (const t of ["el de emergentes", "emerging markets fund", "mercados emergentes", "les marchés émergents"]) expect(parecido(t, "IE00BKM4GZ66", em, null).puntuacion, t).toBeGreaterThanOrEqual(0.5);
+    expect(parecido("bonos del gobierno", "X", "Amundi Euro Government Bond UCITS ETF", null)).toMatchObject({ no_coincide: [] });
+    expect(parecido("acciones americanas", "X", "iShares Core S&P 500 UCITS ETF", null).puntuacion).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it("el prefijo solo vale si el cliente escribe menos: «Eurozone» no es «Euro»", () => {
+    const r = resolver("Vanguard Eurozone Government Bond");
+    expect(r.datos.candidatos[0].no_coincide).toEqual(["eurozone"]);
+    expect(() => llamar(c, "get_transactions", { isin: "Vanguard Eurozone Government Bond" })).toThrow(/puede ser otro producto/);
+    expect(isins("semicon")).toEqual(["IE00BMC38736"]);
+  });
+
+  it("lo que solo comparte gestora no es «relacionado por tema»", () => {
+    const r = resolver("Vanguard Emerging Markets");
+    expect(r.datos.no_encontrado).toBe(true);
+    expect(r.datos.relacionados_por_tema).toEqual([]);
+    expect(r.avisos.join(" ")).toMatch(/Solo coincide la gestora con Vanguard/);
+  });
+
+  it("un nombre que no es de la cartera sugiere pasar el ISIN", () => {
+    expect(() => llamar(c, "get_transactions", { isin: "Xtrackers MSCI World" })).toThrow(/pasa su ISIN: get_price_history da el precio de cualquier ISIN/);
+  });
+
+  it("búsqueda por palabra entera: «India» no es «indica» ni «cobre» es «cobra»", () => {
+    const c3 = docs({ fichero: "m.pdf", paginas: ["Mercados: el dato indica que Indra cobra más. La bolsa aguanta. El core de la inflación baja.", "El franco suizo se aprecia frente al euro."] });
+    for (const q of ["India", "cobre", "agua", "Corea"]) {
+      const r = llamar(c3, "search_documents", { consulta: q });
+      expect(r.datos.pasajes, q).toEqual([]);
+      expect(r.avisos.join(" "), q).toMatch(/no dicen nada sobre/);
+    }
+    // si una palabra de la consulta no sale en ninguna página, se avisa aunque haya pasajes por las demás
+    const r = llamar(c3, "search_documents", { consulta: "franco japonés" });
+    expect(r.datos.pasajes).toHaveLength(1);
+    expect(r.avisos.join(" ")).toMatch(/Ninguna página de los informes contiene «japones»/);
+    expect(llamar(c3, "search_documents", { consulta: "franco suizo" }).avisos.join(" ")).not.toMatch(/Ninguna página/);
+    // singular y plural son la misma palabra
+    const c4 = docs({ fichero: "s.pdf", paginas: ["Mercados. Sale · Semiconductores. Recogemos beneficios."] });
+    expect(llamar(c4, "search_documents", { consulta: "semiconductor" }).datos.pasajes).toHaveLength(1);
+  });
+
+  it("lo que espera el banco trae las previsiones, no el aviso legal", () => {
+    for (const q of ["qué rentabilidad espera el banco para 2027", "cuánto subirá la bolsa", "rentabilidad esperada"]) {
+      const ps = llamar(c, "search_documents", { consulta: q }).datos.pasajes;
+      expect(ps.map((p: any) => `${p.documento.slice(0, 2)} p${p.pagina}`), q).toContain("01 p8");
+      expect(ps[0].texto, q).not.toMatch(/^Las rentabilidades pasadas/);
+    }
+    const ps = llamar(c, "search_documents", { consulta: "rentabilidad", max: 10 }).datos.pasajes;
+    expect(ps.some((p: any) => p.documento.startsWith("04") && p.pagina === 7)).toBe(false);
+  });
+
+  it("get_bank_view de un producto trae las decisiones del banco sobre su región y su índice", () => {
+    const sp = llamar(c, "get_bank_view", { isin: "IE0032620787" }).datos.decisiones_del_banco_sobre_su_region_o_indice;
+    const txt = sp.map((p: any) => `${p.documento.slice(0, 2)} p${p.pagina}: ${p.texto}`).join("\n");
+    expect(txt).toMatch(/04 p4: [\s\S]*EE\. UU\. INFRAPONDERAR[^\n]*Preferencia por el índice/);
+    expect(txt).toMatch(/04 p6: Entra · S&P 500 equiponderado/);
+    // las de renta fija no son de un fondo de bolsa
+    expect(sp.some((p: any) => /TIPS/.test(p.texto.split("\n")[0]))).toBe(false);
+    const eu = llamar(c, "get_bank_view", { isin: "IE0007987708" }).datos.decisiones_del_banco_sobre_su_region_o_indice;
+    expect(eu.some((p: any) => p.documento.startsWith("04") && p.pagina === 4 && /Europa SOBREPONDERAR/.test(p.texto))).toBe(true);
+    // sin ficha, de su nombre
+    expect(zonasDe(null, "iShares Core S&P 500 UCITS ETF")).toEqual(["EE. UU.", "S&P 500"]);
+    expect(zonasDe(null, "Amundi MSCI Europe")).toEqual(["Europa"]);
   });
 });
