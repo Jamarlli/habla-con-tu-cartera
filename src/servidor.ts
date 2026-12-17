@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
 import { HERRAMIENTAS_V2, ejecutarV2, type Contexto } from "./tools-v2.js";
+import { VALORADAS, ejecutarValorada } from "./valoracion.js";
 import type { Resultado } from "./core/types.js";
 
 export const NOMBRE = "habla-con-tu-cartera";
@@ -48,8 +49,8 @@ export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
       h.nombre,
       { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } },
       (args: unknown) =>
-        responder(() => {
-          const r = ejecutar(ctx.cartera(), h.nombre, args);
+        responder(async () => {
+          const r = VALORADAS.has(h.nombre) ? await ejecutarValorada(ctx, h.nombre, args) : ejecutar(ctx.cartera(), h.nombre, args);
           return ejemplo && web && h.nombre === "get_overview" ? { ...r, avisos: [AVISO_EJEMPLO(web), ...r.avisos] } : r;
         }, adaptar),
     );

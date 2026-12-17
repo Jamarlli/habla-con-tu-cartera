@@ -1,5 +1,36 @@
 import type { Movimiento } from "./types.js";
-import { diasEntre, patrimonio, repasar } from "./ledger.js";
+import { diasEntre, patrimonio, repasar, type Estado } from "./ledger.js";
+
+/** Cierre de mercado de un producto (el último en o antes de una fecha). */
+export interface PrecioMercado {
+  precio: number;
+  fecha: string;
+  fuente: string;
+  oficial: boolean;
+}
+
+/** Precios de mercado para valorar a cualquier fecha; lo que no tenga, con el precio de su última operación. */
+export interface AMercado {
+  precio(isin: string, f: string): PrecioMercado | null;
+  /** Último día con cierres que se puede pedir (ayer). */
+  tope: string;
+  /** TWR del periodo de get_performance, el mismo que da get_value_history. */
+  twr?: number | null;
+  /** De dónde salen los precios, para las fuentes de la respuesta. */
+  fuentes?: { fichero: string }[];
+}
+
+/** El estado con cada producto a su cierre de mercado en `f` (si lo hay). */
+export function aMercado(e: Estado, f: string, m?: AMercado): Estado {
+  if (!m) return e;
+  const precios = new Map(e.precios);
+  for (const isin of e.lotes.keys()) {
+    const p = m.precio(isin, f);
+    if (p) precios.set(isin, { precio: p.precio, fecha: p.fecha, fila: 0 });
+  }
+  return { ...e, precios };
+}
+
 
 export interface Rentabilidad {
   desde: string;
@@ -59,21 +90,19 @@ function diaAnterior(f: string): string {
  * Rentabilidad entre `desde` (exclusive: se toma el patrimonio al cierre del día anterior) y `hasta` (inclusive).
  * Sin `desde`, empieza antes del primer movimiento (patrimonio inicial 0).
  */
-export function rentabilidad(todos: Movimiento[], desde: string | null, hasta: string): Rentabilidad {
+export function rentabilidad(todos: Movimiento[], desde: string | null, hasta: string, m?: AMercado): Rentabilidad {
   const avisos: string[] = [];
   const movs = todos.filter((m) => m.divisa === "EUR");
   const primera = movs[0]?.fecha;
   if (!primera) throw new Error("No hay movimientos.");
   const inicio = desde && desde > primera ? desde : primera;
   if (desde && desde < primera) avisos.push(`La cartera empieza el ${primera}; se calcula desde esa fecha.`);
-  if (inicio >= hasta && !(inicio === hasta && !desde)) {
-    throw new Error(`La fecha inicial (${inicio}) debe ser anterior a la final (${hasta}).`);
-  }
+  if (inicio > hasta) throw new Error(`La fecha inicial (${inicio}) es posterior a la final (${hasta}).`);
   const corteInicial = diaAnterior(inicio);
   // Antes del primer movimiento el patrimonio es 0, salvo que la hoja traiga un saldo inicial de efectivo.
-  const pIni = patrimonio(repasar(todos, corteInicial).estado).total;
+  const pIni = patrimonio(aMercado(repasar(todos, corteInicial).estado, corteInicial, m)).total;
   const fin = repasar(todos, hasta).estado;
-  const pFin = patrimonio(fin).total;
+  const pFin = patrimonio(aMercado(fin, hasta, m)).total;
   // Con patrimonio al empezar, el periodo arranca al cierre del día anterior (así un año natural son 365 días).
   // Sin patrimonio al empezar, desde el primer movimiento del periodo: los meses con la cuenta vacía no cuentan.
   const primeroEnPeriodo = movs.find((m) => m.fecha >= inicio && m.fecha <= hasta)?.fecha ?? inicio;
@@ -125,7 +154,9 @@ export function rentabilidad(todos: Movimiento[], desde: string | null, hasta: s
 
   const metodo =
     "Ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas) + retenciones (son impuesto adelantado, no pérdida). " +
-    "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. " +
+    (m
+      ? "Patrimonio = posiciones valoradas con el cierre de mercado de cada fecha (el último publicado en o antes de ella; si no hay, el precio de su última operación) + efectivo + traspasos en curso. "
+      : "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. ") +
     "Rentabilidad simple = ganancia / (patrimonio inicial + aportaciones); también sobre lo aportado neto de retiradas. " +
     "Los traspasos que llegan de otra entidad cuentan como aportación a su valor. " +
     "TIR = tasa interna de rentabilidad de los flujos del inversor (aportaciones, retiradas y valor final), base 365 días; pondera por el dinero y el tiempo que estuvo invertido.";
