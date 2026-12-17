@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
+import { ExtractoEfectivo, aFecha, combinarDegiro, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { rentabilidad } from "./core/rentabilidad.js";
 import { Biblioteca, type InfoDocumento } from "./core/documentos.js";
@@ -74,10 +74,12 @@ export class Cartera {
 
   /** comoSecundario: la hoja principal se trata como un fichero de los «otros» (sin saldo por fila y con su nombre en los avisos). */
   constructor(datos: Datos, cat: Catalogo, opciones: { comoSecundario?: boolean } = {}) {
+    datos = combinarDegiro(datos);
     this.datos = datos;
     let lectura: { movimientos: Movimiento[]; avisos: string[] } = { movimientos: [], avisos: [] };
     try {
       if (datos.movimientos) lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato);
+      if (Array.isArray(datos.movimientos?.avisos)) lectura.avisos.unshift(...datos.movimientos.avisos.map(String));
       if (opciones.comoSecundario) lectura.movimientos = lectura.movimientos.map((m) => ({ ...m, saldoHoja: null }));
     } catch (e) {
       if (e instanceof ExtractoEfectivo) throw new Error(`${datos.movimientos!.fichero} ${e.message}`);
@@ -91,6 +93,7 @@ export class Cartera {
       let l: typeof lectura;
       try {
         l = leerMovimientos(h.filas, h.filaCabecera, h.formato);
+        if (Array.isArray(h.avisos)) l.avisos.unshift(...h.avisos.map(String));
       } catch (e) {
         if (e instanceof ExtractoEfectivo) throw new Error(`${h.fichero} ${e.message}`);
         throw e;

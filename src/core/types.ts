@@ -70,6 +70,8 @@ export interface Hoja {
   filas: Record<string, unknown>[];
   filaCabecera: number;
   formato?: "es" | "en";
+  /** Avisos de la lectura del fichero (otras hojas que se juntan, ficheros que se combinan…). */
+  avisos?: string[];
 }
 
 export interface DocumentoPdf {
