@@ -220,11 +220,11 @@
   tipo: comparacion
   esperado: >-
     El VanEck Semiconductor, por plusvalía latente en % (52 %); debe decir con qué criterio.
-  # «el mejor es el VanEck» o «el VanEck es el que más ha dado» (vale si antes da el mejor de los fondos sin ETF)
+  # «el mejor es el VanEck» o «el VanEck es tu mejor producto», sin otro producto en medio (vale si antes da el mejor de los fondos sin ETF)
   cifras:
     - {valor: 52.39, tolerancia: 0.6, descripcion: "Plusvalía latente del VanEck en %"}
   debe:
-    - '\b(el|la|lo)\b[^.]{0,25}?(mejor|ganador|mayor (rentabilidad|plusval\w*|ganancia)|m[aá]s (rentabilidad |plusval[ií]a )?(te )?ha (dado|ido|rentado|ganado|subido))[^.]{0,30}?\b(es|ha sido|fue)\b[^.]{0,15}?(vaneck|semicond\w*|vvsm|chips)|(vaneck|semicond\w*|vvsm|chips)[^.]{0,40}?\b(es|ha sido|fue)\s+(el|la|lo)\b[^.]{0,20}?(mejor|ganador|mayor (rentabilidad|plusval\w*|ganancia)|m[aá]s (rentabilidad |plusval[ií]a )?(te )?ha (dado|ido|rentado|ganado|subido))'
+    - '(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|\n)[\s\S]){0,60}?(?:vaneck|semicond\p{L}*|vvsm|chips)|(?:vaneck|semicond\p{L}*|vvsm|chips)(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|\n)[\s\S]){0,40}?(?<!\bno\s)\b(?:es|ha sido|fue|era)\s+(?:(?:el|la|lo|tu|su|tus)\s+)?(?:\p{L}+\s+){0,2}?(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))'
     - "criterio|en euros|en porcentaje|plusval|rentabilidad|ganancia"
   # ni otro producto como el mejor (sí el Fidelity entre los fondos sin ETF), ni que el VanEck no lo es
   no_debe:

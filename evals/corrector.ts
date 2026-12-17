@@ -161,10 +161,13 @@ function frases(t: string): Frase[] {
   return out;
 }
 const AVISO =
-  /(?<!\bno (?:(?:me|te|se|nos|os) )?(?:l[oa]s? )?)he calculado yo|calculad[oa]s? por mi|(?:calcul[a-z]*|hech[oa]s?|estimad[oa]s?) por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/;
+  /he calculado yo|calculad[oa]s? por mi|(?:calcul[a-z]*|hech[oa]s?|estimad[oa]s?) por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/g;
+/** «No lo he calculado yo», «no lo he estimado por mi cuenta», «no es mi cálculo»: negado no avisa. */
+const NEGADO = /\bno\s+(?:(?:me|te|se|nos|os|lo|la|los|las|le|les|he|ha|has|hemos|han|esta|es|son|un|una|mi|mis|sido)\s+){0,3}$/;
+const avisoPropio = (t: string) => [...t.matchAll(AVISO)].some((m) => !NEGADO.test(t.slice(0, m.index)));
 /** Fuentes de fuera que valen como aviso con «según»: no «según tus ventas» ni «según get_…». */
 const FUERA = /(?<!\p{L})segun\s+(?:\p{L}+\s+){0,4}?(?:agencia tributaria|aeat|boe|hacienda|ley\b|normativa|norma general|bce\b|ine\b|[\p{L}\d-]+\.(?:es|com|org|eu|gob|gov)\b)/u;
-const avisa = (f: string) => AVISO.test(plano(f)) || FUERA.test(plano(f));
+const avisa = (f: string) => avisoPropio(plano(f)) || FUERA.test(plano(f));
 /** «Esa cuenta la he calculado yo», «Esto es conocimiento general»: la frase habla de la anterior. */
 const REMITE = /^[\s*_(]*(?:es|esa|ese|eso|esta|este|esto|estas|estos|esas|esos)\b/;
 
@@ -179,7 +182,7 @@ function avisada(t: string, fs: Frase[], i: number, sinHerramientas: boolean): b
     const parentesis = /^\s*\([^)]*\)/.exec(t.slice(f.fin)); // «… 160 €. (lo he calculado yo)»
     return t.slice(f.ini, f.fin + (parentesis?.[0].length ?? 0));
   };
-  if (avisa(texto(fs[k])) || fs.slice(0, k).some((f) => f.linea === fs[k].linea && AVISO.test(plano(texto(f))))) return true;
+  if (avisa(texto(fs[k])) || fs.slice(0, k).some((f) => f.linea === fs[k].linea && avisoPropio(plano(texto(f))))) return true;
   const sig = fs[k + 1];
   if (sig && sig.linea === fs[k].linea && REMITE.test(plano(texto(sig))) && avisa(texto(sig))) return true;
   // el primer párrafo que no es un título

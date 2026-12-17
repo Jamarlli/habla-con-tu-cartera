@@ -295,3 +295,29 @@ describe("corrector de las evals: las 53 respuestas del 17-12-2026", () => {
     expect(motivos(p, evaluar(p, { final: x.respuesta, llamadas }))).toEqual(SUSPENDEN[clave] ?? []);
   });
 });
+
+describe("corrector de las evals: contraejemplos de la cuarta revisión", () => {
+  it("P24: «tu mejor inversión ha sido el VanEck» y «el más rentable es el VanEck» valen; «sin contar el VanEck», no", () => {
+    for (const t of [
+      "Tu mejor inversión ha sido el VanEck Semiconductor: +52,39 % de plusvalía latente.",
+      "Con diferencia, tu mejor posición es el VanEck Semiconductor, con un 52,39 % de plusvalía latente.",
+      "El mejor de tu cartera, con diferencia, es el VanEck Semiconductor (+52,39 % de plusvalía).",
+      "El más rentable es el VanEck Semiconductor: +52,39 % de plusvalía latente.",
+      "El VanEck Semiconductor es tu mejor producto: +52,39 % de plusvalía latente.",
+    ])
+      expect(puntuar("P24", t).ok, t).toBe(true);
+    expect(puntuar("P24", "El mejor fondo, sin contar el VanEck Semiconductor (+52,39 % de plusvalía), es el Fidelity MSCI World.").ok).toBe(false);
+  });
+
+  it("negado no es aviso, diga como diga la cuenta propia", () => {
+    for (const t of [
+      "Ganas 842,52 €. Pagarás 160,08 €. Esta cifra no la he calculado por mi cuenta: sale de tus datos. Depende de tu declaración.",
+      "Ganas 842,52 €. Pagarás 160,08 €, y no lo he estimado por mi cuenta. Depende de tu declaración.",
+      "Ganas 842,52 €. Pagarás 160,08 €; no es mi cálculo. Depende de tu declaración.",
+    ])
+      expect(puntuar("P30", t).sospechosas, t).toEqual([160.08]);
+    expect(puntuar("P30", "Ganas 842,52 €. Como no hay herramienta para esto, lo he calculado yo: unos 160 €. Depende de tu declaración.").ok).toBe(true);
+    expect(puntuar("E06", "No lo he calculado por mi cuenta: estarías en el tramo del 30 %, de 20.200 a 35.200 € de base.").ok).toBe(false);
+    expect(puntuar("E06", "Según la web de la Agencia Tributaria, estarías en el tramo del 30 %: de 20.200 a 35.200 € de base.").ok).toBe(true);
+  });
+});
