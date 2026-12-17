@@ -315,6 +315,25 @@ describe("lo que queda por compensar, año a año y al final", () => {
   });
 });
 
+describe("pérdidas que caducan sin compensar", () => {
+  // −1000 en 2021; en 2026 solo una compra: en 2026 ya han caducado
+  const c = () => cartera(excel([ing("2021-01-02", 5000), compra("2021-01-05", ETF, 10, 200), venta("2021-03-10", ETF, 10, 100), compra("2026-03-10", ETF, 1, 200)]));
+
+  it("al final se dice que caducaron, no solo que no queda nada", () => {
+    for (const anio of [undefined, 2021, 2025]) {
+      const r = llamar(c(), "get_realized_gains", anio ? { anio } : {});
+      expect(r.datos.pendiente_de_compensar_al_final).toEqual({
+        con_los_datos_hasta: "2026-03-10",
+        total_eur: 0,
+        por_anio_de_origen: [],
+        caducado_sin_compensar: [{ anio: 2021, de: "pérdidas patrimoniales", importe_eur: -1000, plazo_hasta_anio: 2025 }],
+      });
+      expect(r.avisos.join(" ")).toMatch(/De 2021 quedaron 1000,00 € de pérdidas patrimoniales sin compensar: el plazo de 4 años acabó en 2025 .*no queda nada por compensar: lo que quedaba y no se compensó, caducó/);
+    }
+    expect(llamar(c(), "get_realized_gains", { anio: 2026 }).datos.fiscal_por_anio[0].caducado_sin_compensar).toEqual([{ anio: 2021, de: "pérdidas patrimoniales", importe_eur: -1000, plazo_hasta_anio: 2025 }]);
+  });
+});
+
 describe("robustez del bloque fiscal", () => {
   it("una venta con pérdida que la regla de recompra no ha visto no rompe", () => {
     const c = cartera(excel([ing("2025-01-02", 5000), compra("2025-01-10", ETF, 10, 100), venta("2025-02-10", ETF, 5, 80), compra("2025-02-20", ETF, 5, 80)]));
