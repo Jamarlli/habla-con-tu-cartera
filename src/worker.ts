@@ -23,10 +23,12 @@ interface Env {
 // La caché en memoria se comparte entre peticiones de la misma instancia; los límites (40 subpeticiones de las ~50 del plan
 // gratuito, el plazo y las promesas en curso) son de cada petición, así que Precios es nuevo en cada una.
 let cache: Cache | null = null;
+// Qué fuentes públicas no han respondido hace poco: no es de ningún cliente, así que también se comparte.
+const caidas = new Map<string, number>();
 function precios(env: Env): Precios {
   const kv = env.PRECIOS;
   cache ??= new Cache(kv ? { leer: (k: string) => kv.get(k), escribir: (k: string, v: string) => kv.put(k, v, { expirationTtl: 30 * 86400 }) } : null);
-  return new Precios({ fetch: (u, i) => fetch(u, i), cache, maxPeticiones: 40 });
+  return new Precios({ fetch: (u, i) => fetch(u, i), cache, maxPeticiones: 40, caidas });
 }
 
 // Los datos de los enlaces personales ya descifrados en esta instancia, con su versión y su cartera si ya se montó.

@@ -1,13 +1,14 @@
 // get_value_history: el periodo del TWR (comparar_con y días), fechas fuera de la cartera, tamaño de la serie y plazos de las fuentes. Sin red.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Fetch } from "../src/precios/red.js";
+import { CAIDA_MS, Red, type Fetch } from "../src/precios/red.js";
 import { Precios } from "../src/precios/index.js";
 import { recortarATamano, TOPE_CARACTERES } from "../src/historia.js";
 import { EspacioCarpeta } from "../src/espacio-node.js";
 import { ejecutarV2 } from "../src/tools-v2.js";
+import { PLAZO_RESUMEN_MS, ejecutarValorada } from "../src/valoracion.js";
 import { cartera, excel } from "./ayuda.js";
 
 const MSCI = "IE00B4L5Y983";
@@ -79,7 +80,37 @@ describe("comparar_con desde el mismo cierre que el TWR", () => {
     const r = (await valor({ cartera: () => c, precios, espacio: null }, { hasta: "2026-03-02", solo_resumen: true, comparar_con: "MSCI World" })).datos;
     // 1.000 € entran el 05-01 y al cierre valen 1.050 (50 de efectivo y 100 x 10): el TWR cuenta desde el cierre anterior, el del 02-01
     expect(r.comparacion.precio_inicial).toEqual({ fecha: "2026-01-02", precio_eur: 100 });
-    expect(r.resumen.dias_del_periodo).toBe(57); // del día anterior a la entrada (04-01, domingo: vale el cierre del 02-01) al 02-03
+    // los días, como get_performance y el oráculo: del primer movimiento (05-01) al 02-03
+    expect(r.resumen.dias_del_periodo).toBe(56);
+  });
+});
+
+describe("días del periodo", () => {
+  it("get_value_history cuenta los días como get_performance: un año natural son 365 aunque a un producto le falte el precio del 31-12, y un fin de semana cuenta", async () => {
+    const c = cartera(
+      excel([
+        ["2025-06-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2025-06-02", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2025-06-02", "Compra", MSCI, "ETF MSCI", 10, 100, "EUR", 1000, 0, 0],
+      ]),
+    );
+    // el ETF no tiene precio el 31-12 (Xetra cierra)
+    const base = red({ [A]: (f) => (f < "2026-07-01" ? 10 : 11), [MSCI]: () => 100 });
+    const f: Fetch = async (url, init) => {
+      const r = await base(url, init);
+      if (!url.includes("timeseries_price") || !url.includes(MSCI)) return r;
+      const j = await r.json();
+      j.TimeSeries.Security[0].HistoryDetail = j.TimeSeries.Security[0].HistoryDetail.filter((h: { EndDate: string }) => !h.EndDate.endsWith("-12-31"));
+      return new Response(JSON.stringify(j));
+    };
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: f, ahora: ahora("2027-02-01T10:00:00Z") }), espacio: null };
+    for (const [desde, hasta, dias] of [["2026-01-01", "2026-12-31", 365], ["2026-01-01", "2026-03-01", 60], [undefined, "2026-12-31", 577]] as const) {
+      const vh = (await valor(ctx, { desde, hasta, solo_resumen: true })).datos.resumen;
+      const p = ((await ejecutarValorada(ctx, "get_performance", { desde, hasta })) as any).datos;
+      expect(vh.dias_del_periodo, `${desde}…${hasta}`).toBe(dias);
+      expect(p.dias, `${desde}…${hasta}`).toBe(dias);
+    }
+    expect((await valor(ctx, { desde: "2026-01-01", hasta: "2026-12-31", solo_resumen: true })).datos.resumen.rentabilidad_twr_anual_pct).toBe(3.33);
   });
 });
 
@@ -144,5 +175,70 @@ describe("plazos de las fuentes", () => {
     expect(s.fuente).toBe("Morningstar");
     expect(pedidas.filter((h) => h.includes("ecb")).length).toBe(1);
     expect(s.avisos.join(" ")).toMatch(/Nasdaq: el cambio USD\/EUR del BCE HTTP 503; Yahoo Finance: el cambio USD\/EUR del BCE HTTP 503/);
+  });
+});
+
+describe("fuentes que no responden", () => {
+  afterEach(() => vi.useRealTimers());
+  /** Acepta la petición y no contesta nunca (hasta que se corta). */
+  const colgada = (pedidas: string[]): Fetch => (url, init) => {
+    pedidas.push(new URL(url).hostname);
+    return new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(new Error("abortada"))));
+  };
+  /** Lo que tarda `p` en tiempo simulado (en pasos de 100 ms). */
+  async function cronometro<T>(p: Promise<T>): Promise<{ r: T; ms: number }> {
+    let hecho = false;
+    p.finally(() => (hecho = true)).catch(() => undefined);
+    let ms = 0;
+    while (!hecho && ms < 120_000) {
+      await vi.advanceTimersByTimeAsync(100);
+      ms += 100;
+    }
+    return { r: await p, ms };
+  }
+
+  it("una fuente que no responde se recuerda unos minutos: no se la vuelve a esperar, y las demás sí se preguntan", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const pedidas: string[] = [];
+    const r = new Red(colgada(pedidas));
+    const motivo = (p: Promise<string>) => p.then(() => "", (e: Error) => e.message);
+    expect((await cronometro(motivo(r.texto("https://lt.morningstar.com/a")))).r).toBe("no responde a tiempo");
+    const otra = await cronometro(motivo(r.texto("https://lt.morningstar.com/b")));
+    expect(otra.ms).toBeLessThanOrEqual(100);
+    expect(otra.r).toMatch(/no respondía hace un momento/);
+    // otro servidor no se da por caído
+    expect((await cronometro(motivo(r.texto("https://www.vanguard.co.uk/x")))).ms).toBeGreaterThanOrEqual(8_000);
+    expect(pedidas).toEqual(["lt.morningstar.com", "www.vanguard.co.uk"]);
+    // pasado el rato, se vuelve a preguntar
+    vi.advanceTimersByTime(CAIDA_MS);
+    r.reiniciar();
+    await cronometro(motivo(r.texto("https://lt.morningstar.com/c")));
+    expect(pedidas.filter((h) => h === "lt.morningstar.com")).toHaveLength(2);
+  });
+
+  it("get_overview no espera los cierres más de unos segundos, lo dice y que se puede volver a llamar; las siguientes no vuelven a esperar", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-06-01T10:00:00Z") });
+    const c = cartera(
+      excel([
+        ["2026-01-02", "Ingreso", "", "Aportación", "", "", "EUR", 3000, 0, 0],
+        ["2026-01-05", "Compra", A, "Fondo A", 100, 10, "EUR", 1000, 0, 0],
+        ["2026-01-05", "Compra", "FR0010149120", "Fondo B", 50, 20, "EUR", 1000, 0, 0],
+      ]),
+    );
+    const pedidas: string[] = [];
+    const ctx = { cartera: () => c, precios: new Precios({ fetch: colgada(pedidas), ahora: ahora("2026-06-01T10:00:00Z") }), espacio: null };
+    const o = await cronometro(ejecutarValorada(ctx, "get_overview", {}));
+    expect(o.ms).toBeLessThanOrEqual(PLAZO_RESUMEN_MS + 200);
+    expect((o.r.datos as any).patrimonio_a_fecha_corte_eur).toBe(3000); // con el precio de la última operación
+    expect(o.r.avisos[0]).toMatch(/^Los cierres de mercado no han llegado en 5 s: .*precio de su última operación.*vuelve a llamar a get_overview/);
+    const n = pedidas.length;
+    for (const nombre of ["get_allocation", "get_positions", "get_bank_view"]) {
+      const r = await cronometro(ejecutarValorada(ctx, nombre, nombre === "get_bank_view" ? { isin: A } : {}));
+      expect(r.ms, nombre).toBeLessThanOrEqual(100);
+      expect(r.r.avisos.join(" "), nombre).toMatch(/Alguna fuente de precios no ha respondido: .*vuelve a llamar a /);
+    }
+    const e = await cronometro(ejecutarV2(ctx, "get_exposure", {}));
+    expect(e.ms).toBeLessThanOrEqual(100);
+    expect(pedidas.length).toBe(n);
   });
 });

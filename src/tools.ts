@@ -28,7 +28,7 @@ export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entende
 Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del banco (PDF) y calculan todo de forma determinista.
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
 Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor; si no sabe la ruta, find_files los busca en Descargas, Escritorio y Documentos) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
-Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history con solo_resumen: true. No calcules valores con tus propios scripts.
+Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions (para lo que vale hoy, get_positions con la fecha de hoy, como abajo). No calcules valores con tus propios scripts.
 Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…), divisas o sectores (tecnología, salud…) está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes) y lo que paga al año en comisiones (fondos y cuenta, con el total), get_fund_fees.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions. Para el peor momento, resumen.caida_maxima de get_value_history (el mínimo es solo el valor más bajo en euros); para compararla con un índice, get_value_history con comparar_con («MSCI World», «S&P 500»…), diciendo que el índice se mide con un ETF que lo replica. Si precios_de_mercado no es «todos», dilo y no des rentabilidades ni ganancias de esa respuesta.
 Para «qué rentabilidad llevo», rentabilidad_twr_pct de get_performance con hasta = hoy (sin hasta, la da a la fecha de los datos); para «cuánto ha rendido mi dinero», su TIR (que_cifra_dar lo explica). Di siempre hasta qué fecha es.
@@ -815,8 +815,8 @@ export const HERRAMIENTAS: Herramienta[] = [
             valor_invertido_eur: eur(pat.invertido),
             coste_fifo_eur: eur(ps.reduce((s, p) => s + p.coste, 0) + e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)),
             ...(e.enTransito.length ? { de_ello_en_traspasos_en_curso_eur: eur(e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)) } : {}),
-            // de las cifras redondeadas que se ven al lado, para que la resta cuadre
-            plusvalia_latente_eur: eur(ps.filter((p) => p.valor !== null).reduce((s, p) => s + eur(eur(p.valor!) - eur(p.coste)), 0)),
+            // valor invertido menos el coste de lo que tiene precio, ya redondeados: la misma cifra que get_performance
+            plusvalia_latente_eur: eur(eur(pat.invertido) - eur(ps.filter((p) => p.valor !== null).reduce((s, p) => s + p.coste, 0))),
             efectivo_eur: eur(pat.efectivo),
             traspasos_en_curso_eur: eur(pat.enTransito),
             patrimonio_eur: eur(pat.total),
@@ -1218,7 +1218,7 @@ export const HERRAMIENTAS: Herramienta[] = [
       isin: z.string().optional().describe("ISIN o nombre del producto"),
       tema: z.string().optional().describe("Tema libre, p. ej. «renta fija», «Europa», «dólar»"),
     },
-    ejecutar: (c, { isin, tema }) => {
+    ejecutar: (c, { isin, tema }, m?: AMercado) => {
       if (!isin && !tema) throw new Error("Indica un producto (isin) o un tema.");
       const avisos: string[] = ["Esto es lo que dicen los informes del banco, no una recomendación personal. Si el cliente pregunta si comprar o vender, explica lo que dice el banco con cita y remítelo a su asesor."];
       let producto: { isin: string; nombre: string } | null = null;
@@ -1289,9 +1289,12 @@ export const HERRAMIENTAS: Herramienta[] = [
       const info = new Map(c.bib.info.map((d) => [d.id, d]));
       let posicion = null;
       if (producto) {
-        const pat = patrimonio(c.final);
-        const p = posiciones(c.final).find((x) => x.isin === producto!.isin);
-        posicion = p ? filaPosicion(p, pat.total, c, c.final) : { isin: producto.isin, producto: producto.nombre, abierta: false, nota: "El cliente ya no tiene este producto." };
+        // como get_positions a la fecha de los datos
+        const e = aMercado(c.final, c.corte, m);
+        const pat = patrimonio(e);
+        const p = posiciones(e).find((x) => x.isin === producto!.isin);
+        posicion = p ? filaPosicion(p, pat.total, c, e, m, c.corte) : { isin: producto.isin, producto: producto.nombre, abierta: false, nota: "El cliente ya no tiene este producto." };
+        if (p) avisos.push(...avisosValor(c, { ...e, lotes: new Map([[p.isin, e.lotes.get(p.isin)!]]) }, c.corte, m, "fecha_precio y fuente en posicion_del_cliente"));
       }
       return res(
         {

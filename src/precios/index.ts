@@ -106,6 +106,8 @@ export interface OpcionesPrecios {
   plazoMs?: number;
   /** Fuentes que no se usan aquí (p. ej. las que no responden desde Cloudflare). */
   sin?: NombreFuente[];
+  /** Qué fuentes no han respondido hace poco (para compartirlo entre peticiones del Worker). */
+  caidas?: Map<string, number>;
 }
 
 export class Precios {
@@ -118,7 +120,7 @@ export class Precios {
   private msSinRespuesta = new Set<string>();
 
   constructor(o: OpcionesPrecios) {
-    this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs });
+    this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs, caidas: o.caidas });
     this.cache = o.cache ?? new Cache(o.almacen ?? null);
     this.ahora = o.ahora ?? Date.now;
     this.sin = new Set(o.sin ?? []);

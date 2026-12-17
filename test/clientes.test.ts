@@ -31,6 +31,16 @@ describe("compatibilidad con otros clientes", () => {
       expect(t.description!.length, t.name).toBeLessThan(1500);
     }
     expect(out).toEqual([]);
+    // las que valoran a cierre de mercado piden los precios a internet
+    const abierta = (n: string) => tools.find((t) => t.name === n)!.annotations?.openWorldHint;
+    for (const n of ["get_overview", "get_allocation", "get_bank_view", "get_positions", "get_performance"]) expect(abierta(n), n).toBe(true);
+    for (const n of ["get_transactions", "search_documents", "resolve_instrument"]) expect(abierta(n), n).toBe(false);
     await c.close();
+  });
+
+  it("una sola receta para lo que vale hoy: get_positions con la fecha de hoy", async () => {
+    const { INSTRUCCIONES } = await import("../src/tools.js");
+    expect(INSTRUCCIONES).not.toMatch(/vale hoy, get_value_history/);
+    expect(INSTRUCCIONES.match(/get_positions con la fecha de hoy/g)).toHaveLength(2);
   });
 });

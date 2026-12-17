@@ -178,6 +178,8 @@ export interface Historia {
   inicial: number;
   /** Cierre desde el que cuenta el TWR: el día anterior a `desde` o, si la cartera empieza más tarde, el cierre en que empieza a tener valor. */
   baseTwr: string;
+  /** Días del periodo, como get_performance y el oráculo (ver historia). */
+  dias: number;
   diarios: PuntoValor[];
   mercado: Mercado;
   avisos: string[];
@@ -343,7 +345,12 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
         (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""),
     );
   }
-  return { desde, hasta, inicial: eur(v0), baseTwr, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
+  // días del periodo, como get_performance: desde el cierre anterior a `desde` o, si la cartera empieza vacía, desde su primer movimiento,
+  // hasta `hasta` sin pasar del último cierre (ayer); un fin de semana cuenta, así un año natural son 365 días
+  const ini = Math.abs(v0) > EPS ? base : (c.movs.find((x) => x.fecha >= desde && x.fecha <= hasta)?.fecha ?? desde);
+  const ayer = masDias(precios.hoy(), -1);
+  const nDias = Math.max(0, Math.round((Date.parse(hasta < ayer ? hasta : ayer) - Date.parse(ini)) / 86400_000));
+  return { desde, hasta, inicial: eur(v0), baseTwr, dias: nDias, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
 }
 
 export type Frecuencia = "diaria" | "semanal" | "mensual";
@@ -496,9 +503,7 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia, sol
     );
   }
   const base = masDias(h.desde, -1);
-  // días del TWR: desde su cierre base hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
-  const fin = h.preciosAFecha && ult && h.preciosAFecha < ult.fecha ? h.preciosAFecha : ult?.fecha;
-  const dias = fin && fin > h.baseTwr ? Math.round((Date.parse(fin) - Date.parse(h.baseTwr)) / 86400_000) : 0;
+  const dias = h.dias;
   const twr = ult ? ult.indice_twr / 100 - 1 : null;
   const todos = c.movs
     // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
