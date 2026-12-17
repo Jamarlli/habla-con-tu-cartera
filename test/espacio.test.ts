@@ -303,7 +303,7 @@ describe("capturas (load_positions)", () => {
     });
     const pos = (participaciones: number) => ({ cuenta: "Banco", fecha: "2026-11-30", posiciones: [{ isin: "IE00B03HCZ61", nombre: "Global Stock", tipo: "fondo", participaciones, valor_eur: 3000 }] });
     const mal = (await ejecutarV2(ctx, "load_positions", pos(600))) as any;
-    expect(mal.avisos.join(" ")).toMatch(/600 participaciones al precio del 2026-11-27 de Morningstar \(51 €\) valen 30\.600,00 €, y la captura dice 3\.000,00 € \(\+920 %\)/);
+    expect(mal.avisos.join(" ")).toMatch(/600 participaciones al precio del 27-11-2026 de Morningstar \(51 €\) valen 30\.600,00 €, y la captura dice 3\.000,00 € \(\+920 %\)/);
     const bien = (await ejecutarV2(ctx, "load_positions", pos(60))) as any;
     expect(bien.avisos.join(" ")).not.toMatch(/Comprueba con el cliente las participaciones/);
     // el resumen da lo que vale cada posición, con el mismo precio que el valor final
@@ -314,7 +314,7 @@ describe("capturas (load_positions)", () => {
 
   it("sin precio de mercado, la posición del resumen va con el de su última operación", async () => {
     const l = (await ejecutarV2(ctx, "load_positions", captura("A"))) as any;
-    expect(l.avisos.join(" ")).toMatch(/no se han podido comparar las participaciones con el valor de: Banco Santander\./);
+    expect(l.avisos.join(" ")).toMatch(/No se han podido comparar con el precio de mercado del día de la captura .* las participaciones de: Banco Santander\./);
     const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-12-04", solo_resumen: true })) as any;
     expect(r.datos.resumen.posiciones).toEqual([{ isin: "ES0113900J37", producto: "Banco Santander", participaciones: 100, precio_eur: 11, fecha_precio: "2026-11-30", precio_de: "ultima_operacion", valor_eur: 1100 }]);
     expect(r.datos.resumen).toMatchObject({ efectivo_eur: 50, traspasos_en_curso_eur: 0, valor_final_eur: 1150 });

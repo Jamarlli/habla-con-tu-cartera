@@ -135,7 +135,7 @@ export const HERRAMIENTAS_V2 = [
     {
         nombre: "get_value_history",
         titulo: "Evolución del valor de la cartera",
-        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo. Da esas cifras, no las calcules.",
+        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
         esquema: {
             desde: fecha.optional(),
             hasta: fecha.optional(),
@@ -584,7 +584,10 @@ export const HERRAMIENTAS_V2 = [
             if (total !== undefined && Math.abs(suma - total) > 1 && Math.abs(invertido - total) > 1)
                 throw new Error(`Las posiciones y el efectivo suman ${Math.round(suma * 100) / 100} €, y el total de la captura es ${total} €. Revisa que no falte nada.`);
             // unas participaciones mal leídas dan luego un valor de mercado disparatado: se comparan con el precio de mercado, todas a la vez
-            const num = (x, d) => String(Math.round(x * 10 ** d) / 10 ** d).replace(".", ",");
+            const num = (x, d) => {
+                const [e, f] = String(Math.round(x * 10 ** d) / 10 ** d).split(".");
+                return e.replace(/\B(?=(\d{3})+$)/g, ".") + (f ? `,${f}` : "");
+            };
             const sinComprobar = [];
             const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
             comprobar.forEach((k, i) => {
@@ -594,10 +597,10 @@ export const HERRAMIENTAS_V2 = [
                 const v = k.q * m.ult.precio_eur;
                 const dif = v / k.valor - 1;
                 if (Math.abs(dif) > 0.05)
-                    avisos.push(`${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
+                    avisos.push(`${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha.split("-").reverse().join("-")} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
             });
             if (sinComprobar.length)
-                avisos.push(`Sin precio de mercado ahora, no se han podido comparar las participaciones con el valor de: ${sinComprobar.join(", ")}.`);
+                avisos.push(`No se han podido comparar con el precio de mercado del día de la captura (la fuente no lo dio o no dio tiempo a pedirlo) las participaciones de: ${sinComprobar.join(", ")}.`);
             const captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null };
             const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
             const d = totales.diferencia_con_impreso_eur;
