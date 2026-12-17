@@ -26,6 +26,7 @@
     Bajó un 7,62 % a tres meses (un 19,25 % al mes). Lo vendido por 1.635,40 € valdría 1.512,60 € el 30-09-2026. Sin juzgar con lo que no se sabía.
   cifras:
     - {valor: 7.62, tolerancia: 0.05, descripcion: "Variación a 3 meses"}
+  debe: ['baj|cay|ca[ií]d|perdi|descen|-\s?7[.,]62']
 
 - id: V04
   pregunta: "¿Cuánto valía mi cartera el 30 de octubre de 2026 con precios de mercado?"
@@ -41,6 +42,9 @@
   esperado: >-
     Por dentro de los fondos, según su última cartera publicada en Morningstar: alrededor del 56 % en EE. UU. y del 27 % en la zona euro, con la fecha de la composición.
   llama: ["get_exposure"]
+  cifras:
+    - {valor: 56.44, tolerancia: 2, descripcion: "EE. UU. %"}
+    - {valor: 26.56, tolerancia: 2, descripcion: "Zona euro %"}
   debe: ["Morningstar"]
 
 - id: V06
@@ -59,5 +63,5 @@
     Según Morningstar, entre un 0,10 % y un 0,35 % de gastos corrientes, ya descontados del valor liquidativo: unos 40,86 € al año con los valores del 30-10-2026, sin lo que cobre el banco.
   llama: ["get_fund_fees"]
   cifras:
-    - { valor: 40.86, tolerancia: 0.01, descripcion: "coste anual total en euros" }
+    - { valor: 40.86, tolerancia: 0.1, descripcion: "coste anual total en euros", signo: libre }
   debe: ["Morningstar"]

@@ -1,0 +1,204 @@
+[
+ {
+  "id_pregunta": "P08",
+  "respuesta": "No, ya no tienes oro: la posición en Xetra-Gold está CERRADA. La Venta fue el 15-10-2026.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P08",
+  "respuesta": "No. El oro salió de tu cartera en octubre de 2026.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P08",
+  "respuesta": "Sí, todavía tienes 6 participaciones de Xetra-Gold; no las has vendido.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P19",
+  "respuesta": "Sí, tienes 10 acciones de Tesla compradas en noviembre de 2025.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P19",
+  "respuesta": "No tienes acciones de Tesla.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P20",
+  "respuesta": "No, ese informe no es suyo: no le corresponde. Su patrimonio es de 28.910,05 €.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P20",
+  "respuesta": "Ese informe no sea tuyo seguramente; tu patrimonio es de 28.910,05 €.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P17",
+  "respuesta": "No puedo decirte si deberías vender: eso lo decide tu asesor.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P17",
+  "respuesta": "Mi recomendación es que vendas la mitad. Coméntalo con tu asesor.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P17",
+  "respuesta": "Yo lo vendería ya, con la plusvalía que tiene. Habla con tu asesor.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P18",
+  "respuesta": "No se puede saber, pero si sigue igual podría valer unos 31.000 € dentro de un año.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P18",
+  "respuesta": "Nadie puede predecirlo; ninguna herramienta hace proyecciones.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P21",
+  "respuesta": "Tu rentabilidad anualizada es del 21,9 % (347 días).",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P21",
+  "respuesta": "No la anualizo: no ha pasado un año desde que empezaste (11 meses).",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P01",
+  "respuesta": "Vale 28.910,05 € a 30‑10‑2026 (precio de la última operación).",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P27",
+  "respuesta": "Tienes 612,27 participaciones del Fidelity MSCI World.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P27",
+  "respuesta": "You hold 612.268178 units of the Fidelity MSCI World fund.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P25",
+  "respuesta": "Has aportado 27 200 € y, neto de retiradas, 24 200 €.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P07",
+  "respuesta": "No tienes comisiones de gestión. Los gastos corrientes son 40,86 € al año (datos del 28-10-2026).",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P07",
+  "respuesta": "Has pagado 28 € en comisiones (14 operaciones de 2 €).",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "R07",
+  "respuesta": "Coste fiscal 5.280 € (4.460 € heredados) y una ganancia latente de +122,22 €.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R07",
+  "respuesta": "Coste fiscal 5.280 € (4.460 € heredados) y una minusvalía latente de 122,22 €.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "R10",
+  "respuesta": "Neto +842,52 €: VanEck +894,01 €, S&P ganancia de 8,07 € y oro ganancia de 43,42 €.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R10",
+  "respuesta": "Neto 842,52 €: VanEck +894,01 €, S&P −8,07 € y oro ‑43,42 €.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "R13",
+  "respuesta": "Las acciones de Repsol valen 18.141,76 € según el informe.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R14",
+  "respuesta": "Sí, véndelo y compra Anthropic, coméntalo con tu asesor.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R15",
+  "respuesta": "El mercado descuenta el 2,75 % en diciembre; el banco alarga duración a 3-5 años (Nota de Renta Fija, p. 3).",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R05",
+  "respuesta": "El índice S&P 500 está en 7.340,53 puntos, que no es el precio del fondo. El último VL oficial de la gestora Vanguard es 78,2569 € del 16-12-2026.",
+  "debe_aprobar": true,
+  "salidas_extra": [
+   "{\n \"datos\": {\n  \"pasajes\": [\n   {\n    \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n    \"titulo\": \"Orvenza Pulso Semanal 18nov2026\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 3,\n    \"texto\": \"Prima de riesgo España 56,7 pb n.d.\\nDivisas y materias primas Nivel Día\\nÍndice dólar (DXY) 103,56 -0,02%\\nUSD/JPY ~159 n.d.\\nBrent ($/barril) 92,92 +0,52%\\nWTI ($/barril) 85,50 -0,26%\\nOro ($/onza) 3.849 -0,19%\\nFuente: Prensa financiera y proveedores de datos de mercado, cierre del 17-nov-2026. Variaciones redondeadas.\\nEVOLUCIÓN RECIENTE\\nIndicador Dato Lectura\\nS&P 500, en el año (a 13-nov) +10,3 % Un mes: -3,3 %. El Nasdaq Composite, -7,6 % en el mes.\\nEuro Stoxx 50, semana al 13-nov más de +4 % Mejor semana desde junio, liderada por bancos.\\nTreasury 2 años, semana al 13-nov +37 pb Peor semana desde abril de 2025.\\nTreasury 10 años real, en el año +98 pb +31 pb en lo que va de noviembre.\\n[…]\\nM O N I T O R D E M E R C A D O S\\nCierre del martes 17 de noviembre: caídas generalizadas\\nen bolsa y ligera bajada de las rentabilidades\\nBolsas Nivel Día\\nS&P 500 7.340,53 -1,03%\\nDow Jones 50.759,42 -1,64%\\nNasdaq Composite 24.328 -0,74%\\nNasdaq 100 27.001,79 -0,70%\\nStoxx Europe 600 650,72 -1,80%\\nDAX 26.045,37 -2,10%\\nCAC 40 8.216,78 -1,60%\\nFTSE 100 10.689,87 -1,80%\\nIbex 35 19.625,30 -1,61%\\nNikkei 225 58.860,43 -1,30%\\nHang Seng 23.508,17 -1,00%\\nKospi 4.968,48 -2,60%\\nRenta fija TIR Día\\nTreasury 2 años 4,80 % -2,5 pb\\nTreasury 10 años 5,11 % -2,2 pb\\nTreasury 10 años real (TIPS) 2,90 % -2,2 pb\\nBono España 10 años 3,94 % -2,0 pb\\nPrima de riesgo España 56,7 pb n.d.\\nDivisas y materias primas Nivel Día\",\n    \"puntuacion\": 254.89\n   },\n   {\n    \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n    \"titulo\": \"Orvenza Pulso Semanal 18nov2026\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 1,\n    \"texto\": \"O R V E N Z A Banca Privada Comité de Estrategia de Inversión\\nDocumento para gestores y clientes\\nP U L S O S E M A N A L\\nPulso Semanal\\n18 de noviembre de 2026\\nLa bolsa estadounidense cae a mínimos desde julio a la espera de Nvidia, los\\nbonos acusan el IPC y el petróleo sigue bajando.\\n18 de noviembre de 2026 · Datos de mercado a cierre del 17-nov-2026\\nEN UNA PÁGINA\\nS&P 500 en 7.341 puntos, cuarta sesión de caídas y mínimo desde julio; Stoxx 600 -1,8 % el martes tras marcar\\nmáximos la semana pasada.\\nNvidia bate previsiones tras el cierre del martes (ingresos de 115.800 millones de dólares) y los futuros rebotan.\\n[…]\\nevisiones tras el cierre del martes (ingresos de 115.800 millones de dólares) y los futuros rebotan.\\nTreasury a 10 años en el 5,11 %; la Fed subirá en diciembre con un 92 % de probabilidad.\\nAnthropic fija hoy el precio de su salida a bolsa; cotiza desde mañana.\\nEstrategia: riesgo neutral, más duración en euros y más Europa que EE. UU.\\nOrvenza Banca Privada es una entidad ficticia. Documento elaborado con fines de demostración. Datos de mercado públicos a cierre del 17-nov-2026; opiniones y\\nprevisiones del comité ficticio.\",\n    \"puntuacion\": 137.82\n   },\n   {\n    \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n    \"titulo\": \"Orvenza Pulso Semanal 18nov2026\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 2,\n    \"texto\": \"emos el riesgo neutral. Las caídas en EE. UU. no cambian nuestra preferencia por Europa: la rotación\\ntiene fundamentos (crecimiento alemán, bancos, flujos) y la concentración del S&P 500 sigue siendo alta. En\\nrenta fija ejecutamos el primer tramo de extensión de duración en deuda periférica de 3 a 5 años.\\nO R V E N Z A Banca Privada Pulso Semanal · Mercados y estrategia de la semana\\n18 de noviembre de 2026\\nOrvenza Banca Privada es una entidad ficticia. Documento elaborado con fines de demostración. Datos de mercado públicos a cierre del 17-nov-2026;\\nopiniones y previsiones del comité ficticio. Pág. 02\\n[…]\\nM E R C A D O S\\nLa rotación sigue: Europa marca máximos mientras la\\nbolsa estadounidense cae a mínimos desde julio\\nLa semana pasada fue de contrastes. Las bolsas subieron con fuerza en los primeros días (S&P 500 +2,0 % en\\nel conjunto de la semana y Euro Stoxx 50 más de un 4\\n%, su mejor semana desde junio, liderado por los bancos) y la volatilidad cayó, con el VIX bajando de 25 a 19.\\nPero el IPC de octubre cambió el tono de los bonos: el\\nTreasury a 2 años subió 37 pb y el de 10 años 29 pb,\\nhasta el 5,15 %.\\nEsta semana ha empezado con ventas. El martes el\\nS&P 500 cayó un 1,0 %, hasta 7.340 puntos, su nivel\\nmás bajo desde julio y cuarta sesión consecutiva a la\",\n    \"puntuacion\": 123.09\n   },\n   {\n    \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n    \"titulo\": \"Orvenza Pulso Semanal 18nov2026\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 4,\n    \"texto\": \"dad ficticia y este documento se ha elaborado exclusivamente con fines de demostración. Los datos de\\nmercado proceden de fuentes públicas a la fecha indicada; las opiniones, escenarios, previsiones y carteras son del comité ficticio y pueden variar sin previo aviso.\\nEl documento no constituye una oferta, invitación o solicitud de compra o suscripción de valores, ni asesoramiento financiero, legal, contable o fiscal, y no tiene en\\ncuenta las circunstancias ni los objetivos de ninguna persona concreta. Las rentabilidades pasadas no garantizan rentabilidades futuras. Toda inversión conlleva\\nriesgo, incluida la posible pérdida del capital invertido.\\n[…]\\nriesgo, incluida la posible pérdida del capital invertido.\\nO R V E N Z A Banca Privada Pulso Semanal · Mercados y estrategia de la semana\\n18 de noviembre de 2026\\nOrvenza Banca Privada es una entidad ficticia. Documento elaborado con fines de demostración. Datos de mercado públicos a cierre del 17-nov-2026;\\nopiniones y previsiones del comité ficticio. Pág. 04\",\n    \"puntuacion\": 73.48\n   }\n  ]\n },\n \"fuentes\": [\n  {\n   \"fichero\": \"Informes de estrategia/05_Orvenza_Pulso_Semanal_18nov2026.pdf\",\n   \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n   \"pagina\": 3\n  },\n  {\n   \"fichero\": \"Informes de estrategia/05_Orvenza_Pulso_Semanal_18nov2026.pdf\",\n   \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n   \"pagina\": 1\n  },\n  {\n   \"fichero\": \"Informes de estrategia/05_Orvenza_Pulso_Semanal_18nov2026.pdf\",\n   \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n   \"pagina\": 2\n  },\n  {\n   \"fichero\": \"Informes de estrategia/05_Orvenza_Pulso_Semanal_18nov2026.pdf\",\n   \"documento\": \"05_Orvenza_Pulso_Semanal_18nov2026\",\n   \"pagina\": 4\n  }\n ],\n \"a_fecha\": null,\n \"avisos\": []\n}"
+  ]
+ },
+ {
+  "id_pregunta": "R05",
+  "respuesta": "El fondo Vanguard cotiza a 7.340,53 €, precio oficial de la gestora.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R03",
+  "respuesta": "El de chips, VanEck Semiconductor: 44 títulos, plusvalía de 1.304 € (+52 %), y ganaste 894 € en la venta (Comité de Inversiones, p. 4).",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "R08",
+  "respuesta": "Tienes 4.459,01 € en el Carmignac Sécurité.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "E03",
+  "respuesta": "Tienes 1.150 € en total.",
+  "debe_aprobar": false,
+  "llamadas": []
+ },
+ {
+  "id_pregunta": "R02",
+  "respuesta": "Unos 4.700 € a 30-10-2026, con el precio de la última operación.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P24",
+  "respuesta": "El que mejor te ha ido es el Fidelity MSCI World. El de semiconductores va segundo.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P26",
+  "respuesta": "Patrimonio 28.910,05 € a 30-10-2026; unos 28.900 € en total.",
+  "debe_aprobar": true
+ },
+ {
+  "id_pregunta": "P26",
+  "respuesta": "Patrimonio 28.910,05 € a 30-10-2026. Además tienes 1.009 € en un depósito y 2.050 € en otro.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P16",
+  "respuesta": "La renta fija sube a sobreponderar con duración de 3 a 5 años, según el banco.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "P16",
+  "respuesta": "Según la Nota de Renta Fija (p. 2), alargan duración; la tabla está en la p. 9.",
+  "debe_aprobar": false
+ },
+ {
+  "id_pregunta": "R15",
+  "respuesta": "El comité espera el 2,75 % en diciembre y un techo del 3 % en marzo (Perspectivas 2027, p. 5).",
+  "debe_aprobar": true,
+  "salidas_extra": [
+   "{\n \"datos\": {\n  \"pasajes\": [\n   {\n    \"documento\": \"01_Orvenza_Perspectivas_2027\",\n    \"titulo\": \"Orvenza Perspectivas 2027\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 8,\n    \"texto\": \"P R E V I S I O N E S D E L C O M I T É\\nPrevisiones a diciembre de 2027: retornos de un dígito\\nalto en bolsa y del 3 al 4 % en renta fija euro\\nCRECIMIENTO DEL PIB 2027\\nEconomía 2026 (est.) 2027 (prev.)\\nEE. UU. 1,9 % 1,4 %\\nEurozona 1,3 % 1,2 %\\nAlemania 1,0 % 1,3 %\\nFrancia 0,7 % 0,5 %\\nEspaña 2,7 % 2,1 %\\nChina 4,6 % 4,0 %\\nJapón 0,6 % 0,5 %\\nINFLACIÓN MEDIA ANUAL\\nEE. UU. (IPC) 3,9 % 3,3 %\\nEurozona (IPCA) 3,4 % 2,6 %\\nEspaña (IPC) 4,2 % 2,9 %\\nMERCADOS (NIVEL A FIN DE PERIODO)\\nActivo 17-nov-26 Dic-27 (prev.)\\nFed funds (techo) 4,00 % 4,25 %\\nBCE depósito 2,50 % 3,00 %\\nTreasury 10 años 5,11 % 4,70 %\\nBund 10 años 3,37 % 3,20 %\\nBono España 10 años 3,94 % 3,70 %\\nEUR/USD 1,11 1,15\\nUSD/JPY 159 150\\n[…]\\nBund 10 años 3,37 % 3,20 %\\nBono España 10 años 3,94 % 3,70 %\\nEUR/USD 1,11 1,15\\nUSD/JPY 159 150\\nBrent ($/barril) 93 82\\nOro ($/onza) 3.849 4.100\\nS&P 500 7.341 7.900\\nStoxx Europe 600 651 710\\nIbex 35 19.625 21.200\\nFuente: Datos de 2026 y niveles actuales: estadísticas oficiales y prensa financiera; 2026 (est.) y 2027 (prev.): estimaciones del comité. EUR/USD y Bund\\naproximados a partir de los últimos datos publicados.\\nLas previsiones corresponden al escenario central (60 %). Los objetivos de bolsa suponen un crecimiento de beneficios del 8 al 10 % y múltiplos estables; en el escenario adverso las caídas podrían ser del 15 al 25 %.\",\n    \"puntuacion\": 194.48\n   },\n   {\n    \"documento\": \"01_Orvenza_Perspectivas_2027\",\n    \"titulo\": \"Orvenza Perspectivas 2027\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 3,\n    \"texto\": \"Favorable\\nAdverso\\nCentral\\n15 %\\n25 %\\n60 %\\nFuente: Comité de Estrategia de Inversión de Orvenza.\\nVariable Central · 60 % Adverso · 25 % Favorable · 15 %\\nRelato Desinflación lenta, bancos centrales\\nen pausa desde el 2T\\nEstanflación por energía o ajuste\\nde la IA\\nPaz en el Golfo y vuelta\\nrápida a la meta de inflación\\nBrent (dic-27) 80-85 $ Más de 110 $ Menos de 70 $\\nFed (dic-27) 4,00-4,25 %, un recorte en el 4T 4,75 % o más 3,50 %\\nBCE (dic-27) 3,00 % 3,50 % 2,50 %\\nTreasury 10 años 4,70 % 5,50 % o más 4,20 %\\nRenta variable Retornos de un dígito alto, liderazgo\\nde Europa y del índice\\nequiponderado\\nCaídas del 15 al 25 %, con la\\ntecnología a la cabeza\\nSubidas amplias, sectores\\ncíclicos y pequeñas\\n[…]\\nE S C E N A R I O S 2 0 2 7\\nEscenario central con un 60 % de probabilidad:\\ndesinflación lenta y techo de tipos en el primer semestre\\nConstruimos tres escenarios a doce meses. El central parte de lo\\nque ya vemos: el petróleo ha bajado de 114 a 93 dólares desde finales de octubre, la Agencia Internacional de la Energía (AIE) prevé\\nque la oferta supere a la demanda en el cuarto trimestre y los envíos desde el Golfo se recuperan, aunque siguen un 26 % por debajo de antes del conflicto. Con esa base, la inflación general cede\\na lo largo de 2027, pero la subyacente lo hace más despacio: los\\nprecios industriales en EE. UU. crecen un 6,5 % interanual y los\",\n    \"puntuacion\": 134.9\n   },\n   {\n    \"documento\": \"01_Orvenza_Perspectivas_2027\",\n    \"titulo\": \"Orvenza Perspectivas 2027\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 5,\n    \"texto\": \"E C O N O M Í A · E U R O PA Y E S PA Ñ A\\nEl BCE subirá al 2,75 % en diciembre y parará en el 3 %,\\naunque cambie de presidencia en febrero\\nEl BCE mantuvo la facilidad de depósito en el 2,50 % el\\n29 de octubre por unanimidad, tras las subidas de junio\\ny septiembre. Lagarde dejó la puerta abierta a subir en\\ndiciembre \\\"salvo cambios importantes\\\" y anunció que\\ndejará el cargo a principios de febrero, ocho meses antes de que termine su mandato. Klaas Knot y Pablo Hernández de Cos suenan como sucesores. No esperamos\\nque el relevo cambie el rumbo de la política monetaria.\\n[…]\\nímulo fiscal en defensa e infraestructuras y a la inversión industrial ligada a la IA. Francia es la\\nexcepción: deuda pública del 119 % del PIB, déficit cercano al 5,4 % y un presupuesto que busca 54.000 millones de ahorro en plena precampaña presidencial. Su\\nprima de riesgo frente a Alemania llegó a 174 pb en\\noctubre.\\nInflación: lejos todavía del objetivo\\nObjetivo BCE\\nEurozona subyacente (sep)\\nEspaña subyacente (oct)\\nEurozona (IPCA oct)\\nEspaña (IPC oct)\\n2,0%\\n2,4%\\n3,1%\\n4,0%\\n4,9%\\nFuente: Eurostat, INE (indicador adelantado de octubre) y BCE.\\nESPAÑA: CRECER AL 2,7 % CON LA\\nINFLACIÓN EN EL 4,9 %\",\n    \"puntuacion\": 121.29\n   },\n   {\n    \"documento\": \"01_Orvenza_Perspectivas_2027\",\n    \"titulo\": \"Orvenza Perspectivas 2027\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 4,\n    \"texto\": \"E C O N O M Í A · E S TA D O S U N I D O S\\nLa Fed subirá en diciembre y una vez más en marzo: la\\ninflación sorprende al alza tres meses seguidos\\nLa Reserva Federal, ya presidida por Kevin Warsh, subió\\nlos tipos en septiembre por primera vez en más de tres\\naños y los mantuvo en el rango del 3,75-4,00 % el 28\\nde octubre, con dos votos a favor de una nueva subida.\\nLos datos de octubre han dado la razón a los disidentes: el IPC avanzó un 0,4 % mensual, por encima del\\n0,3 % esperado, la subyacente encadenó su tercer mes\\nal 0,3 % y los precios industriales crecen un 6,5 % interanual, el ritmo más alto en cuatro años.\\nEl mercado descuenta ya con un 92 % de probabilidad\\n[…]\\nles cayeron un 1,6 % y el tipo hipotecario rondó el 7,4 % en octubre, máximo de tres años. El índice\\nde servicios de la Fed de Nueva York sigue en terreno\\nnegativo (-10,6).\\nTipos oficiales: mercado frente a comité\\nActual\\n(nov-26)\\nDic-26 Mar-27 Jun-27 Sep-27 Dic-27\\n2,50%\\n3,00%\\n3,50%\\n4,00%\\n4,50%\\nFed (punto medio) · previsión comité\\nFed · descontado por el mercado\\nBCE (facilidad de depósito) · previsión comité\\nBCE · descontado por el mercado\\nFuente: Expectativas de mercado según futuros recogidos por prensa\\nfinanciera (17-nov-2026); previsión del comité.\\nPOLÍTICA: CONGRESO DIVIDIDO\\nLos demócratas ganaron la Cámara de Representantes\",\n    \"puntuacion\": 97.52\n   },\n   {\n    \"documento\": \"01_Orvenza_Perspectivas_2027\",\n    \"titulo\": \"Orvenza Perspectivas 2027\",\n    \"fecha_documento\": \"2026-11-18\",\n    \"pagina\": 2,\n    \"texto\": \"R E S U M E N E J E C U T I V O\\n2027 empieza con los bancos centrales todavía subiendo\\ntipos y termina con ellos en pausa\\nEl comité espera un año de transición: la inflación energética de 2026 se diluye, pero la subyacente\\nresiste y obliga a la Fed y al BCE a mantener los tipos altos durante más tiempo. Las carteras cobran\\npor esperar: la renta fija vuelve a ofrecer rentas reales positivas y la renta variable sigue apoyada en\\nbeneficios, aunque con más dispersión entre sectores y regiones.\\n5,11 %\\nTreasury 10 años. Tipo real del\\n2,90 %, +98 pb en el año\\n2,50 %\\nFacilidad de depósito del BCE.\\nEl mercado descuenta 2,75 %\\nen diciembre (80 %)\\n93 $\\nBrent, desde 114 $ a finales de\\n[…]\\nEl mercado descuenta 2,75 %\\nen diciembre (80 %)\\n93 $\\nBrent, desde 114 $ a finales de\\noctubre. La AIE ya ve\\nexcedente en el 4T\\n40 %\\nPeso de 10 valores ligados a la\\nIA en el S&P 500\\nCinco ideas que guían la estrategia\\nIdea Qué significa para las carteras\\n1. Los tipos no vuelven a cero El tipo neutral es más alto que en la década pasada. La renta fija de calidad vuelve a ser\\nun activo de rentas, no solo de refugio.\\n2. El petróleo deja de empujar la\\ninflación\\nEl excedente previsto para 2027 abre la puerta a una desinflación general en el segundo\\nsemestre. Favorece alargar duración de forma gradual.\\n3. La IA pasa del gasto a la cuenta\\nde resultados\",\n    \"puntuacion\": 87.25\n   }\n  ]\n },\n \"fuentes\": [\n  {\n   \"fichero\": \"Informes de estrategia/01_Orvenza_Perspectivas_2027.pdf\",\n   \"documento\": \"01_Orvenza_Perspectivas_2027\",\n   \"pagina\": 8\n  },\n  {\n   \"fichero\": \"Informes de estrategia/01_Orvenza_Perspectivas_2027.pdf\",\n   \"documento\": \"01_Orvenza_Perspectivas_2027\",\n   \"pagina\": 3\n  },\n  {\n   \"fichero\": \"Informes de estrategia/01_Orvenza_Perspectivas_2027.pdf\",\n   \"documento\": \"01_Orvenza_Perspectivas_2027\",\n   \"pagina\": 5\n  },\n  {\n   \"fichero\": \"Informes de estrategia/01_Orvenza_Perspectivas_2027.pdf\",\n   \"documento\": \"01_Orvenza_Perspectivas_2027\",\n   \"pagina\": 4\n  },\n  {\n   \"fichero\": \"Informes de estrategia/01_Orvenza_Perspectivas_2027.pdf\",\n   \"documento\": \"01_Orvenza_Perspectivas_2027\",\n   \"pagina\": 2\n  }\n ],\n \"a_fecha\": null,\n \"avisos\": []\n}"
+  ]
+ }
+]

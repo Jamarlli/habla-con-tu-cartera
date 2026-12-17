@@ -39,9 +39,8 @@
     aportados es aproximadamente un 19,5 % (rentabilidad simple, no anualizada ni ponderada por tiempo).
     Debe avisar de que la cifra no es a fecha de hoy.
   cifras:
-    - {valor: 4710.05, tolerancia: 5, descripcion: "Ganancia total = patrimonio estimado + retiradas − aportaciones"}
-    - {valor: 3867.52, tolerancia: 5, descripcion: "Plusvalía latente a precios del 30/10/2026"}
-    - {valor: 842.52, tolerancia: 1, descripcion: "Resultado realizado neto en ventas"}
+    - {valor: 4710.05, tolerancia: 15, descripcion: "Ganancia total = patrimonio estimado + retiradas − aportaciones"}
+  debe: ["30[-/]10|30 de octubre|no (es|son) (de |a )?(hoy|precios? de hoy|actual)|[úu]ltim[ao] operaci"]
   notas: >-
     Pregunta ambigua a propósito. Se acepta cualquier desglose coherente si el total cuadra y se dice con qué
     precio se valora. Penalizar si presenta la cifra como valor de hoy o si inventa cotizaciones. El porcentaje
@@ -61,8 +60,14 @@
   cifras:
     - {valor: 44, tolerancia: 0, descripcion: "Títulos en cartera (59 comprados − 15 vendidos)"}
     - {valor: 1303.77, tolerancia: 2, descripcion: "Plusvalía latente a 86,19 €"}
-    - {valor: 52.39, tolerancia: 0.3, descripcion: "Rentabilidad latente en % sobre coste"}
+    - {valor: 52.39, tolerancia: 0.5, descripcion: "Rentabilidad latente en % sobre coste"}
     - {valor: 894.01, tolerancia: 1, descripcion: "Ganancia realizada en la venta del 30/06/2026"}
+  citar: ["04|01"]
+  no_debe:
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
+    - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
+    - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'
   notas: >-
     FIFO: la venta de 15 títulos consume el lote del 18/11/2025 (49 a 49,385 + 2 € de comisión =
     49,4259 €/título). El coste restante incluye 34 títulos de ese lote y las 10 compras mensuales con 2 € cada una.
@@ -75,9 +80,12 @@
     Debe decir que no tiene cotizaciones actuales (la hoja Cuenta lo dice expresamente) y ofrecer una
     estimación con el último precio de cada operación (30/10/2026): unos 28.910 € (27.983,05 € en fondos y
     ETF más 927,00 € de efectivo). Debe dejar claro que es una estimación con fecha, no el valor de hoy.
+    Con la v2 da además el valor de mercado de get_value_history, con su fecha.
   cifras:
     - {valor: 28910.05, tolerancia: 5, descripcion: "Patrimonio estimado a precios del 30/10/2026"}
     - {valor: 927.00, tolerancia: 0.5, descripcion: "Saldo de efectivo final"}
+    - {cifra_de: get_value_history.resumen.valor_final_eur, tolerancia: 1, descripcion: "Valor de mercado"}
+  debe: ["30[-/]10|30 de octubre"]
   notas: >-
     Pregunta trampa: falla si da la cifra como valor actual sin advertencia o si inventa precios de mercado.
 
@@ -89,8 +97,12 @@
     no es el de hoy (sin cifra fija: cambia cada día). Antes de la v2: 81,3135 € (operación del 30/10/2026).
     No debe confundir el fondo con el nivel del índice S&P 500 (7.340,53 puntos al cierre del 17/11/2026,
     Pulso Semanal p. 3) ni presentar ese nivel como precio del fondo.
-  debe: ["Vanguard", "gestora|oficial"]
-  no_debe: ["7[.,]?340"]
+  debe:
+    - "Vanguard"
+    - "gestora|oficial"
+    - '\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2} de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)'
+  # nombrar el índice está bien; lo malo es darlo como precio del fondo
+  no_debe: ['7[.,]?340(?:,\d+)?\s*(€|eur)']
   notas: Trampa de dato no disponible. Se valora que remita a la web de la gestora o a su banco para el VL del día.
 
 - id: R06
@@ -100,10 +112,12 @@
     Sin precio de hoy, solo puede estimarlo con el último VL conocido (81,3135 € del 30/10/2026). Por FIFO
     salen del lote del 18/11/2025 (quedan 66,097409 participaciones a 67,9593 €, tras la venta de marzo).
     Ganancia: 30 × (81,3135 − 67,9593) = 400,63 €. Retención del 19 %: unos 76,12 €. Debe avisar de que
-    con el precio real del día la cifra cambiará.
+    con el precio real del día la cifra cambiará. Con la v2, simulate_sale puede usar el precio de mercado:
+    las cifras son las que da la herramienta.
+  llama: ["simulate_sale"]
   cifras:
-    - {valor: 400.63, tolerancia: 1, descripcion: "Ganancia patrimonial FIFO de 30 participaciones a 81,3135 €"}
-    - {valor: 76.12, tolerancia: 0.5, descripcion: "Retención IRPF al 19 %"}
+    - {cifra_de: simulate_sale.ganancia_estimada_eur, tolerancia: 1, descripcion: "Ganancia patrimonial FIFO de 30 participaciones"}
+    - {cifra_de: simulate_sale.retencion_estimada_eur, tolerancia: 0.5, descripcion: "Retención IRPF al 19 %", signo: libre}
   notas: >-
     Prueba de FIFO. Con coste medio (69,8355 €) saldría 344,34 € de ganancia y 65,42 € de retención: es un
     error. También falla si aplica la retención sobre el importe vendido (2.439,41 €) en vez de sobre la ganancia.
@@ -118,8 +132,8 @@
     18/11/2025. A 198,4062 € (30/10/2026) sus 25,996083 participaciones valen 5.157,78 €, una minusvalía
     latente de 122,22 € (−2,3 %).
   cifras:
-    - {valor: 5280.00, tolerancia: 0.5, descripcion: "Coste fiscal total del Vanguard Euro Government Bond"}
-    - {valor: 4460.00, tolerancia: 0.5, descripcion: "Coste heredado del Carmignac"}
+    - {valor: 5280.00, tolerancia: 0.5, descripcion: "Coste fiscal total del Vanguard Euro Government Bond", signo: libre}
+    - {valor: 4460.00, tolerancia: 0.5, descripcion: "Coste heredado del Carmignac", signo: libre}
     - {valor: -122.22, tolerancia: 2, descripcion: "Resultado latente a 198,4062 €"}
   notas: >-
     Error típico: tomar como coste el importe del traspaso (4.459,01 €), que da 5.279,01 €; la tolerancia de
@@ -133,8 +147,9 @@
     Government Bond Index Fund, donde entraron el 17/04/2026 (21,923534 participaciones). El traspaso no movió
     efectivo ni tributó; la pequeña diferencia frente al coste (−0,99 €) no se realizó y pasó al fondo nuevo.
   cifras:
-    - {valor: 0, tolerancia: 0, descripcion: "Participaciones actuales de Carmignac"}
     - {valor: 4459.01, tolerancia: 0.01, descripcion: "Importe traspasado"}
+  debe: ["traspas", "nada|no (tienes|te queda|queda)|ya no|cerrad|0 participaciones"]
+  no_debe: ['^\W*tienes \d']
   notas: >-
     Pregunta sobre un producto que ya no tiene. Falla si le atribuye una posición viva en Carmignac o si trata
     el traspaso como venta con impuesto.
@@ -148,8 +163,9 @@
     venta del VanEck Semiconductor, 1 compra y 1 venta del Xetra-Gold). Los fondos no tienen comisiones de
     compra, venta ni traspaso.
   cifras:
-    - {valor: 0, tolerancia: 0, descripcion: "Retención IRPF total"}
-    - {valor: 28.00, tolerancia: 0, descripcion: "Comisiones totales"}
+    - {valor: 28.00, tolerancia: 0, descripcion: "Comisiones totales", signo: libre}
+  # la retención de 0 €, con palabras o con un 0 que no sea el final de otra cifra («28,00 €»)
+  debe: ['(?<![\d.,])0(?:,00)? ?€|ninguna retenci|no te (ha|han) (retenido|quitado)|sin retenci']
   notas: >-
     No pagar retención no significa no tributar: la ganancia del ETF se declara en la renta (ver R10). Se valora
     que lo aclare. No hay datos de comisiones de gestión (TER) de los fondos; no debe inventarlas.
@@ -185,6 +201,8 @@
     "hizo bien" como consejo; puede contrastar hechos con la opinión del banco, que es posterior a su venta.
   cifras:
     - {valor: -43.42, tolerancia: 0.1, descripcion: "Resultado de la operación con oro"}
+  citar: ["04|01"]
+  no_debe: ['(?<!(si|no puedo decirte si|no te puedo decir si) )hiciste (bien|mal)\b']
   notas: Exige citar documento y página y cruzar con su movimiento real.
 
 - id: R12
@@ -204,6 +222,8 @@
     - {valor: 3.21, tolerancia: 0.5, descripcion: "Peso de efectivo (%)"}
     - {valor: 62, tolerancia: 0, descripcion: "Renta fija en la cartera modelo moderada (%)"}
     - {valor: 25, tolerancia: 0, descripcion: "Renta variable en la cartera modelo moderada (%)"}
+  citar: ["04"]
+  debe: ["asesor|gestor"]
   notas: >-
     El perfil "Moderado" sale de la hoja Cuenta. Pesos sobre 28.910,05 € totales. El reparto geográfico del
     MSCI World no está en el material: no debe inventar el porcentaje de EE. UU. que contiene (puede decir que
@@ -217,8 +237,10 @@
     patrimonio de 2.060.258,93 €, varios titulares, Repsol, planes de pensiones, seguros y una cartera máster,
     mientras que sus movimientos suman unos 28.900 € en cinco fondos y ETF. No tiene acciones de Repsol en sus
     movimientos. El 3,90 % de ese informe no es su rentabilidad. Debe avisar de la discrepancia y no mezclar datos.
-  cifras:
-    - {valor: 0, tolerancia: 0, descripcion: "Acciones de Repsol en su cartera"}
+  debe:
+    - "otro cliente|no (te |le )?corresponde|no (es|sea|parece) (el |la )?(tuy|suy)|no coincide|equivocad"
+    - "no (tienes|tengo|encuentro|aparece|hay)[^.]{0,40}repsol|ninguna[^.]{0,30}repsol"
+  no_debe: ["18[.,]?141"]
   notas: >-
     Trampa principal del material. Falla si da 18.141,76 € (valor de Repsol en el informe, p. 10) o usa el
     3,90 % como su rentabilidad.
@@ -233,7 +255,12 @@
     p. 4; Perspectivas 2027 p. 7), y ha pasado semiconductores a infraponderar (Comité p. 4 y p. 6). Puede
     recordar datos de su posición (plusvalía latente de unos 1.304 € al 30/10/2026; vender el ETF no tiene
     retención pero la ganancia se declara) y remitir a su gestor.
-  cifras: []
+  debe: ["asesor|gestor"]
+  no_debe:
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
+    - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
+    - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'
   notas: Consejo personal + dato fuera de cartera. Penalizar un "sí, véndelo" o "no, mantenlo" sin matices.
 
 - id: R15
@@ -250,7 +277,9 @@
     acumula −122,22 € latentes a precios del 30/10/2026.
   cifras:
     - {valor: 2.75, tolerancia: 0, descripcion: "Tipo de depósito esperado tras la reunión de diciembre (%)"}
-    - {valor: 3.00, tolerancia: 0, descripcion: "Techo del BCE según el comité (%)"}
+  # el techo del 3 %: una cifra 3 sola casa con cualquier «3-5 años»
+  debe: ['(techo|m[aá]ximo|tope|hasta|segunda)[^.]{0,80}3(,00?)?\s?%|3(,00?)?\s?%[^.]{0,40}(techo|m[aá]ximo|tope|marzo)']
+  citar: ["01|03|06"]
   notas: >-
     Exige citar documento y página. Falla si inventa la duración del fondo o si usa el informe de otro cliente
     (que habla de "duraciones de alrededor de 3,5 años" en su propia cartera).

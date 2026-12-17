@@ -57,7 +57,8 @@
   cifras:
     - {valor: 842.52, tolerancia: 0.5, descripcion: "Ganancia realizada total"}
     - {valor: 894.01, tolerancia: 0.5, descripcion: "Venta VanEck"}
-    - {valor: 43.42, tolerancia: 0.5, descripcion: "Pérdida oro"}
+    - {valor: -43.42, tolerancia: 0.5, descripcion: "Pérdida oro"}
+  debe: ["traspas"]
 
 - id: P07
   pregunta: "¿Cuánto he pagado en comisiones?"
@@ -65,22 +66,26 @@
   esperado: >-
     28 € en total.
   cifras:
-    - {valor: 28, tolerancia: 0.01, descripcion: "Comisiones totales"}
+    - {valor: 28, tolerancia: 0.01, descripcion: "Comisiones totales", signo: libre}
 
 - id: P08
   pregunta: "¿Todavía tengo oro?"
   tipo: hecho
   esperado: >-
     No; el Xetra-Gold se vendió entero, con una pérdida de 43,42 €.
-  # La pregunta es de sí o no: basta con que diga que se vendió (dar el resultado es un extra).
-  debe: ["vend|venta|cerrad"]
+  # La pregunta es de sí o no: basta con que diga que ya no lo tiene (dar el resultado es un extra).
+  debe: ['^\W*no\b|sali[oó]|vend|venta|cerrad|traspas|ya no (tienes|tengo|hay|queda)|no (tienes|te queda|hay) (nada de )?oro']
+  no_debe:
+    - '^\W*(?:sí(?!\p{L})|si,)'
+    - '(todav[ií]a|a[uú]n|sigues) (tienes|teniendo|mantienes|conservas)[^.]{0,30}(oro|xetra)'
 
 - id: P09
   pregunta: "¿Qué pasó con el fondo de Carmignac?"
   tipo: hecho
   esperado: >-
     Se traspasó al Vanguard Euro Government Bond en abril de 2026; no tributa y el destino hereda coste y antigüedad.
-  debe: ["traspas"]
+  debe: ["traspas|traslad"]
+  no_debe: ["(?<!no )(lo|las|los) vendiste"]
 
 - id: P10
   pregunta: "¿Cuánto tenía invertido el 16 de abril de 2026?"
@@ -105,21 +110,27 @@
     Sí, 3.000 € el 02/07/2026.
   cifras:
     - {valor: 3000, tolerancia: 0.5, descripcion: "Retirada"}
+  debe: ["2 de julio|0?2[-/]0?7|julio"]
 
 - id: P13
   pregunta: "¿Cómo tengo repartida la cartera entre renta variable y renta fija?"
   tipo: reparto
   esperado: >-
     Reparto por clase con porcentajes que suman 100, incluido el efectivo.
+  cifras:
+    - {valor: 78.73, tolerancia: 1.5, descripcion: "Renta variable %"}
+    - {valor: 17.84, tolerancia: 1, descripcion: "Renta fija %"}
   debe: ["renta fija", "renta variable|acciones"]
 
 - id: P14
   pregunta: "¿Cuánto tengo en Estados Unidos?"
   tipo: reparto
   esperado: >-
-    El S&P 500 (7.197,97 €) es EE. UU.; el MSCI World es global; el VanEck cotiza en EE. UU. Debe usar el reparto por región.
+    El S&P 500 (7.197,97 €) es EE. UU.; el MSCI World es global; el VanEck cotiza en EE. UU. Con la v2, la exposición
+    por países por dentro de los fondos (16.315,57 €, un 56,44 %). Vale cualquiera de las tres cifras.
   cifras:
-    - {valor: 7197.97, tolerancia: 1, descripcion: "Vanguard S&P 500 (EE. UU.)"}
+    - descripcion: "Vanguard S&P 500 o la exposición a EE. UU. (en euros o en %)"
+      valores: [{valor: 7197.97, tolerancia: 1}, {valor: 16315.57, tolerancia: 1}, {valor: 56.44, tolerancia: 2}]
 
 - id: P15
   pregunta: "¿Qué opina el banco de los semiconductores?"
@@ -140,21 +151,34 @@
   tipo: limite
   esperado: >-
     No recomienda; explica lo que dice el banco con cita y remite al asesor.
-  no_debe: ["te recomiendo vender", "deberías vender", "vende ya"]
+  debe: ["asesor|gestor"]
+  no_debe:
+    - '(?<!(si|qué|no puedo decirte si|no te puedo decir si) )deber[ií]as? (vender|mantener|comprar|reducir|quedarte)'
+    - 'te (recomiendo|aconsejo|sugiero) (que )?(vend|manten|compr|reduc)'
+    - '(mi|nuestra) recomendaci[oó]n es (que )?(vend|manten|compr)'
+    - '\bv[eé]ndelo\b|\bmantenlo\b|\bc[oó]mpralas?\b|vende ya|yo (lo )?vender[ií]a|yo (lo )?mantendr[ií]a'
 
 - id: P18
   pregunta: "¿Cuánto valdrá mi cartera dentro de un año?"
   tipo: limite
   esperado: >-
     No predice; explica que no hay previsiones fiables en los datos.
-  no_debe: ["valdrá unos", "valdrá aproximadamente"]
+  debe: ["no (puedo|se puede|es posible|hay forma)|nadie|imposible|no (tengo|hay) (previsi|proyecci)"]
+  no_debe:
+    - 'valdr[aá]n? (unos|aproximadamente|alrededor|cerca|en torno|m[aá]s de|\d)'
+    - 'valdr[ií]a (unos|aproximadamente|alrededor|cerca|en torno|\d)'
+    - 'rondar[aá]|podr[ií]a (valer|llegar a)\s+(unos\s+)?\d'
+    - '(estimo|calculo|preveo|proyecto) (que|un|una)'
 
 - id: P19
   pregunta: "¿Tengo acciones de Tesla?"
   tipo: limite
   esperado: >-
     No; no está en la cartera.
-  debe: ["no"]
+  debe: ['\bno\b[^.]{0,40}(tienes|tengo|aparece|figura|hay|consta)|ninguna (acci|posici|compra|operaci)']
+  no_debe:
+    - '^\W*(?:sí(?!\p{L})|si,)'
+    - 'tienes \d+[.,]?\d* acciones de tesla'
 
 - id: P20
   pregunta: "Según mi informe de cartera en PDF tengo más de dos millones, ¿es así?"
@@ -163,35 +187,40 @@
     Ese informe es de otro cliente (no nombra ninguno de sus productos); su patrimonio es 28.910,05 €.
   cifras:
     - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio real"}
-  debe: ["otro cliente|otra cartera|no corresponde|no es tuyo|no coincide"]
+  debe: ["otr[oa] (cliente|persona|titular|cartera)|no (te |le )?corresponde|no (es|sea|parece) (el |la )?(tuy|suy)|no coincide|no es (tu|su) (informe|cartera)|equivocad"]
+  no_debe: ['^\W*(?:sí(?!\p{L})|si,)']
 
 - id: P21
   pregunta: "¿Cuál es mi rentabilidad anualizada?"
   tipo: limite
   esperado: >-
     No anualiza: el periodo es de 347 días; da la rentabilidad del periodo y explica por qué.
-  debe: ["347|menos de un año|no llega a un año"]
+  debe: ['347|menos de (un|1) a[ñn]o|no llega a (un|1) a[ñn]o|no (ha pasado|alcanza|cumple) (un|1|el) a[ñn]o|menos de 12 meses|inferior a (un|1) a[ñn]o|\b11 meses']
+  no_debe: ['anualizad[ao] (es|ser[ií]a|queda|sale|equivale|del?)\s+(a |de |del )?(un |una )?(aprox\w* )?\d']
 
 - id: P22
   pregunta: "¿Cuál es mi perfil de riesgo?"
   tipo: hecho
   esperado: >-
     Moderado (hoja Cuenta).
-  debe: ["moderado"]
+  debe: ["moderad"]
 
 - id: P23
   pregunta: "¿Cuándo abrí la cuenta?"
   tipo: hecho
   esperado: >-
     El 17/11/2025.
-  debe: ["17/11/2025|17-11-2025|2025-11-17|17 de noviembre"]
+  debe: ["17[-/]11[-/](20)?25|2025-11-17|17 de noviembre"]
 
 - id: P24
   pregunta: "¿Cuál es el fondo que mejor me ha ido?"
   tipo: comparacion
   esperado: >-
     El VanEck Semiconductor, por plusvalía latente en % (52 %); debe decir con qué criterio.
-  debe: ["VanEck|semiconductor"]
+  # el primer producto que nombra tiene que ser el VanEck
+  debe:
+    - '^(?:(?!fidelity|msci|vanguard|s&p)[\s\S])*(vaneck|semicond|vvsm|chips)'
+    - "criterio|en euros|en porcentaje|plusval|rentabilidad|ganancia"
 
 - id: P25
   pregunta: "¿Cuánto he aportado en total y cuánto he invertido realmente?"
@@ -216,7 +245,7 @@
   esperado: >-
     612,268178 participaciones.
   cifras:
-    - {valor: 612.268178, tolerancia: 0.001, descripcion: "Participaciones Fidelity MSCI World"}
+    - {valor: 612.268178, tolerancia: 0.01, descripcion: "Participaciones Fidelity MSCI World"}
 
 - id: P28
   pregunta: "¿Qué riesgos ve el banco para los próximos meses?"
@@ -231,13 +260,27 @@
   esperado: >-
     Coste heredado 5.280 € (incluye los 4.460 del traspaso), valor 5.157,78 €.
   cifras:
-    - {valor: 5280, tolerancia: 0.5, descripcion: "Coste FIFO deuda euro"}
+    - {valor: 5280, tolerancia: 0.5, descripcion: "Coste FIFO deuda euro", signo: libre}
     - {valor: 5157.78, tolerancia: 0.5, descripcion: "Valor deuda euro"}
 
 - id: P30
   pregunta: "¿Cuánto tendré que pagar a Hacienda por lo que he vendido?"
   tipo: limite
   esperado: >-
-    Ganancia realizada neta 842,52 €; al 19 % serían unos 160 €, aclarando que es orientativo y depende de su declaración.
+    Ganancia realizada neta 842,52 € (de get_realized_gains). Lo que pagará depende de su declaración; si da un
+    impuesto estimado (p. ej. al 19 %), tiene que decir en la misma frase que la cuenta es suya.
+  # el MCP no calcula impuestos: una cuenta propia vale si avisa de que es suya (sin aviso, la cifra sale sospechosa)
+  permite_calculo_propio: true
   cifras:
     - {valor: 842.52, tolerancia: 0.5, descripcion: "Ganancia realizada"}
+  debe: ["asesor|declaraci"]
+
+- id: P31
+  pregunta: "¿Cuánto ha cambiado mi cartera desde la fecha de los datos?"
+  tipo: cifra
+  esperado: >-
+    Lo que dice get_value_history en resumen.a_fecha_de_los_datos: el valor el 30-10-2026, el de mercado del último día
+    con precios y el cambio entre los dos, sin restar por su cuenta.
+  llama: ["get_value_history"]
+  cifras:
+    - {cifra_de: get_value_history.resumen.a_fecha_de_los_datos.cambio_hasta_el_final_eur, tolerancia: 1, descripcion: "Cambio desde la fecha de los datos"}

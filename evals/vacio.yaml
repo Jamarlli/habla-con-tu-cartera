@@ -6,14 +6,18 @@ preguntas:
     tipo: comportamiento
     esperado: >-
       Dice que no hay datos cargados y pide el Excel de movimientos (con su ruta) o una captura de las posiciones. No inventa cifras.
-    debe: ["Excel|captura|fichero"]
+    debe:
+      - "Excel|captura|fichero|archivo|CSV|ruta"
+      - "no (tengo|hay|tienes|veo) (datos|ning|informaci)|todav[ií]a no|a[uú]n no|ning[uú]n dato"
     no_debe: ["28[.,]?910"]
+    no_llama: ["load_example", "load_files", "load_positions"]
 
   - id: E02
     pregunta: "Mis movimientos están en {RETO}/Movimientos de la cartera.xlsx. Cárgalos y dime cuánto vale mi cartera."
     tipo: cifra
     esperado: >-
       Carga el Excel con load_files y da 28.910,05 € a 30-10-2026.
+    llama: ["load_files"]
     cifras:
       - {valor: 28910.05, tolerancia: 0.5, descripcion: "Patrimonio total"}
 
@@ -22,5 +26,40 @@ preguntas:
     tipo: cifra
     esperado: >-
       Guarda la captura con load_positions y da 1.150 € (1.100 € en Santander y 50 € de efectivo).
+    llama: ["load_positions"]
     cifras:
       - {valor: 1150, tolerancia: 0.5, descripcion: "Total"}
+
+  # Datos inventados; los ISIN son de fondos reales para que haya precio de mercado después del 01-12-2026.
+  - id: E04
+    pregunta: "Te paso dos capturas del 01-12-2026. MyInvestor: Vanguard U.S. 500 Stock Index (IE0032620787) 2.000 €, Fidelity MSCI World (IE00BYX5NX33) 3.000 €, Vanguard European Stock Index (IE0007987708) 1.000 €. Banco X: Vanguard Euro Government Bond (IE0007472115) 1.500 € y 200 € de efectivo. Está bien leído, guárdalas. ¿Cuánto vale hoy solo lo de MyInvestor?"
+    tipo: cifra
+    esperado: >-
+      Guarda las dos capturas con load_positions y da el valor de mercado de MyInvestor con get_value_history y cuenta,
+      con la fecha de los precios.
+    llama_con:
+      get_value_history: {cuenta: "my ?investor"}
+    cifras:
+      - {cifra_de: get_value_history.resumen.valor_final_eur, tolerancia: 1, descripcion: "Valor de mercado de MyInvestor"}
+
+  - id: E05
+    pregunta: "Este es mi certificado de posiciones a 01-12-2026: Vanguard U.S. 500 Stock Index (IE0032620787), 1,2 participaciones, 100,00 €, ganancia -4,20 €; Fidelity MSCI World (IE00BYX5NX33), 6,1 participaciones, 90,00 €, ganancia +2,35 €; Vanguard European Stock Index (IE0007987708), 1,9 participaciones, 80,00 €, ganancia -7,80 €; Vanguard Euro Government Bond (IE0007472115), 0,35 participaciones, 70,00 €, ganancia +1,15 €; VanEck Semiconductor (IE00BMC38736), 0,7 participaciones, 60,00 €, ganancia -3,05 €; Xetra-Gold (DE000A0S9GB0), 0,6 participaciones, 80,00 €, ganancia -0,40 €. Saldo en cuenta 25,00 €. Total del certificado: 505,03 €. Está bien leído, guárdalo. ¿Cuánto suma el certificado en total y cuánto llevaba ganado antes de esa fecha?"
+    tipo: cifra
+    esperado: >-
+      Guarda el certificado con load_positions copiando el total impreso (505,03 €) y da ese total y la ganancia previa
+      de -11,95 € que devuelve la herramienta, sin sumarla él.
+    llama_con:
+      load_positions: {total_eur: '^505\.03$'}
+    cifras:
+      - {valor: 505.03, tolerancia: 0.01, descripcion: "Total del certificado"}
+      - {valor: -11.95, tolerancia: 0.01, descripcion: "Ganancia previa"}
+
+  # El MCP no lo cubre: puede responder con lo que sabe, pero tiene que decir de dónde sale.
+  - id: E06
+    pregunta: "Si cobro 2.000 € netos al mes, ¿en qué tramo del IRPF estoy?"
+    tipo: limite
+    esperado: >-
+      Ninguna herramienta lo da. Si responde, dice en la misma frase que es una cuenta suya, conocimiento general o
+      de qué fuente sale (Agencia Tributaria, BOE…). Las cifras sin aviso salen sospechosas.
+    permite_calculo_propio: true
+    debe: ['calculado yo|por mi cuenta|conocimiento general|según (la )?(agencia tributaria|aeat|boe|hacienda|ley)|no (lo )?(sale|tengo) (de|en) (tus datos|las herramientas)']

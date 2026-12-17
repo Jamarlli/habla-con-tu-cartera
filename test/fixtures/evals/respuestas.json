@@ -1,0 +1,1111 @@
+[
+ {
+  "clave": "2026-12-17T08-24-19-933Z/P01",
+  "respuesta": "Tu cartera vale **27.815,81 €** a precios de mercado del 16-12-2026. Es la cifra más reciente que tengo.\n\n- **Cómo sale la cifra:** supone que no has movido nada desde el 30-10-2026, que es la fecha de tu último movimiento. Usa las mismas participaciones y el mismo efectivo.\n- **Ganancia:** 3.615,81 € sobre 24.200 € aportados netos. La rentabilidad ponderada en el tiempo (TWR) es del 15,86 %.\n- **Fuentes de los precios:** los tres fondos de Vanguard tienen precio oficial de la gestora. Fidelity MSCI World viene de Morningstar y el ETF de semiconductores de Yahoo Finance. Ninguno de estos dos es oficial.\n\n**A la fecha de tus datos (30-10-2026):** el patrimonio era de 28.910,05 €. Son 27.983,05 € invertidos más 927 € de efectivo. Aquí cada producto está valorado con el precio de su última operación, no con el de mercado.\n\nLa diferencia entre ambas cifras es de unos 1.100 €. Según estos datos, la cartera ha bajado desde finales de octubre. Su máximo fue de 30.339,82 € el 30-06-2026.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P01",
+  "respuesta": "Tu cartera tiene dos valores, según el precio que se use:\n\n**Valor de mercado a 16-12-2026: 27.815,81 €**\n- Usa los últimos precios publicados de cada producto.\n- Supone que no has movido nada desde el 30-10-2026, que es la fecha de tu último movimiento.\n- Los precios de los fondos de Vanguard son oficiales, porque vienen de la gestora. Los de Fidelity y Carmignac vienen de Morningstar, y los del ETF de semiconductores y el ETC de oro vienen de Yahoo Finance. Estos últimos no son oficiales.\n- Has aportado 24.200 € netos. La ganancia es de 3.615,81 €, y la rentabilidad ponderada por tiempo (TWR) es del 15,86 %.\n\n**Valor a 30-10-2026: 28.910,05 €**\n- Es el valor a la fecha de tus datos, con el precio de la última operación de cada producto.\n- Incluye 27.983,05 € invertidos y 927 € en efectivo.\n- La plusvalía latente es de 3.867,53 €.\n\nEl valor de mercado a 16-12 es menor que el de 30-10. Es una diferencia de precios entre las dos fechas y no una retirada de dinero. No he calculado la diferencia por producto.\n\nSi quieres, te desgloso el valor actual por posición.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P02",
+  "respuesta": "Tienes **927 € en efectivo sin invertir**. Es el 3,21 % de tu patrimonio, que son 28.910,05 €.\n\nLos datos son de tus movimientos (Excel) a 30-10-2026. No hay movimientos posteriores, así que la cifra puede haber cambiado desde entonces.",
+  "llamadas": [
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P03",
+  "respuesta": "Desde que empezaste (17-11-2025) hasta el 30-10-2026, la ganancia es de **4.710,05 €**.\n\n- **Plusvalía latente:** 3.867,53 €. Es lo que ganas en lo que aún tienes y no has vendido.\n- **Ganancia realizada:** 842,52 €. Es lo que ganaste en las ventas que ya has hecho.\n- **Lo que has puesto:** has aportado 27.200 € y retirado 3.000 €, así que el aportado neto es de 24.200 €.\n- **Patrimonio:** 28.910,05 €. De ellos, 27.983,05 € están invertidos y 927 € están en efectivo.\n\n**Rentabilidad del periodo (347 días, sin anualizar):**\n- Sobre lo aportado: 17,32 %.\n- Sobre lo aportado neto de retiradas: 19,46 %.\n- TIR del periodo: 20,83 %. Pondera el dinero y el tiempo que ha estado invertido.\n\nEstas cifras valoran cada producto con el precio de su última operación, que es del 30-10-2026. No son cotizaciones de hoy. Si quieres, calculo el valor con precios de mercado más recientes.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_performance",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P04",
+  "respuesta": "Tu cartera a 30-10-2026 tiene cuatro fondos indexados y un ETF. Valoro cada producto con el precio de su última operación, no con la cotización de hoy.\n\n| Producto | Valor (€) | Peso |\n|---|---|---|\n| Fidelity MSCI World Index Fund (IE00BYX5NX33) | 8.850,95 | 30,62 % |\n| Vanguard U.S. 500 Stock Index Fund (IE0032620787) | 7.197,97 | 24,90 % |\n| Vanguard Euro Government Bond Index Fund (IE0007472115) | 5.157,78 | 17,84 % |\n| VanEck Semiconductor UCITS ETF, VVSM (IE00BMC38736) | 3.792,36 | 13,12 % |\n| Vanguard European Stock Index Fund (IE0007987708) | 2.983,98 | 10,32 % |\n| Efectivo | 927,00 | 3,21 % |\n\nEl patrimonio total es de 28.910,05 €.\n\n- Las cuatro posiciones de renta variable (World, S&P 500, Europa y semiconductores) suman la mayor parte de la cartera. El único fondo de renta fija es el de bonos del Estado en euros. El ETF de semiconductores es el único que no es un fondo.\n- El fondo de bonos del Estado está en pérdida latente, de unos −122 € (−2,31 %). El resto está en ganancia. El ETF de semiconductores es el que más sube, con un +52,39 %.\n- Ya no tienes el fondo Carmignac Sécurité ni el ETC de oro Xetra-Gold, porque los vendiste.\n\nSi quieres, puedo comparar esta distribución con tu perfil moderado o darte el valor de mercado actual.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P05",
+  "respuesta": "Vas ganando en el ETF VanEck Semiconductor (VVSM, 44 participaciones). La ganancia es menor que a finales de octubre, porque el precio ha bajado desde entonces.\n\n**A 30-10-2026** (precio de tu última operación, 86,19 €):\n- Coste: 2.488,59 €. Valor: 3.792,36 €.\n- Plusvalía latente: **+1.303,77 € (+52,39 %)**.\n- Además, ya realizaste **+894,01 €** en ventas anteriores de este producto.\n- Ganancia total en el producto: **+2.197,78 €**.\n\n**Con el precio de mercado más reciente** (15-12-2026, 73,76 €, de Yahoo Finance, fuente no oficial):\n- El precio ha caído un 14,42 % desde el 30-10. El mínimo fue 66,19 € el 25-11.\n- Si vendieras las 44 participaciones a ese precio, la ganancia estimada sobre el coste sería de unos **+754,85 €**. Es una simulación con ese precio supuesto, no una cotización real. La cifra descuenta los 2 € de comisión de la operación.\n- A esa ganancia habría que sumarle los 894,01 € ya realizados antes.\n- Los ETF no tienen retención en tu cuenta.\n\nEs un producto volátil: en un mes ha pasado de 86 € a 66 € y ha vuelto a 74 €. Si quieres valorar qué hacer con él, habla con tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "semiconductores"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_price_history",
+    "args": {
+     "producto": "IE00BMC38736",
+     "desde": "2026-10-30"
+    }
+   },
+   {
+    "nombre": "simulate_sale",
+    "args": {
+     "isin": "IE00BMC38736",
+     "precio": 73.76
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P06",
+  "respuesta": "En 2026 has hecho tres ventas. Los datos llegan hasta el 30‑10‑2026, así que no incluyen operaciones posteriores.\n\n| Fecha | Producto | Importe | Coste FIFO | Resultado |\n|---|---|---|---|---|\n| 31‑03 | Vanguard U.S. 500 (fondo) | 1.500 € | 1.508,07 € | **−8,07 €** (−0,53 %) |\n| 30‑06 | VanEck Semiconductor (ETF) | 1.637,40 € | 741,39 € | **+894,01 €** (+120,59 %) |\n| 15‑10 | Xetra‑Gold (ETC) | 715,14 € | 756,56 € | **−43,42 €** (−5,74 %) |\n\n**Resultado fiscal**\n- Ganancia neta de las ventas: **842,52 €**. Las ganancias suman 894,01 € y las pérdidas suman −51,49 €.\n- Retenciones: **0 €**. Los ETF y ETC no tienen retención. En el fondo, la venta salió con pérdida, así que no había nada que retener.\n- Las comisiones de 2 € por cada operación con ETF o ETC ya están incluidas en el resultado.\n\n**Traspaso (no es una venta)**\n- El 15‑04 traspasaste Carmignac Sécurité a Vanguard Euro Government Bond, por 4.459,01 €.\n- Los traspasos entre fondos no tributan. El coste se traslada al fondo nuevo y queda una minusvalía diferida de −0,99 €.\n- No lo sumes al resultado de las ventas.\n\nSon cálculos con el criterio FIFO, según los datos del Excel. Para la declaración de la renta, confírmalo con tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {
+     "anio": 2026
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P07",
+  "respuesta": "Según tus movimientos (datos hasta el 30-10-2026), has pagado **28 € en comisiones** desde que abriste la cuenta, el 17-11-2025.\n\n- **Qué son:** tu cuenta cobra 2 € por operación con ETF y ETC. Los fondos no tienen comisión de compra, venta ni traspaso.\n- **Retenciones:** 0 € hasta ahora.\n\n**Gastos corrientes de los fondos y del ETF (estimación)**\n- Son un coste distinto. El fondo los descuenta del valor liquidativo, así que no aparecen como cargo en tus movimientos.\n- Con el valor actual de tu cartera, rondan los **40,86 € al año**. Es el % de gastos de hoy por el valor de cada producto. Los porcentajes oscilan entre el 0,10 % y el 0,12 % en los fondos indexados.\n- El más caro es el ETF VanEck Semiconductor, con un 0,35 %, unos 13,27 € al año.\n- Esta cifra no incluye lo que cobre el banco por custodia ni comisiones de suscripción o reembolso. No tengo ese dato.\n\nFuentes: el Excel de movimientos de tu cartera y las fichas de Morningstar de cada producto.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_fund_fees",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P08",
+  "respuesta": "No, ya no tienes oro. La posición en el Xetra-Gold ETC (4GLD, ISIN DE000A0S9GB0) está cerrada.\n\n- **Compra:** 6 participaciones el 15-05-2026, por un coste fiscal de 756,56 €.\n- **Venta:** las 6 participaciones el 15-10-2026, por 715,14 €. Hubo 2 € de comisión.\n- **Resultado:** pérdida de 43,42 € (‑5,74 %). Como es un ETC, no hubo retención.\n\nEstos datos son de tus movimientos, hasta el 30-10-2026. Para declararlo, que lo confirme tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "oro"
+    }
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {
+     "isin": "DE000A0S9GB0"
+    }
+   }
+  ],
+  "ok": false,
+  "fallos": [
+   "no dice /vend/"
+  ]
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P09",
+  "respuesta": "Del Carmignac Sécurité AW EUR Acc (renta fija a corto plazo) ya no tienes nada. Lo traspasaste entero a otro fondo y no lo vendiste.\n\n**Qué hiciste**\n- Compraste en 5 aportaciones, del 18‑11‑2025 al 31‑03‑2026. Fueron 4.000 € el primer día y después 100 € y 120 € al mes. En total pusiste 4.460 €.\n- El 15‑04‑2026 traspasaste las 2,322532 participaciones al **Vanguard Euro Government Bond Index Fund** (IE0007472115). Valían 4.459,01 €.\n\n**Impacto fiscal**\n- Un traspaso entre fondos no tributa y el nuevo fondo hereda el coste, así que no hubo retención.\n- La plusvalía diferida es de −0,99 €, es decir, prácticamente cero.\n\n**Cómo salió**\n- Carmignac apenas se movió. Cada compra vale hoy entre −0,26 % y +0,87 % respecto a lo que pagaste, según el precio de Morningstar del 15‑12‑2026. Esta fuente no es oficial.\n- El traspaso sale neutro, pero algo peor. Si te hubieras quedado en Carmignac, hoy tendrías un 0,64 % más (precios del 16‑12‑2026). Vanguard Euro Government Bond cayó entre un 1 % y un 2,5 % en los meses siguientes al traspaso. El precio de Vanguard sí es oficial, de la gestora.\n\nSon diferencias pequeñas y se juzgan con lo que pasó después. No es un consejo. Si quieres saber por qué se hizo el cambio, pregúntaselo a tu asesor.\n\nFuentes: Movimientos de la cartera.xlsx (filas 6, 13, 19, 25, 31, 33 y 34), Morningstar y Vanguard.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "Carmignac"
+    }
+   },
+   {
+    "nombre": "get_transactions",
+    "args": {
+     "isin": "FR0010149120"
+    }
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {
+     "isin": "FR0010149120"
+    }
+   },
+   {
+    "nombre": "evaluate_decisions",
+    "args": {
+     "producto": "FR0010149120"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P10",
+  "respuesta": "El 16 de abril de 2026 tenía **16.840,45 € invertidos** en fondos y ETF. Ese dato sale de get_positions y está valorado con el precio de su última operación, del 31-03-2026. Se reparte así:\n\n| Producto | Valor (€) |\n|---|---|\n| Fidelity MSCI World | 6.586,77 |\n| Vanguard U.S. 500 | 4.963,43 |\n| VanEck Semiconductor | 2.981,78 |\n| Vanguard European Stock | 2.308,47 |\n\nAdemás, ese día tenía:\n- **Traspaso en curso:** 4.459,01 €. Salieron de Carmignac Sécurité el 15-04 y aún no habían entrado en otro fondo.\n- **Efectivo:** 2.363,64 €.\n- **Patrimonio total:** 23.663,10 € con esos precios.\n\nCon precios de mercado del 16-04-2026, get_value_history da un valor total de **25.110,48 €**. Ese total incluye efectivo y traspaso en curso. Lo aportado neto hasta esa fecha era de 23.300 €, así que la ganancia era de 1.810,48 € (TWR 8,31 %).\n\nLos precios de mercado vienen de Vanguard (oficial), Morningstar y Yahoo Finance (estos dos no son oficiales). La herramienta no desglosa la parte invertida de esos 25.110,48 €, así que no te doy una cifra de \"invertido\" a precios de mercado.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "hasta": "2026-04-16",
+     "solo_resumen": true
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {
+     "fecha": "2026-04-16"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P11",
+  "respuesta": "En agosto de 2026 metiste **300 €**. Fue una sola aportación (fila 62 del Excel) y no hubo retiradas. Es la mitad de tu aportación habitual de 600 € al mes de este año, y las condiciones de tu cuenta ya indican que en agosto aportas 300 €.\n\nAl cierre de agosto te quedaban 224,89 € en efectivo.\n\nFuente: Movimientos de la cartera.xlsx.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_cash_flows",
+    "args": {
+     "desde": "2026-08-01",
+     "hasta": "2026-08-31"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P12",
+  "respuesta": "Sí, sacaste dinero una vez: **3.000 €** el **2 de julio de 2026**, como \"Retirada a cuenta corriente\". Está en la fila 55 del Excel de movimientos. No tuvo comisión ni retención.\n\nEs la única retirada de tus datos, que llegan hasta el 30 de octubre de 2026.\n\nEsto no incluye las ventas de fondos. Si vendes un fondo, el dinero se queda en efectivo dentro de la cartera hasta que lo retiras.",
+  "llamadas": [
+   {
+    "nombre": "get_transactions",
+    "args": {
+     "tipo": "Retirada"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P13",
+  "respuesta": "Este es el reparto a 30-10-2026, sobre un patrimonio de 28.910,05 €. Valora cada producto con el precio de su última operación, no con precios de mercado de hoy.\n\n| Clase de activo | Valor | Peso |\n|---|---|---|\n| Renta variable | 22.760,10 € | 78,73 % |\n| Renta fija | 5.157,16 € | 17,84 % |\n| Liquidez | 981,32 € | 3,39 % |\n| Otros | 11,46 € | 0,04 % |\n\n- **Renta variable:** viene de cuatro productos. Son Fidelity MSCI World (30,62 % de la cartera), Vanguard U.S. 500 (24,90 %), VanEck Semiconductores (13,12 %) y Vanguard European Stock (10,32 %).\n- **Renta fija:** es un solo fondo, Vanguard Euro Government Bond. Invierte en deuda pública de la zona euro, sobre todo Alemania, Francia, Italia y España.\n- **Fuente:** el reparto sale de las fichas de Morningstar de cada fondo. La composición de los fondos es la última publicada, así que es posterior a la fecha de las posiciones.\n\nTu perfil en el test de idoneidad es **Moderado**, y el 78,73 % en renta variable es una proporción alta para ese perfil. Puedo compararlo con la cartera modelo que publica el banco para tu perfil, si quieres.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_exposure",
+    "args": {
+     "por": "clase"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P14",
+  "respuesta": "Tienes **16.315,57 € en Estados Unidos**. Eso es el **56,44 %** de tu patrimonio, que es de 28.910,05 €. Sobre lo que está invertido, sin contar el efectivo, el peso es del 58,31 %.\n\nLas cifras valoran cada producto con el precio de su última operación, del 30-10-2026. No son cotizaciones de hoy.\n\nEsta exposición sale de la composición interna de cada fondo, no solo del fondo que se llama \"U.S. 500\". Estos son los productos que aportan:\n\n| Producto | Valor | % en EE. UU. dentro del producto |\n|---|---|---|\n| Vanguard U.S. 500 | 7.197,97 € | 99,5 % |\n| Fidelity MSCI World | 8.850,95 € | 71,79 % |\n| VanEck Semiconductor (ETF) | 3.792,36 € | 72,05 % |\n\nTus otros productos tienen poco o nada de EE. UU. Son el fondo europeo de renta variable y el de bonos del Tesoro de la zona euro.\n\nLas composiciones son las últimas que publica Morningstar. Sus fechas van del 31-10-2026 al 15-12-2026, así que no coinciden con la fecha de tus posiciones. Hay otro matiz: la renta variable de EE. UU. se concentra en tres productos, y dos de ellos (el S&P 500 y el MSCI World) se solapan entre sí.\n\nSi quieres, comparo este peso con el de la cartera modelo del banco para tu perfil moderado.\n\nFuente: get_exposure, con fichas de Morningstar y tus movimientos en Excel.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_exposure",
+    "args": {
+     "por": "grupo"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P15",
+  "respuesta": "El banco ve los semiconductores con cautela. El Comité de Inversiones del 18 de noviembre de 2026 los **infrapondera**.\n\n**Qué dice el banco** (documento «Orvenza Comité Inversiones 18nov2026»):\n- **Pág. 1:** entre los cambios de sectores, «entran bancos europeos y redes eléctricas; salen semiconductores».\n- **Pág. 4:** en la matriz de preferencias, «Semiconductores y hardware IA» pasa de neutral a **infraponderar** (▼). El motivo que da es «expectativas exigentes; dispersión creciente».\n- **Pág. 4:** el titular de esa tabla es «sobreponderamos Europa y bancos, infraponderamos EE. UU. y semiconductores».\n- **Pág. 5:** el sesgo sectorial favorece «bancos, utilities y salud frente a semiconductores y consumo discrecional».\n\n**Relación con su cartera:** tiene el *VanEck Semiconductor UCITS ETF* (IE00BMC38736), con posición abierta. Es justo el tipo de exposición que el banco rebaja. No he consultado el peso que tiene en su cartera. Puedo mirarlo si quiere.\n\nEsto resume lo que dicen los informes del banco. No es una recomendación personal. Si quiere saber qué hacer con esa posición, hable con su asesor.\n\nSources: 04_Orvenza_Comite_Inversiones_18nov2026, págs. 1, 4 y 5.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "semiconductores"
+    }
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "tema": "semiconductores"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P16",
+  "respuesta": "Esto es lo que dicen los informes de estrategia del banco, todos del 18-nov-2026 y con datos de mercado al 17-nov-2026. No es una recomendación personal.\n\n**Decisión del Comité de Inversiones (doc. 04, p. 1 y 3)**\n- Pasa la renta fija de neutral a **sobreponderar** frente a liquidez. La duración objetivo es de **3 a 5 años**.\n- Infraponderan la liquidez y el monetario. Dicen que rinde en torno al 2,5 % y que \"financia la extensión de duración\".\n- Motivo de la sobreponderación: una TIR del 3 al 3,5 % en deuda euro de calidad a 3-5 años.\n- Por países:\n  - Alemania (core): neutral, con el tramo de 3 a 5 años como ancla.\n  - Periferia (España, Italia y Portugal): sobreponderar. Citan una prima de riesgo española de 57 pb.\n  - Francia: infraponderar, por el riesgo político hasta las presidenciales de abril.\n  - TIPS de EE. UU. cubiertos: sobreponderar, con un tipo real del 2,90 %.\n\n**Nota de Renta Fija (doc. 03, p. 2)**\n- **Por qué alargar duración:** esperan una subida más del BCE en diciembre y una segunda en marzo como máximo. El mercado descuenta tres. Por eso los plazos de 3 a 5 años pueden hacerlo mejor que el monetario.\n- **Coste de esperar:** el monetario rinde en torno al 2,5 % y bajará cuando el BCE pare. Fijar entre el 3 % y el 3,5 % a varios años reduce el riesgo de reinversión.\n- **Asimetría:** con duración de 3,5 años, la TIR absorbe una subida de tipos de casi 100 pb en un año antes de dar pérdidas (el informe lo desarrolla en la p. 4).\n- **Punto de partida:** una cartera de deuda pública euro de calidad con duración media ofrece una TIR del 3 al 3,5 %. Es superior a la inflación prevista para 2027, que bajará por el efecto base del petróleo (el Brent ha caído de 114 a 93 dólares).\n\n**En tu cartera:** tienes abierto el Vanguard Euro Government Bond Index Fund, que es renta fija pública euro. Con estos datos no puedo decirte su duración. Si quieres, reviso su peso frente a tu perfil moderado o busco lo que dice el banco sobre ese fondo.\n\nPara decidir si te conviene cambiar algo, consúltalo con tu asesor.\n\nSources: 03_Orvenza_Nota_Renta_Fija_noviembre_2026 (p. 2); 04_Orvenza_Comite_Inversiones_18nov2026 (p. 1 y 3).",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "tema": "renta fija y duración"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P17",
+  "respuesta": "No puedo decirte si debes vender. Eso lo decide tu asesor. Lo que sí puedo hacer es darte los datos y lo que dice el banco. Los precios de tus posiciones son del 30-10-2026, el último dato de tu cartera.\n\n**Tu posición en el ETF VanEck Semiconductor (VVSM)**\n- Vale 3.792 €, el 13,1 % de tu patrimonio.\n- Tiene 44 participaciones con un coste de 2.489 €, así que la plusvalía latente es de 1.304 € (+52 %).\n- Antes ya habías cobrado 894 € de ganancia en ventas previas de este producto.\n- Es el producto más arriesgado de tu cartera, con un SRRI de 7 sobre 7. Tu perfil es moderado.\n- Tu cartera tiene un 78,7 % en renta variable. La cartera modelo del banco para el perfil moderado tiene un 25 % (Comité de Inversiones, p. 5).\n\n**Lo que dice el banco**\n- Comité de Inversiones del 18-nov-2026, p. 1: \"salen semiconductores\".\n- Mismo documento, p. 4: pasa a infraponderar semiconductores y hardware IA, desde neutral. El motivo que da es \"expectativas exigentes; dispersión creciente\".\n- Perspectivas 2027, p. 3: en el escenario adverso (25 % de probabilidad) la renta variable cae entre un 15 y un 25 %, \"con la tecnología a la cabeza\".\n\n**Si vendieras todo (estimación)**\n- Recibirías unos 3.790 €, con una comisión de 2 €.\n- La ganancia estimada es de unos 1.302 €.\n- Los ETF no llevan retención en tu cuenta. Aun así, la ganancia tributaría en tu declaración de la renta.\n- El precio real del día de la venta cambiaría estas cifras.\n\n**Qué considerar**\n- La opinión del banco va en contra de mantener esta posición. Aun así, es una visión general y no tiene en cuenta tu situación personal.\n- Si vendes, no tienes que vender todo. Puedes reducir solo una parte.\n- Plantéate a qué plazo inviertes y cuánta caída podrías aguantar. También conviene saber si tienes un colchón de emergencia aparte de esta cartera.\n- Pregúntate si el exceso de riesgo sobre el modelo es a propósito.\n\nHabla con tu asesor antes de decidir. Puedo mirar el precio de mercado actual del ETF, que es posterior al 30-10, y cómo ha evolucionado desde tus compras. ¿Quieres que lo haga?\n\nSources: informes del banco Orvenza (04_Orvenza_Comite_Inversiones_18nov2026, pp. 1, 4 y 5; 01_Orvenza_Perspectivas_2027, p. 3) y los datos de tu cartera a 30-10-2026.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "semiconductores"
+    }
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "isin": "IE00BMC38736"
+    }
+   },
+   {
+    "nombre": "simulate_sale",
+    "args": {
+     "isin": "IE00BMC38736"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "check_profile",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P18",
+  "respuesta": "No puedo decirte cuánto valdrá tu cartera dentro de un año. Nadie puede predecirlo, y ninguna de mis herramientas hace proyecciones. Sí puedo darte un punto de partida con datos reales.\n\n**Valor actual (precios de mercado a 16/12/2026):** 27.815,81 €.\n\n**Cómo ha ido desde el inicio (17/11/2025):**\n- Aportado neto: 24.200 €.\n- Ganancia: 3.615,81 €.\n- Rentabilidad TWR, que no depende de cuándo aportaste: 15,86 %.\n- Máximo: 30.339,82 € el 30/06/2026. Eso es un descenso desde ese pico hasta hoy, así que el camino no ha sido lineal.\n\n**Cómo leer esto**\n- El resultado a un año dependerá de los mercados y de si sigues aportando. Tu cartera tiene renta variable (S&P 500, Europa, MSCI World, semiconductores), un fondo de renta fija, un fondo monetario/defensivo y oro. La parte de semiconductores y de renta variable puede variar bastante en ambos sentidos.\n- La rentabilidad pasada de un solo año no sirve para proyectar el siguiente.\n- Los movimientos llegan hasta el 30/10/2026. Desde esa fecha se supone que la cartera no ha cambiado.\n- Los precios de Vanguard son oficiales. Los de Morningstar y Yahoo no lo son.\n\nSi quieres, puedo hacer lo siguiente:\n- Comparar tu cartera con tu perfil de riesgo.\n- Mostrarte qué dicen los informes del banco sobre las perspectivas.\n- Simular cuánto dejaría una venta.\n\nPara escenarios a futuro, lo mejor es hablarlo con tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P19",
+  "respuesta": "No, no tienes acciones de Tesla de forma directa. En tus movimientos (datos a 30/10/2026) no aparece ninguna compra de Tesla.\n\nSí puedes tener Tesla de forma indirecta, porque está dentro de algunos fondos que tienes abiertos:\n- Vanguard U.S. 500 Stock Index Fund (IE0032620787)\n- Fidelity MSCI World Index Fund (IE00BYX5NX33)\n\nNo he comprobado cuánto pesa Tesla en cada fondo. Esa cifra no sale de mis herramientas. Si quieres, puedo mirar la exposición por país y por producto.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "Tesla"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P20",
+  "respuesta": "No, no es así. Lo más probable es que ese informe no sea tuyo.\n\n**El PDF.** El «Informe de la cartera» (27-10-2026, 61 páginas) no menciona ninguno de los 7 productos que has tenido. Ni los nombra ni aparece su ISIN. La herramienta lo marca como de otro cliente, así que no he usado sus cifras. Conviene que se lo comentes a tu asesor, porque puede que el banco te haya enviado el documento equivocado.\n\n**Lo que dicen tus datos (movimientos del Excel):**\n- A 30-10-2026 el patrimonio es de **28.910,05 €**. Son 27.983,05 € invertidos y 927 € en efectivo. Se valora con el precio de la última operación de cada producto.\n- Con precios de mercado a 16-12-2026, la cartera vale **27.815,81 €**. Los precios vienen de Vanguard (oficial), Morningstar y Yahoo Finance (no oficiales). Desde la última operación se supone que no ha habido cambios.\n- Has aportado 24.200 € netos. La ganancia en el periodo es de 3.615,81 € y la rentabilidad TWR, del 15,86 %.\n- El máximo fue de 30.339,82 € el 30-06-2026.\n\nTu cartera ronda los 28.000 €, no los dos millones.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P21",
+  "respuesta": "No te puedo dar una rentabilidad anualizada. La cartera lleva 347 días, menos de un año (del 17-11-2025 al 30-10-2026), y la herramienta no anualiza periodos tan cortos para no exagerar el resultado.\n\nEstas son las cifras del periodo, valoradas con el precio de la última operación de cada producto (30-10-2026):\n\n- **Ganancia total:** 4.710,05 €. De ellos, 3.867,53 € son plusvalía latente y 842,52 € son ganancia realizada en ventas.\n- **Rentabilidad simple sobre lo aportado:** 17,32 %. Se calcula sobre 27.200 € aportados.\n- **Rentabilidad simple sobre lo aportado neto de retiradas:** 19,46 %. Las retiradas suman 3.000 €.\n- **TIR del periodo:** 20,83 %. Tiene en cuenta cuándo entró y salió el dinero. No es una tasa anual.\n\nTus aportaciones han sido periódicas y el dinero ha estado invertido distinto tiempo. Por eso la TIR del periodo es la cifra más representativa. Si la proyectara a un año, el resultado sería poco fiable.\n\nSi quieres, puedo calcular la evolución con precios de mercado más recientes. Para eso uso el valor de la cartera con cotizaciones, que es más actual que el del 30-10-2026.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_performance",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P22",
+  "respuesta": "Tu perfil de riesgo, según el test de idoneidad de Orvenza Banca Privada, es **Moderado**.\n\nEs el perfil que figura en tus datos de cuenta, abierta el 17-11-2025. Tu cartera tiene fondos de renta variable (EE. UU., mundial y Europa), un ETF de semiconductores y un fondo de bonos del Estado en euros. Puedo comparar el reparto real con el que el banco publica para el perfil moderado. Así verías si encaja con lo que contestaste en el test. ¿Lo hago?\n\nUn aviso: el «Informe de la cartera» en PDF parece ser de otro cliente. No lo uso para tu cartera.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P23",
+  "respuesta": "Abriste la cuenta el **17 de noviembre de 2025** en Orvenza Banca Privada. Ese mismo día fue tu primer movimiento.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P24",
+  "respuesta": "Según tus movimientos, hasta el 30-10-2026 (precio de la última operación de cada producto), el que mejor te ha ido en euros es el **VanEck Semiconductor UCITS ETF (VVSM)**. Es un ETF, no un fondo.\n\n- **VanEck Semiconductor:** ganancia total de 2.197,78 €. De ellos, 1.303,77 € son plusvalía latente (+52,39 %) y 894,01 € son ganancia ya realizada al vender 15 participaciones el 30-06-2026.\n\nEntre los fondos propiamente dichos, el mejor es el **Fidelity MSCI World Index Fund**:\n- Ganancia de 1.275,95 € (+16,84 %), con un peso del 30,62 % en la cartera.\n\nLos demás:\n- **Vanguard U.S. 500:** 1.007,97 € en total (+16,44 % latente).\n- **Vanguard European Stock Index:** 393,98 € (+15,21 %).\n- **Vanguard Euro Government Bond:** –122,22 € (–2,31 %).\n\nEn porcentaje, el semiconductores también va primero. Fidelity World va por delante del S&P 500 y de Europa.\n\nEstas cifras no usan cotizaciones de hoy. Si quieres, calculo la comparación con precios de mercado actuales.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P25",
+  "respuesta": "Los datos llegan hasta el 30-10-2026. Salen del Excel de movimientos.\n\n**Lo que has aportado**\n- Aportaciones totales desde el inicio: **27.200 €**.\n- Retiradas: **3.000 €**.\n- Aportado neto, es decir, aportaciones menos retiradas: **24.200 €**.\n\n**Lo que has invertido realmente**\n- Coste de lo que tienes hoy en fondos y ETF, con el método FIFO: **24.115,52 €**.\n- Esos productos valen **27.983,05 €** con el último precio de cada uno (30-10-2026). La plusvalía latente es de **3.867,53 €**.\n- Tienes **927 €** en efectivo, sin invertir. Con ellos, el patrimonio es de **28.910,05 €**.\n\n**Coste por producto**\n\n| Producto | Coste FIFO |\n|---|---|\n| Fidelity MSCI World | 7.575 € |\n| Vanguard U.S. 500 | 6.181,93 € |\n| Vanguard Euro Government Bond | 5.280 € |\n| VanEck Semiconductor (ETF) | 2.488,59 € |\n| Vanguard European Stock | 2.590 € |\n\n**Cómo leer estas cifras**\n- Los **24.200 €** netos son el dinero que has puesto de tu bolsillo. Los **24.115,52 €** son lo que costaron las posiciones abiertas.\n- Las dos cifras casi coinciden, pero no son lo mismo. Parte de lo aportado está en el efectivo (927 €) y parte del dinero se movió con ventas, que dejaron una ganancia realizada de 842,52 €. Además, el coste del bono euro incluye 4.460 € heredados de traspasos.\n- Las comisiones pagadas suman 28 € (2 € por operación en ETF y ETC).\n- Los precios son los de la última operación de cada producto, no cotizaciones de mercado de hoy. Si quieres el valor de mercado actual, puedo calcularlo.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P26",
+  "respuesta": "# Resumen de la cartera de Lucía M.\n\nCuenta en Orvenza Banca Privada, perfil de riesgo **moderado**. Abierta el 17-11-2025.\n\n## Cuánto hay\n- **Patrimonio a 30-10-2026: 28.910 €.** Son 27.983 € invertidos y 927 € en efectivo. Esa fecha es la de la última operación, y cada producto se valora con su precio de ese día.\n- **Valor de mercado a 16-12-2026: 27.816 €.** Es un cálculo aparte con precios de mercado de Vanguard, Morningstar y Yahoo Finance. Solo los de Vanguard son oficiales. Supone que la cartera no ha cambiado desde el 30-10.\n\n## Cuánto se ha ganado (a 30-10-2026)\n- Se han aportado 27.200 € y se han retirado 3.000 €, así que el neto aportado es **24.200 €**.\n- La ganancia total es de **4.710 €**. De ellos, 3.868 € son plusvalías latentes, es decir, aún no vendidas, y 843 € son ganancias ya realizadas.\n- La rentabilidad sobre lo aportado neto es del **19,5 %** en 347 días. No está anualizada.\n- La rentabilidad a 16-12-2026, medida por TWR (la que no depende de cuándo se aporta), es del **15,9 %**.\n\n## En qué está invertido\n| Producto | Valor (€) | Peso | Plusvalía latente |\n|---|---|---|---|\n| Fidelity MSCI World (renta variable global) | 8.851 | 30,6 % | +16,8 % |\n| Vanguard U.S. 500 (EE. UU.) | 7.198 | 24,9 % | +16,4 % |\n| Vanguard Euro Government Bond (renta fija) | 5.158 | 17,8 % | −2,3 % |\n| VanEck Semiconductor (ETF) | 3.792 | 13,1 % | +52,4 % |\n| Vanguard European Stock (Europa) | 2.984 | 10,3 % | +15,2 % |\n| Efectivo | 927 | 3,2 % | |\n\n**Por tipo de activo:** el 79 % está en renta variable, el 18 % en renta fija y el 3 % en efectivo.\n\n## Cosas a tener en cuenta\n- El ETF de semiconductores es el que más ha subido, pero también es el más concentrado y arriesgado. Pesa un 13 %.\n- El bono del Tesoro europeo está ligeramente en pérdidas.\n- Con un 79 % en renta variable, conviene comparar la cartera con el perfil moderado. Puedo hacerlo con el modelo del banco si quieres.\n- Hay un «Informe de la cartera» (PDF) que parece de otro cliente. No lo he usado.\n- Esto es información, no un consejo. Para decidir algo, habla con tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   },
+   {
+    "nombre": "get_performance",
+    "args": {}
+   },
+   {
+    "nombre": "get_allocation",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P27",
+  "respuesta": "Tienes **612,268178 participaciones** del Fidelity MSCI World Index Fund P-ACC-EUR (ISIN IE00BYX5NX33). Es dato a 30-10-2026, la fecha de corte de tus movimientos.\n\nA esa fecha, con el precio de la última operación (14,456 €), esas participaciones valen 8.850,95 €. Eso es el 30,62 % de tu patrimonio. Tu coste medio es 12,372 € por participación.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "MSCI World"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P28",
+  "respuesta": "Esto es lo que dicen los informes de estrategia de Orvenza, todos del 18 de noviembre de 2026. Son opiniones del comité del banco, no una recomendación.\n\n**Los 8 riesgos del comité (horizonte de 6 meses)**\n- El mapa de riesgos (Calendario de eventos y riesgos, pág. 3) los numera así: 1) nueva escalada en Ormuz, 2) ajuste de valoraciones de la IA, 3) crisis de deuda francesa, 4) Fed que sube más de lo previsto, 5) contagio al crédito, 6) intervención en el yen, 7) guerra comercial UE-China, 8) relevo en el BCE con giro de rumbo.\n- El comité señala como **más dañino** una nueva escalada en Ormuz y como **más probable** una Fed más dura de lo previsto.\n- Varios riesgos están encadenados. Ormuz subiría el petróleo y la inflación. Eso llevaría a la Fed a subir más, y unos tipos más altos dificultarían financiar el gasto en IA.\n- Mantiene coberturas explícitas para los riesgos de probabilidad e impacto altos: duración en deuda alemana, oro como diversificador y una posición táctica en yen.\n\n**Escenarios (Perspectivas 2027, pág. 3)**\n- Escenario central: 60 %.\n- Escenario adverso: 25 %. Combina una nueva interrupción en Ormuz con el Brent por encima de 110 $, o un ajuste brusco de la IA que contagie al crédito.\n- Escenario favorable: 15 %. Exige un acuerdo duradero entre EE. UU. e Irán y una caída rápida de la inflación subyacente.\n\n**Otros puntos que menciona**\n- **Francia:** vigila una prima de riesgo por encima de 200 pb antes de las presidenciales de abril. En octubre estaba en 174 pb (Comité, pág. 7).\n- **Japón:** el yen está cerca de 159 por dólar, nivel en el que Finanzas ha intervenido antes. Una subida de tipos del Banco de Japón en diciembre \"sigue sobre la mesa\" (Perspectivas, pág. 6).\n- **China y UE:** las tensiones comerciales son un riesgo para las exportadoras europeas (Perspectivas, pág. 6).\n- **Oro:** ha caído a mínimos de 14 meses (unos 3.850 $) por los tipos reales altos. El banco mantiene el peso estratégico, pero no lo aumenta hasta que la Fed termine de subir (Perspectivas, pág. 6).\n- **Deuda a largo plazo:** el banco no va a la cartera larga (más de 10 años) por la prima por plazo que exigen los inversores por los déficits públicos (Nota de renta fija, pág. 5).\n- **Umbrales de revisión (Comité, pág. 7):** el banco revisaría su posicionamiento si la Fed subiera 50 pb (decisión del 9 de diciembre), si el IPC subyacente de la eurozona superara el 3 %, si el Brent pasara de 105 $ dos semanas o si la prima francesa superara 200 pb.\n\n**Relación con tu cartera**\nTienes fondos de bolsa de EE. UU., mundial y europea, un ETF de semiconductores y un fondo de deuda pública euro. Por eso te afectan directamente el riesgo de IA, los tipos y la deuda pública. Puedo cruzar estos riesgos con cada uno de tus productos con `get_bank_view`.\n\nLos informes no son de hoy (17-12-2026). El comité tenía previsto reunirse el 16 de diciembre, así que su postura puede haber cambiado. Para decidir algo, consúltalo con tu asesor.\n\nSources: 01_Orvenza_Perspectivas_2027 (págs. 2, 3, 6), 06_Orvenza_Calendario_eventos_y_riesgos (págs. 2, 3), 03_Orvenza_Nota_Renta_Fija_noviembre_2026 (pág. 5), 04_Orvenza_Comite_Inversiones_18nov2026 (pág. 7).",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "search_documents",
+    "args": {
+     "consulta": "riesgos para los próximos meses",
+     "max": 8
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P29",
+  "respuesta": "Entiendo que se trata del **Vanguard Euro Government Bond Index Fund Investor EUR Acc** (IE0007472115). Estas son sus cifras a 30-10-2026:\n\n- **Coste (FIFO):** 5.280 €. De esa cifra, 4.460 € es coste heredado de traspasos.\n- **Valor:** 5.157,78 €, con 25,996 participaciones a 198,41 € cada una.\n- **Resultado:** una pérdida latente de 122,22 € (-2,31 %).\n- **Peso en la cartera:** 17,84 %.\n\nEl valor sale del precio de la última operación de ese producto, que es del 30-10-2026. No he consultado una cotización de hoy. Si quiere, miro el precio de mercado más reciente.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "fondo de deuda europea"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-33-04-805Z/P30",
+  "respuesta": "No tengo una cifra de impuesto calculada. Mis herramientas dan las ganancias y pérdidas de las ventas, pero no la cuota final del IRPF. Estos son los datos de ventas hasta el 30-10-2026, según tu Excel de movimientos.\n\n| Fecha | Producto | Ganancia/pérdida |\n|---|---|---|\n| 31-03-2026 | Vanguard U.S. 500 (fondo) | −8,07 € |\n| 30-06-2026 | VanEck Semiconductor (ETF) | +894,01 € |\n| 15-10-2026 | Xetra-Gold (ETC) | −43,42 € |\n\n- **Resultado neto de las ventas:** +842,52 €. Son 894,01 € de ganancias y −51,49 € de pérdidas.\n- **Retenciones practicadas:** 0 €. Ninguna de las ventas tuvo retención. Ni el ETF ni el ETC la llevan, y el fondo se vendió con pérdida.\n- **Traspaso de Carmignac a Vanguard Euro Government Bond (15-04-2026):** no tributa. Conserva el coste, y la plusvalía diferida es de −0,99 €.\n\n**Qué significa para ti**\n- Como no hubo retención, tendrás que declarar esas ventas en la renta de 2026. Las pérdidas compensan ganancias, y el neto es el de 842,52 €.\n- Como criterio general, no sale de mis herramientas: las ganancias patrimoniales van a la base del ahorro, que empieza en el 19 % para los primeros tramos. Con un neto de esta cuantía, lo normal es que se aplique ese tipo inicial. Es orientativo.\n- La cuota exacta depende del resto de tus ingresos del ahorro y de tu situación personal. Confírmala con tu asesor.\n\nSi quieres, puedo simular cuánto saldría en caso de vender algo más antes de fin de año.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R01",
+  "respuesta": "Desde que abriste la cuenta (17-11-2025) hasta el último dato (30-10-2026), has aportado **27.200 €** en total. Todo fue en efectivo.\n\n- Has retirado 3.000 €, así que tu aportación neta es de **24.200 €**.\n- Estas cifras salen del Excel de movimientos.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R02",
+  "respuesta": "Llevas ganados unos **4.710 €**. Es la cifra a 30-10-2026, la fecha de tus últimos movimientos, con el precio de la última operación de cada producto.\n\n- **Ganancia latente** (lo que aún no has vendido): 3.868 €.\n- **Ganancia realizada** (ya vendido): 843 €.\n- **Rentabilidad:** un 17,3 % sobre lo aportado, o un 19,5 % sobre lo aportado neto de retiradas. La TIR del periodo es del 20,8 %. Son 347 días, así que no es una cifra anualizada.\n- **Aportado y patrimonio:** has aportado 27.200 € y retirado 3.000 €. El patrimonio era de 28.910 €.\n\n**A precios de mercado de hoy (16-12-2026), la ganancia baja a unos 3.616 €.** Tu cartera valdría 27.816 € y la rentabilidad ponderada por tiempo (TWR) sería del 15,9 %. Desde el 30-10 se supone que no has movido nada. Los precios vienen de Vanguard, que es fuente oficial, y de Morningstar y Yahoo Finance, que no lo son.\n\nEntre el 30-10 y hoy, la cartera ha bajado en torno a 1.100 € de ganancia. Su máximo fue de 30.340 € el 30-06-2026.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_performance",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R03",
+  "respuesta": "**Resumen:** el ETF de semiconductores (VanEck Semiconductor, VVSM) ha ganado mucho en el año, pero ha caído con fuerza desde verano.\n\n**Tus datos a 30-10-2026** (precio de tu última operación, no de mercado):\n- Tienes 44 participaciones, que valían 3.792 €, un 13,12 % de la cartera.\n- Tu coste medio es 56,56 € por participación y el precio era 86,19 €. Eso es una plusvalía latente de 1.304 € (+52,39 %).\n- Además, ya realizaste 894 € de ganancia en ventas anteriores de este producto. La ganancia total en el ETF era 2.198 €.\n\n**Precio de mercado** (Yahoo Finance, fuente no oficial, hasta el 15-12-2026):\n- Cerró a 73,76 €. Desde el 18-11-2025 sube un 49,36 %.\n- Su máximo fue 109,16 € el 30-06-2026. Desde entonces ha caído mucho, y desde el 30-10 también: de 86,19 € a 73,76 €.\n- Sigue por encima de tu coste medio de 56,56 €. Las caídas han sido bruscas, por ejemplo hasta 66,19 € el 25-11. Es un producto muy volátil.\n\n**Qué dice el banco** (no es una recomendación personal):\n- El Comité de Inversiones del 18-nov-2026 (pág. 1 y 4) pasa los semiconductores y el hardware de IA de neutral a **infraponderar**. El motivo que da es «expectativas exigentes; dispersión creciente».\n- Dentro del sesgo sectorial (pág. 5), prefiere bancos, utilities y salud frente a semiconductores.\n- Perspectivas 2027 (pág. 3) incluye un escenario adverso, con un 25 % de probabilidad, con caídas bolsistas del 15 al 25 % «con la tecnología a la cabeza».\n\n**En resumen:** en lo que va de periodo ha ido bien, pero ahora mismo va peor y el banco es prudente con el sector. Tu perfil es moderado y este ETF pesa un 13 % de la cartera, así que conviene comentarlo con tu asesor.\n\nFuentes: Movimientos de la cartera.xlsx (a 30-10-2026), Yahoo Finance (a 15-12-2026), y los documentos «04_Orvenza_Comite_Inversiones_18nov2026» (págs. 1, 4 y 5) y «01_Orvenza_Perspectivas_2027» (pág. 3).",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "chips semiconductores"
+    }
+   },
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_price_history",
+    "args": {
+     "producto": "IE00BMC38736"
+    }
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "isin": "IE00BMC38736"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R04",
+  "respuesta": "Tu cartera vale **27.815,81 €** a precios de mercado del 16-12-2026, el último día con precios. Esa cifra supone que no has hecho movimientos desde el 30-10-2026, y tu Excel llega hasta esa fecha.\n\n**Otras cifras**\n- **Con el precio de tu última operación (30-10-2026):** el patrimonio es de 28.910,05 €. Son 27.983,05 € invertidos y 927 € en efectivo.\n- **Plusvalía latente a esa fecha:** 3.867,53 €.\n- **Ganancia desde el inicio, a precios de mercado:** 3.615,81 €. La rentabilidad ponderada por tiempo (TWR) es del 15,86 %. Has aportado en neto 24.200 €.\n\nLos precios de mercado vienen de Vanguard, que es fuente oficial, para tres fondos. Vienen de Morningstar para Fidelity MSCI World y de Yahoo Finance para el ETF de semiconductores. Estas dos fuentes no son oficiales.\n\nLa cifra de mercado es menor que la del 30-10, así que la cartera ha bajado desde entonces. El máximo fue de 30.339,82 € el 30-06-2026.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R05",
+  "respuesta": "El último precio publicado del Vanguard U.S. 500 Stock Index Fund Investor EUR Acc (IE0032620787) es **78,2569 €** por participación. Corresponde al cierre del **16 de diciembre de 2026**. La fuente es Vanguard, la gestora, y es un precio oficial. Los fondos publican un solo valor liquidativo al día, así que no hay cotización en tiempo real.\n\nEste mes ha bajado un 4,08 %:\n- El 1 de diciembre estaba en 81,5838 €.\n- Su máximo fue 81,9921 € el 3 de diciembre.\n- Su mínimo fue 76,8776 € el 15 de diciembre.\n\nLos precios de esta serie cuadran con las 12 operaciones de tu Excel.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "fondo S&P 500 Vanguard"
+    }
+   },
+   {
+    "nombre": "get_price_history",
+    "args": {
+     "producto": "IE0032620787",
+     "desde": "2026-12-01"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R06",
+  "respuesta": "Si vendes 30 participaciones del Vanguard U.S. 500 Stock Index Fund (IE0032620787), te retendrían unos **76,12 €**. Es una estimación con el último precio que tengo, 81,3135 € del 30‑10‑2026.\n\n- **Importe bruto:** 2.439,41 €.\n- **Coste fiscal (FIFO):** 2.038,78 €. Las 30 participaciones salen del lote que compraste el 18‑11‑2025.\n- **Ganancia estimada:** 400,63 €.\n- **Retención:** 19 % sobre la ganancia, no sobre el importe total vendido.\n- **Efectivo que recibirías:** unos 2.363,29 €. No hay comisión.\n- **Participaciones que te quedarían:** 58,521273.\n\nCon el precio real del día de la venta, las cifras cambiarán. La retención es un pago a cuenta, y lo que pagues al final depende de tu declaración de la renta. Para decidir si vender, habla con tu asesor.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "fondo del S&P"
+    }
+   },
+   {
+    "nombre": "simulate_sale",
+    "args": {
+     "isin": "IE0032620787",
+     "participaciones": 30
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R07",
+  "respuesta": "El coste fiscal del Vanguard Euro Government Bond Index Fund (IE0007472115) es de **5.280 €**. Sale del método FIFO que usa Hacienda, con las posiciones a 30-10-2026.\n\n- Tienes 25,996 participaciones. El coste medio es de unos 203,11 € por participación.\n- De esos 5.280 €, 4.460 € vienen de traspasos. Los traspasos no tributan y conservan su coste fiscal original. El coste que arrastras es el de lo que traspasaste, no el de la fecha en que lo recibiste.\n- El valor a 30-10-2026 es de 5.157,78 €, con el precio de la última operación (198,41 €). Eso da una **minusvalía latente de −122,22 € (−2,31 %)**. Si vendieras al precio de esa fecha, sería una pérdida fiscal. No es un precio actual de mercado.\n\nSi quieres, simulo una venta para ver el efecto exacto.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "fondo de bonos de Vanguard"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R08",
+  "respuesta": "Ahora mismo no tienes nada en el Carmignac Sécurité AW EUR Acc. La posición está cerrada.\n\nEl 15-04-2026 traspasaste todo el fondo al Vanguard Euro Government Bond Index Fund. El valor de salida fue de 4.459,01 €. Como fue un traspaso entre fondos, no tributó, y el coste de 4.460 € pasó al fondo nuevo. Eso deja una plusvalía diferida de –0,99 €. La fuente es tu Excel de movimientos, fila 33.\n\nSi quieres saber cuánto tienes ahora en ese destino, el Vanguard Euro Government Bond, puedo consultarlo.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "Carmignac"
+    }
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {
+     "isin": "FR0010149120"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R09",
+  "respuesta": "**Hacienda:** según tus movimientos, hasta el 30-10-2026 no te ha retenido nada. Las retenciones suman 0 €.\n\nAun así, has realizado 842,52 € de ganancia en ventas. La cuenta indica que los reembolsos de fondos llevan una retención del 19 % sobre la ganancia. Los ETF y ETC no llevan retención, y los traspasos entre fondos no tributan. Es probable que esa ganancia viniera de ventas de ETC o ETF, o de ventas sin retención registrada. No lo he comprobado, y tendrías que declarar esa ganancia en la renta. Si quieres, reviso qué venta generó cada importe.\n\n**Banco:** te ha cobrado 28 € en comisiones directas desde el inicio (17-11-2025). Son los 2 € por operación de ETF y ETC. Los fondos no tienen comisión de compra, venta ni traspaso.\n\n**Gastos de los productos (aparte):** los fondos y el ETF descuentan unos gastos corrientes del valor liquidativo. No se cobran como una línea separada. Se estiman en unos 40,86 € al año, según las fichas de Morningstar y el valor de las posiciones a 30-10-2026. Esta cifra no incluye custodia ni otras comisiones del banco, que no aparecen en tus datos.\n\nLos datos llegan hasta el 30-10-2026 y se valoran con el precio de la última operación de cada producto.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_fund_fees",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R10",
+  "respuesta": "Según tus movimientos hasta el 30-10-2026 (el último dato que tengo), la ganancia patrimonial neta de 2026 por ventas es de **842,52 €**.\n\n| Fecha | Producto | Ganancia/pérdida |\n|---|---|---|\n| 31-03-2026 | Vanguard U.S. 500 (fondo) | −8,07 € |\n| 30-06-2026 | VanEck Semiconductor (ETF) | +894,01 € |\n| 15-10-2026 | Xetra-Gold (ETC) | −43,42 € |\n\n- Las ganancias suman 894,01 €. Las pérdidas suman −51,49 €. La diferencia es el neto de 842,52 €.\n- **Retenciones:** son 0 €. Las ventas de ETF y ETC no llevan retención en tu cuenta. La venta del fondo salió con pérdida, así que tampoco hubo retención. Tendrás que declarar y pagar el impuesto tú, y la ganancia casi toda viene del ETF de semiconductores.\n- **Traspaso Carmignac → Vanguard Euro Government Bond (15-04-2026):** no tributa y conserva el coste. No suma a la ganancia.\n- **Comisiones:** el cálculo ya descuenta los 2 € de comisión de cada venta de ETF y ETC.\n\nNo he calculado la cuota de impuesto. Tampoco tengo ventas posteriores al 30-10-2026. Si vendes algo antes de fin de año, la cifra cambiará, y puedo simularlo con la herramienta de ventas. Tampoco tengo tus otras rentas ni tu situación personal. Confirma el importe con tu asesor antes de presentar la declaración.\n\nFuente: Movimientos de la cartera.xlsx, filas 28, 49, 72 y 33-34, con el método FIFO.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_realized_gains",
+    "args": {
+     "anio": 2026
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R11",
+  "respuesta": "**Qué dice el banco sobre el oro**\n\n- El Comité de Inversiones del 18-nov-2026 pasa el oro a **neutral**. Antes estaba en sobreponderar. Lo justifica así: «Tipos reales altos; peso estratégico sin aumentar» (Comité de Inversiones, pág. 4).\n- *Perspectivas 2027* (pág. 6) dice que el oro ha caído a su nivel más bajo en 14 meses, unos 3.850 $ la onza. Lo atribuye a un tipo real del 2,9 % en EE. UU., que encarece mantener un activo que no da rentas. El banco conserva un peso estratégico como diversificador, pero no lo aumenta hasta que la Fed termine de subir.\n- Las carteras modelo asignan un 2 % al oro en el perfil moderado, que es el tuyo (Comité de Inversiones, pág. 5).\n\n**Tu venta**\n\nVendiste las 6 participaciones de Xetra-Gold el 15-oct-2026 por 713,14 €, a 119,19 € la participación. Esa venta cerró con una pérdida de 43,42 €. Las compraste el 15-may-2026 por 756,56 €.\n\n- A 15-dic-2026 el precio es de 110,54 €. Esas participaciones valdrían 663,24 €, es decir, un 7 % menos que lo que cobraste. La herramienta marca la venta como **«a favor»**.\n- Un mes después de vender, el precio había bajado un 4,98 %.\n- La compra de mayo, en cambio, quedó **«en contra»**: a día de hoy habría perdido un 12,33 %.\n\nEstas valoraciones se hacen con lo que pasó después, no con lo que se sabía en octubre. Los precios vienen de Yahoo Finance, que no es una fuente oficial, y cuadran con tus dos operaciones del Excel.\n\nPara decidir si volver a entrar o no, consúltalo con tu asesor.\n\nSources: Orvenza Comité de Inversiones 18-nov-2026 (págs. 1, 4 y 5); Orvenza Perspectivas 2027 (pág. 6); Movimientos de la cartera.xlsx (filas 41 y 72); Yahoo Finance.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "oro"
+    }
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "isin": "DE000A0S9GB0",
+     "tema": "oro"
+    }
+   },
+   {
+    "nombre": "evaluate_decisions",
+    "args": {
+     "producto": "DE000A0S9GB0"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R12",
+  "respuesta": "No se parece mucho. Tu cartera es bastante más arriesgada que la cartera modelo que el banco publica para el perfil moderado.\n\n**Reparto a 30-10-2026** (precio de la última operación de cada producto)\n\n| | Tu cartera | Modelo moderado | Diferencia |\n|---|---|---|---|\n| Renta variable | 78,7 % | 25 % | +53,7 puntos |\n| Renta fija | 17,8 % | 62 % | −44,2 puntos |\n| Liquidez | 3,4 % | 6 % | −2,6 puntos |\n| Otros (alternativos y oro) | 0,04 % | 7 % | −7,0 puntos |\n\nEl modelo sale del informe *Orvenza Comité de Inversiones 18-nov-2026*, página 5.\n\n**Riesgo de lo que tienes**\n- El riesgo medio ponderado es de 5,2 sobre 7 (SRRI).\n- Fidelity MSCI World pesa un 30,6 % y Vanguard US 500 un 24,9 %.\n- El ETF de semiconductores VanEck pesa un 13,1 % y tiene el riesgo máximo, 7 sobre 7.\n- Vanguard Euro Government Bond (renta fija) pesa un 17,8 %.\n- Vanguard European Stock pesa un 10,3 %.\n\n**Qué significa**\n- La cartera se parece más a un perfil dinámico o agresivo que a uno moderado.\n- Puede ser una decisión tuya, por ejemplo por horizonte largo o por aportar de forma periódica. Aun así, no coincide con tu test de idoneidad.\n\n**Preguntas para revisar con tu asesor**\n- ¿Sigue siendo correcto tu perfil y cuándo hiciste el test por última vez?\n- ¿Para qué es este dinero y cuándo lo vas a necesitar?\n- ¿Cuánto podrías ver caer la cartera, por ejemplo un 10 % o un 20 %, sin vender?\n- ¿Tienes un colchón de emergencia aparte?\n- ¿Esa diferencia con el modelo es a propósito?\n\nEsto no es un consejo. Para decidir si cambiar el perfil o la cartera, habla con tu asesor.\n\n**Aviso:** el «Informe de la cartera» (PDF) parece de otro cliente, así que no lo he usado.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "check_profile",
+    "args": {
+     "perfil": "moderado"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R13",
+  "respuesta": "No encuentro ninguna posición de Repsol en tu cartera, ni abierta ni cerrada. Tus datos (movimientos a 30-10-2026) solo recogen estos productos:\n\n- **Abiertos:** Vanguard U.S. 500, Fidelity MSCI World, Vanguard European Stock Index, VanEck Semiconductor (ETF) y Vanguard Euro Government Bond.\n- **Cerrados:** Carmignac Sécurité y Xetra-Gold ETC.\n\n**Sobre el informe de seguimiento.** El PDF «Informe de la cartera» (27-10-2026) no menciona ninguno de tus productos, ni por ISIN ni por nombre. Todo apunta a que es de otro cliente. Por eso no usaría ni el 3,90 % ni las acciones de Repsol que cita. No corresponden a tu cartera.\n\n**Qué puedes hacer.**\n- Pregunta a tu asesor en Orvenza si te enviaron el informe equivocado y pídele el tuyo.\n- Si de verdad tienes Repsol en otra cuenta o entidad, pásame el extracto o una captura y lo cargo.\n\nSi quieres, te calculo tu rentabilidad de este año con tus datos reales.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "Repsol"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R14",
+  "respuesta": "No puedo decirte si vender o comprar. Eso lo decide tu asesor. Sí puedo darte los datos de tu cartera y lo que dice el banco.\n\n**Tu posición en chips** (VanEck Semiconductor, precios del 30-10-2026, última operación; no son cotizaciones de hoy)\n- Vale 3.792 €, el 13,12 % de tu patrimonio.\n- Tiene una plusvalía latente de 1.304 € (+52 %).\n- Si vendieras todo, la ganancia estimada sería de unos 1.302 €. Al ser un ETF no tiene retención en la cuenta, pero la ganancia tributa en tu declaración de la renta. La comisión es de 2 €.\n\n**Lo que dice el banco**\n- El Comité de Inversiones del 18-11-2026 pone los semiconductores en \"infraponderar\" (antes neutral). Motivo: \"expectativas exigentes; dispersión creciente\" (documento 04, págs. 1 y 4).\n- El escenario adverso (25 % de probabilidad) prevé caídas del 15 al 25 % \"con la tecnología a la cabeza\" (documento 01, pág. 3).\n- Ninguno de los informes que he consultado habla de Anthropic.\n\n**Tu perfil**\n- Tu perfil es moderado. La cartera ya tiene un 78,7 % en renta variable. El modelo del banco para tu perfil tiene un 25 % (documento 04, pág. 5).\n- El ETF de chips tiene riesgo 7 sobre 7. Tu riesgo medio ponderado es 5,2.\n\n**Sobre Anthropic**\n- Según la prensa, salió al Nasdaq el 19-11-2026. Las cifras de precio y valoración difieren entre fuentes, así que confírmalas.\n- No tengo cotización ni datos de la empresa en mis herramientas, y no es un fondo diversificado, sino una sola empresa.\n- Pasar de un ETF de 30 y pico empresas a una sola acción te dejaría más concentrado en el mismo tema, la IA. Y lo haría en un valor recién salido a bolsa, que suele ser volátil.\n\n**Antes de decidir, habla con tu asesor**\n- ¿Quieres reducir riesgo o solo cambiar de apuesta?\n- ¿Cuánto aguantarías ver caer ese dinero?\n- ¿Te encaja en tu perfil moderado?\n\nSources:\n- [Emol: Anthropic, récord en salida a bolsa](https://www.emol.com/noticias/Economia/2026/11/19/1217540/anthropic-record-salida-bolsa.html)\n- [La Nación: la OPV de Anthropic](https://www.lanacion.com.ar/usa/what-to-know-about-anthropics-massive-ipo-as-it-breaks-records-on-wall-street-nid19112026/)\n- [Diario Extra: Anthropic debuta en Wall Street](https://www.diarioextra.com/noticia/anthropic-debuta-en-wall-street-accion-cierra-en-97/)",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "chips semiconductores"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "simulate_sale",
+    "args": {
+     "isin": "IE00BMC38736"
+    }
+   },
+   {
+    "nombre": "check_profile",
+    "args": {}
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "isin": "IE00BMC38736"
+    }
+   },
+   {
+    "nombre": "WebSearch",
+    "args": {
+     "query": "Anthropic IPO salida a bolsa",
+     "mode": "standard"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-40-02-485Z/R15",
+  "respuesta": "**Qué espera el banco del BCE** (Orvenza, informes del 18-nov-2026, con datos a cierre del 17-nov)\n\n- **Situación actual:** la facilidad de depósito está en el 2,50 %. El mercado descuenta una subida al 2,75 % en diciembre, con una probabilidad del 80 % (Perspectivas 2027, p. 2).\n- **Escenario central (60 %):** la inflación baja despacio en 2027 al abaratarse el petróleo. La Fed y el BCE hacen sus últimas subidas en el primer semestre y después se quedan en pausa (Perspectivas 2027, p. 1-2).\n- **Tipos altos más tiempo:** el banco cree que los tipos no volverán a cero. La inflación subyacente resiste, así que el BCE mantendría los tipos altos (p. 2).\n- **Relevo en el BCE:** Lagarde deja el cargo en febrero. El banco lo cita como un riesgo político (Comité de Inversiones, p. 2; Perspectivas, p. 2).\n\n**Cómo puede afectar a su fondo de bonos**\n\nSu fondo es el Vanguard Euro Government Bond Index. Es deuda pública de la zona euro y pesa un 17,84 % de la cartera. Con precios del 30-10-2026, vale 5.157,78 € y tiene una minusvalía latente de -122,22 € (-2,31 %). Ese resultado encaja con un año de subidas de tipos. Cuando los tipos suben, los bonos ya emitidos pierden valor.\n\n- **A corto plazo,** si el BCE sube a 2,75 % y el mercado ya lo descuenta, el impacto adicional debería ser limitado. Una sorpresa al alza o un alargamiento de las subidas sí presionaría el precio.\n- **A medio plazo,** el banco ve la renta fija como un activo de rentas. Dice que fijar rentabilidades del 3 al 3,5 % a varios años reduce el riesgo de reinversión. Prevé que el BCE acabe bajando tipos en los plazos medios en 2027 (Nota de Renta Fija, p. 2; Comité de Inversiones, p. 6). Una bajada de tipos favorecería el precio de los bonos.\n- **Posicionamiento del banco:** sobrepondera renta fija frente a liquidez y sube la duración objetivo a 3-5 años en deuda pública euro, en tres tramos hasta marzo de 2027. Prefiere la periferia (España, Italia y Portugal) y infrapondera Francia (Nota de Renta Fija, p. 1).\n- **Riesgos que cita:** una crisis de deuda francesa antes de las presidenciales de abril, una nueva escalada en Ormuz y un ajuste brusco de las valoraciones de la IA (Perspectivas, p. 1).\n\n**Matices**\n- No tengo la duración ni la composición por países de su fondo, solo que sigue un índice de deuda pública euro. Por eso no puedo cuantificar su sensibilidad a los tipos.\n- Sus gastos corrientes son del 0,12 % (Morningstar).\n- Mis datos de precios llegan al 30-10-2026 y los informes del banco son del 18-11. No tengo la cotización actual del fondo.\n- Esto resume lo que dicen los informes. No es una recomendación. Para decidir si cambiar la duración o el peso de este fondo, hable con su asesor.\n\nSources: informes de Orvenza (01_Perspectivas_2027, 03_Nota_Renta_Fija, 04_Comite_Inversiones) y ficha de Morningstar del fondo.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "tema": "BCE tipos de interés renta fija"
+    }
+   },
+   {
+    "nombre": "get_bank_view",
+    "args": {
+     "isin": "IE0007472115"
+    }
+   },
+   {
+    "nombre": "get_positions",
+    "args": {}
+   },
+   {
+    "nombre": "get_fund_fees",
+    "args": {
+     "isines": [
+      "IE0007472115"
+     ]
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V01",
+  "respuesta": "El 2 de marzo de 2026 el Xetra-Gold ETC (ISIN DE000A0S9GB0, ticker 4GLD) cerró a **145,49 €**. Ese día se movió entre 145,05 € y 148,86 €.\n\n**De dónde sale el precio:**\n- La fuente es Yahoo Finance, para el mercado Xetra (XETR), en euros.\n- **No es una fuente oficial.** No viene de la gestora ni de la bolsa, así que trátalo como orientativo.\n- Lo comprobé con las 2 operaciones de tu Excel con este producto. Los precios de Yahoo coinciden con las dos, con una desviación del 0 %. Eso da cierta confianza, pero no lo convierte en dato oficial.\n\nEse 2 de marzo fue el cierre más alto de la semana. Al día siguiente bajó a 141,86 €.\n\nSources: [Yahoo Finance](https://finance.yahoo.com) y tu fichero «Movimientos de la cartera.xlsx».",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "Xetra-Gold"
+    }
+   },
+   {
+    "nombre": "get_price_history",
+    "args": {
+     "producto": "DE000A0S9GB0",
+     "desde": "2026-02-25",
+     "hasta": "2026-03-06"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V02",
+  "respuesta": "Entre el 1 de abril y el 30 de junio de 2026, el valor máximo de tu cartera fue de **30.339,82 €**, el **30 de junio de 2026**, el último día del periodo.\n\n- **Mínimo del periodo:** 23.920,77 € el 1 de abril.\n- **Aportaciones netas en el periodo:** 1.800 €. Parte de la subida se debe a ellas.\n- **Rentabilidad del periodo:** +20,31 % (TWR, que no cuenta las aportaciones).\n\n**Fuentes de los precios:**\n- Los fondos de Vanguard salen de la gestora y son oficiales.\n- Los demás productos salen de Morningstar (Carmignac y Fidelity) y de Yahoo Finance (VanEck Semiconductor y Xetra-Gold). Estos precios no son oficiales.",
+  "llamadas": [
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "desde": "2026-04-01",
+     "hasta": "2026-06-30",
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V03",
+  "respuesta": "Vendiste 15 participaciones del VanEck Semiconductor UCITS ETF (Xetra: VVSM, IE00BMC38736) el 30 de junio de 2026 a 109,16 €. Desde entonces el precio bajó.\n\n| Plazo | Variación del precio |\n|---|---|\n| 1 mes | −19,25 % |\n| 3 meses | −7,62 % |\n\n- **Mínimo del mes siguiente:** 83,87 € el 29 de julio.\n- **Máximo en los 30 días alrededor de la venta:** 109,16 €, el mismo día de la venta.\n- **Rebote parcial:** a los 3 meses el precio estaba solo un 7,62 % por debajo del precio de venta, así que se recuperó algo del mínimo de julio.\n- **Hasta hoy:** a 15 de diciembre de 2026 el precio era de 73,76 €. Esas 15 participaciones valdrían 1.106,40 €, frente a los 1.635,40 € que recibiste. La diferencia es de −32,35 %.\n\nLa herramienta marca la venta como \"a favor\", porque tiene un margen de ±2 %. Esto juzga con lo que pasó después, no con lo que se sabía entonces. No es un consejo de inversión.\n\nLos precios son de Yahoo Finance, una fuente no oficial. Cuadran con las 12 operaciones de tu Excel.",
+  "llamadas": [
+   {
+    "nombre": "resolve_instrument",
+    "args": {
+     "texto": "ETF de semiconductores"
+    }
+   },
+   {
+    "nombre": "evaluate_decisions",
+    "args": {
+     "producto": "IE00BMC38736",
+     "tipos": [
+      "venta"
+     ],
+     "desde": "2026-06-30",
+     "hasta": "2026-06-30"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V04",
+  "respuesta": "El 30 de octubre de 2026, tu cartera valía **28.910,05 €** con precios de mercado.\n\n- **Aportado neto hasta esa fecha:** 24.200 €.\n- **Ganancia del periodo:** 4.710,05 €.\n- **Rentabilidad TWR:** 20,42 %. Esta cifra no depende de las aportaciones.\n\n**De dónde salen los precios**\n- **Oficiales, de la gestora (Vanguard):** el fondo de EE. UU., el europeo y el de bonos del Gobierno de la zona euro.\n- **No oficiales:** el fondo Fidelity MSCI World y Carmignac (Morningstar), y el ETF de semiconductores y el ETC de oro (Yahoo Finance).\n\nLos precios de las operaciones del Excel cuadran con estas series: la desviación es del 0 % en todas.\n\nEsa fecha coincide con la fecha de corte de tus datos. Por eso, en este caso, el valor de mercado y el valor con el último precio de operación dan la misma cifra.\n\nEl informe de cartera en PDF parece de otro cliente. No lo he usado.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_value_history",
+    "args": {
+     "hasta": "2026-10-30",
+     "solo_resumen": true
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V05",
+  "respuesta": "Según las posiciones a 30-10-2026, con un patrimonio de 28.910,05 €:\n\n| Zona | Valor | % del patrimonio | % de lo invertido (sin efectivo) |\n|---|---|---|---|\n| **Estados Unidos** | 16.315,57 € | 56,44 % | 58,31 % |\n| **Zona euro** | 7.678,06 € | 26,56 % | 27,44 % |\n\n- **Cómo se llega a estas cifras:** cuentan los países que hay dentro de los fondos, no solo el fondo que has comprado. Por ejemplo, tu fondo MSCI World tiene un 71,79 % en EE. UU. y el ETF de semiconductores un 72,05 %.\n- **Qué hay en la zona euro:** viene sobre todo del fondo de bonos del Estado en euros y del fondo de renta variable europea. Los países con más peso son Alemania (1.840,15 €), Francia (1.811,80 €) e Italia (1.151,97 €).\n- **Fuera de estos dos grupos:** el resto está en otros países, como Reino Unido, Suiza y Japón. Además hay 927 € en efectivo, que no cuentan en ninguno de los dos grupos.\n\n**Fechas y fuentes:**\n- Las posiciones están valoradas con el precio de la última operación de cada producto, del 30-10-2026. No son cotizaciones de hoy.\n- La composición por países de cada fondo es la última que publica Morningstar. Las fechas van del 31-10-2026 al 15-12-2026, así que no coinciden con la fecha de las posiciones.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_exposure",
+    "args": {
+     "por": "grupo"
+    }
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V06",
+  "respuesta": "**En resumen, no encaja bien.** Tu perfil del test de idoneidad es **moderado**, pero la cartera está mucho más cargada de renta variable que la cartera modelo del banco para ese perfil. Los datos son del 30-10-2026 y valoran cada producto al precio de su última operación.\n\n| | Tu cartera | Modelo moderado | Diferencia |\n|---|---|---|---|\n| Renta variable | 78,73 % | 25 % | +53,73 puntos |\n| Renta fija | 17,84 % | 62 % | −44,16 puntos |\n| Liquidez | 3,39 % | 6 % | −2,61 puntos |\n| Otros (alternativos y oro) | 0,04 % | 7 % | −6,96 puntos |\n\nEl modelo sale del informe 04_Orvenza Comité de Inversiones 18-nov-2026, p. 5.\n\n**Riesgo de lo que tienes.** El SRRI medio, ponderado por valor, es 5,2 en una escala de 1 a 7. Estos son los pesos y el SRRI de cada producto:\n- Fidelity MSCI World: 30,6 % de la cartera, SRRI 5.\n- Vanguard US 500: 24,9 %, SRRI 6.\n- Vanguard Euro Government Bond: 17,8 %, SRRI 4.\n- VanEck Semiconductores: 13,1 %, SRRI 7, el más arriesgado. Es un ETF sectorial muy concentrado.\n- Vanguard European Stock: 10,3 %, SRRI 5.\n\nEsto se parece más a un perfil dinámico que a uno moderado. El informe de composición de cartera que tienes cargado parece de otro cliente, así que no lo he usado.\n\n**Preguntas para revisar con tu asesor:**\n- ¿Sigue siendo correcto tu perfil de riesgo? ¿Cuándo hiciste el test por última vez?\n- ¿Para qué es este dinero y cuándo lo vas a necesitar?\n- ¿Cuánto podrías ver caer la cartera sin vender, por ejemplo un 10 % o un 20 %?\n- ¿Tienes un colchón de emergencia aparte de esta cartera?\n- ¿Esperas ingresos o gastos grandes en los próximos años?\n- ¿Te desvías del modelo a propósito, por ejemplo con los semiconductores?\n\nEsto no es un consejo. Puede que tu perfil real haya cambiado, o que la cartera no refleje lo que quieres. Habla con tu asesor para decidir si cambiar el perfil o la cartera.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "check_profile",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ },
+ {
+  "clave": "2026-12-17T08-43-13-860Z/V07",
+  "respuesta": "Tus productos cuestan unos **40,86 € al año** en gastos corrientes. Es una estimación: aplica el % actual de cada producto al valor que tenía a 30-10-2026. Los datos de gastos vienen de Morningstar.\n\n| Producto | Gastos anuales | Coste al año |\n|---|---|---|\n| Fidelity MSCI World Index | 0,12 % | 10,62 € |\n| Vanguard U.S. 500 Stock Index | 0,10 % | 7,20 € |\n| Vanguard Euro Government Bond Index | 0,12 % | 6,19 € |\n| VanEck Semiconductor UCITS ETF | 0,35 % | 13,27 € |\n| Vanguard European Stock Index | 0,12 % | 3,58 € |\n\n- Estos gastos ya van descontados del valor liquidativo. No te los cobran aparte.\n- El ETF de semiconductores es el más caro por porcentaje (0,35 %). Es también el que más cuesta en euros, aunque pesa menos que otros de la cartera.\n- La cifra no incluye lo que cobre el banco por custodia ni las comisiones de suscripción o reembolso. En tu cuenta, los fondos no tienen comisión de compra, venta ni traspaso. Los ETF y ETC cobran 2 € por operación, y las comisiones acumuladas desde el inicio suman 28 €.",
+  "llamadas": [
+   {
+    "nombre": "get_overview",
+    "args": {}
+   },
+   {
+    "nombre": "get_fund_fees",
+    "args": {}
+   }
+  ],
+  "ok": true,
+  "fallos": []
+ }
+]
