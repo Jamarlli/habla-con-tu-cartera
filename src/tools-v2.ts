@@ -1,7 +1,7 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, recortarATamano, valorHistorico } from "./historia.js";
 import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
 import { mercado, precioEn } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
@@ -244,16 +244,22 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const c = ctx.cartera();
       const d = desde && desde > c.primera ? desde : c.primera;
       const hoy = p.hoy();
+      const dmy = (x: string) => x.split("-").reverse().join("-");
+      if (desde && desde > hoy) throw new Error(`La fecha de inicio pedida (${dmy(desde)}) es futura (hoy es ${dmy(hoy)}): todavía no hay precios de ese periodo. Para lo que vale ahora, get_value_history con solo_resumen: true y sin fechas.`);
+      if (hasta && hasta < c.primera) {
+        const captura = c.movs.some((m) => m.fecha === c.primera && m.origen && (m.tipo === "Posición inicial" || m.tipo === "Efectivo inicial"));
+        throw new Error(`La cartera empieza el ${dmy(c.primera)}${captura ? " (captura)" : " (primer movimiento)"}: no hay datos del periodo pedido, que acaba el ${dmy(hasta)}.`);
+      }
       // una fecha futura llega hasta hoy (con el último cierre de cada producto), siempre igual
       const futura = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado de cada producto (precios_a_fecha).`] : [];
       // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
       const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1) < d ? d : masDias(hoy, -1);
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const hi = await historia(c, p, d, h);
-      const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia);
-      const cmp = comparar_con ? await compararCon(c, p, comparar_con, d, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
+      const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia, solo_resumen === true);
+      const cmp = comparar_con ? await compararCon(c, p, comparar_con, hi.baseTwr, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
       const conCmp = cmp ? { ...resumen, comparacion: cmp.comparacion } : resumen;
-      const datos = solo_resumen === true ? conCmp : { ...conCmp, frecuencia: f, puntos, eventos };
+      const datos = solo_resumen === true ? conCmp : recortarATamano({ ...conCmp, frecuencia: f, puntos, eventos }, avisosSerie);
       const soloCuenta = c.nombreCuenta
         ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación, y un producto que también está en otra cuenta, si no tiene precio de mercado, se valora con el de su última operación en esta.`]
         : [];

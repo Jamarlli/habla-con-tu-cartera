@@ -149,6 +149,8 @@ export interface Historia {
   hasta: string;
   /** Valor al cierre del día anterior a `desde`. */
   inicial: number;
+  /** Cierre desde el que cuenta el TWR: el día anterior a `desde` o, si la cartera empieza más tarde, el cierre en que empieza a tener valor. */
+  baseTwr: string;
   diarios: PuntoValor[];
   mercado: Mercado;
   avisos: string[];
@@ -215,12 +217,24 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
   let vPrev = v0;
   let entraPrev = f0.entra;
   let indice = 100;
+  // si al principio no vale nada, el TWR empieza el día en que entra el dinero: desde ese cierre si ese día no se mueve
+  // (una captura valorada al cierre, o efectivo) y, si se mueve, desde el cierre anterior
+  let baseTwr = base;
+  let empezado = v0 > EPS;
+  let fPrev = base;
   const diarios: PuntoValor[] = [];
   for (const f of dias) {
     const fo = fotos.get(ultimaHasta(fechasCambio, f)!)!;
     const v = valorar(f, fo);
     const flujo = fo.entra - entraPrev; // lo que entró (o salió) desde el día anterior, fines de semana incluidos
-    if (vPrev + flujo > EPS) indice *= v.total / (vPrev + flujo);
+    if (vPrev + flujo > EPS) {
+      if (!empezado) {
+        empezado = true;
+        baseTwr = Math.abs(v.total - (vPrev + flujo)) < 0.01 ? f : fPrev;
+      }
+      indice *= v.total / (vPrev + flujo);
+    }
+    fPrev = f;
     diarios.push({
       fecha: f,
       valor_eur: eur(v.total),
@@ -297,7 +311,7 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
         (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""),
     );
   }
-  return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
+  return { desde, hasta, inicial: eur(v0), baseTwr, diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
 }
 
 export type Frecuencia = "diaria" | "semanal" | "mensual";
@@ -358,10 +372,9 @@ export function caidaMaxima(base: { fecha: string; indice_twr: number; valor_eur
 }
 
 /** Rentabilidad de un índice (con su ETF) o de un producto en el mismo periodo que el TWR de la cartera, y la diferencia. */
-export async function compararCon(c: Cartera, precios: Precios, texto: string, desde: string, hasta: string, twrPct: number | null) {
+export async function compararCon(c: Cartera, precios: Precios, texto: string, base: string, hasta: string, twrPct: number | null) {
   const ref = indiceDe(texto);
   if (!ref) throw new Error(`No sé con qué comparar «${texto}»: da el ISIN de un fondo o ETF, o uno de estos índices: ${INDICES.map((i) => i.indice).join(", ")}.`);
-  const base = masDias(desde, -1);
   let serie: Serie | null = null;
   let motivo = "";
   for (const clase of ref.etf ? (["etf"] as Clase[]) : clasesDe(c, ref.isin))
@@ -423,12 +436,12 @@ export function indiceDe(texto: string): { isin: string; indice: string | null; 
 export const TOPE_DIARIOS = 400;
 export const TOPE_EVENTOS = 200;
 
-export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
+export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia, soloResumen = false) {
   const avisos: string[] = [];
   const muestra = muestrear(h.diarios, 60, pedida);
   const { frecuencia } = muestra;
   let { puntos } = muestra;
-  if (puntos.length > TOPE_DIARIOS) {
+  if (puntos.length > TOPE_DIARIOS && !soloResumen) {
     avisos.push(`La serie diaria tiene ${puntos.length} puntos: solo van los ${TOPE_DIARIOS} últimos (desde el ${fmtFecha(puntos[puntos.length - TOPE_DIARIOS].fecha)}). Para ver el resto, acorta el periodo con desde y hasta, o pide frecuencia semanal o mensual. El resumen es del periodo entero.`);
     puntos = puntos.slice(-TOPE_DIARIOS);
   }
@@ -451,14 +464,14 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
     );
   }
   const base = masDias(h.desde, -1);
-  // días hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
+  // días del TWR: desde su cierre base hasta la fecha real de los precios (una fecha futura o un fin de semana no alargan el periodo)
   const fin = h.preciosAFecha && ult && h.preciosAFecha < ult.fecha ? h.preciosAFecha : ult?.fecha;
-  const dias = fin ? Math.round((Date.parse(fin) - Date.parse(base)) / 86400_000) : 0;
+  const dias = fin && fin > h.baseTwr ? Math.round((Date.parse(fin) - Date.parse(h.baseTwr)) / 86400_000) : 0;
   const twr = ult ? ult.indice_twr / 100 - 1 : null;
   const todos = c.movs
     // la entrada de un traspaso ya sale con su salida; la que viene de otra entidad sí se muestra
     .filter((m) => m.fecha >= h.desde && m.fecha <= h.hasta && m.divisa === "EUR" && !(m.tipo === "Traspaso entrada" && c.final.traspasos.some((t) => t.destinos.some((d) => d.fila === m.fila))));
-  if (todos.length > TOPE_EVENTOS) avisos.push(`Hay ${todos.length} movimientos en el periodo: en eventos van los ${TOPE_EVENTOS} más recientes. Para los anteriores, acorta el periodo o usa get_transactions.`);
+  if (todos.length > TOPE_EVENTOS && !soloResumen) avisos.push(`Hay ${todos.length} movimientos en el periodo: en eventos van los ${TOPE_EVENTOS} más recientes. Para los anteriores, acorta el periodo o usa get_transactions.`);
   const eventos = todos
     .slice(-TOPE_EVENTOS)
     .map((m) => {
@@ -501,6 +514,41 @@ export function valorHistorico(c: Cartera, h: Historia, pedida?: Frecuencia) {
     eventos,
     avisos,
   };
+}
+
+/** Tope de la respuesta con la serie (JSON con sangría de 1, como la envía el servidor): cabe holgada en los 25.000 tokens de salida de Claude Code. */
+export const TOPE_CARACTERES = 45_000;
+
+/**
+ * Si la serie no cabe: primero fuera los movimientos (están en get_transactions) y, si aún no cabe, solo los puntos más recientes.
+ * Añade a `avisos` lo que se ha quitado (y quita el aviso del tope de 400 puntos, que ya no vale).
+ */
+export function recortarATamano<T extends { puntos: { fecha: string }[]; eventos?: unknown[] }>(datos: T, avisos: string[], tope = TOPE_CARACTERES): T {
+  const largo = (x: unknown) => JSON.stringify(x, null, 1).length;
+  if (largo(datos) <= tope) return datos;
+  let out = datos;
+  if (datos.eventos?.length) {
+    const { eventos, ...resto } = datos;
+    out = resto as T;
+    let movs = eventos.length;
+    for (let i = avisos.length - 1; i >= 0; i--) if (avisos[i].startsWith(`Hay `) && avisos[i].includes(`en eventos van`)) movs = Number(avisos.splice(i, 1)[0].match(/^Hay (\d+)/)![1]);
+    avisos.push(`Para que la respuesta no sea demasiado larga, no van los ${movs} movimientos del periodo (eventos): pídelos con get_transactions.`);
+  }
+  const n = out.puntos.length;
+  const total = largo(out);
+  if (total > tope && n > 1) {
+    const porPunto = largo(out.puntos) / n;
+    const k = Math.max(1, Math.min(n - 1, Math.floor((tope - (total - largo(out.puntos))) / porPunto)));
+    const puntos = out.puntos.slice(-k);
+    // si ya se había quedado en 400, la serie entera es la que decía ese aviso
+    let todos = n;
+    for (let i = avisos.length - 1; i >= 0; i--) if (avisos[i].startsWith(`La serie diaria tiene `)) todos = Number(avisos.splice(i, 1)[0].match(/^La serie diaria tiene (\d+)/)![1]);
+    avisos.push(
+      `La serie tiene ${todos} puntos y no cabe entera en la respuesta: solo van los ${k} últimos (desde el ${fmtFecha(puntos[0].fecha)}). Para ver el resto, acorta el periodo con desde y hasta, o pide frecuencia semanal o mensual. El resumen es del periodo entero.`,
+    );
+    out = { ...out, puntos };
+  }
+  return out;
 }
 
 export type Veredicto = "a favor" | "en contra" | "neutro" | "sin juzgar";
