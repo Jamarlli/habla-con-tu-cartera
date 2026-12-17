@@ -30,7 +30,7 @@ Lo hice para el reto «Habla con tu cartera» de GPTadvisor. El material del ret
 
 Pregúntale a un asistente cuánto has ganado con tu cartera y te dará una cifra. Puede que cuadre, o puede que haya sumado mal, que use un precio de hace meses o que mezcle un informe del banco que no es tuyo. Desde fuera no se distingue.
 
-Aquí las cuentas las hacen las herramientas, y las cifras del reto se comparan con un cálculo independiente en Python ([`test/oraculo.py`](test/oraculo.py)).
+Aquí las cuentas las hacen las herramientas, y las cifras del reto se comparan con un segundo cálculo, escrito aparte en Python ([`test/oraculo.py`](test/oraculo.py)).
 
 Funciona con el asistente que ya usas, no con uno nuevo.
 
@@ -189,7 +189,7 @@ Todo esto se ha hecho de verdad el 17-12-2026, sobre el código de este reposito
 | Qué | Cómo | Resultado |
 |---|---|---|
 | Tests | `npm test` (vitest), sin red: Excel sintéticos con los casos raros, y precios con respuestas de la forma de las reales | 726 tests en 23 ficheros, todos en verde |
-| Cifras del reto frente a un cálculo independiente | [`test/oraculo.py`](test/oraculo.py) recalcula el reto en Python con `Decimal` y deja el resultado en `test/fixtures/esperado-reto.json`; los tests comparan con él | Al volver a ejecutarlo, el fichero sale idéntico (ganancia de 4.710,05 € en 347 días) |
+| Cifras del reto frente a un segundo cálculo | [`test/oraculo.py`](test/oraculo.py) recalcula el reto en Python con `Decimal` y deja el resultado en `test/fixtures/esperado-reto.json`; los tests comparan con él | Al volver a ejecutarlo, el fichero sale idéntico (ganancia de 4.710,05 € en 347 días) |
 | Tipos | `tsc --noEmit` | Sin errores |
 | Servidor por stdio | [`scripts/humo.ts`](scripts/humo.ts) `stdio`: el cliente MCP oficial arranca el servidor vacío, comprueba que ofrece las 22 herramientas y llama a 21 (todas menos `find_files`, que mira tus carpetas), con carga y borrado | Todo bien, desde el código fuente y desde `dist/` (lo que instala `npx`) |
 | Servidor público por HTTP | `scripts/humo.ts http https://habla-con-tu-cartera.jamarlli.workers.dev/mcp` | 19 herramientas, todas responden; `load_positions` y `clear_data` dan error porque la URL pública no guarda nada; `GET /mcp` da 405 |
@@ -200,7 +200,7 @@ Todo esto se ha hecho de verdad el 17-12-2026, sobre el código de este reposito
 | Preguntas a un modelo de verdad | [`evals/`](evals): Claude conectado solo a este servidor; se comprueban las cifras, que ninguna salga de la nada y que las citas existan | 25 de 31 en `propias.yaml`, 11 de 15 en `reservadas.yaml`, 7 de 7 en `v2.yaml` y 5 de 6 en `vacio.yaml`. Los resultados se guardan en `evals/resultados/`, que no se sube al repo |
 | Claude web, ChatGPT y Gemini CLI | Los esquemas pasan [`test/clientes.test.ts`](test/clientes.test.ts) | Sin prueba guardada de una conversación real |
 
-Las preguntas de `evals/reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. El corrector marca como fallo cualquier cifra de la respuesta que no salga de una herramienta, aunque sea correcta.
+Las preguntas de `evals/reservadas.yaml` las escribió alguien que no vio el código. A ciegas salieron 8 de 15; después se leyeron para arreglar los fallos, así que el 11 de 15 de arriba ya no es a ciegas. El corrector marca como fallo cualquier cifra de la respuesta que no salga de una herramienta, aunque sea correcta.
 
 ## Límites
 
@@ -324,7 +324,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 <details>
 <summary><strong>Cómo está comprobado, en detalle</strong></summary>
 
-- `npm test`: las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`, que se ejecuta a mano con `python -I test/oraculo.py` cuando cambian los datos; necesita `pip install openpyxl`). Además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: las cifras del reto se comparan con un segundo cálculo, escrito aparte en Python con `Decimal` (`test/oraculo.py`, que se ejecuta a mano con `python -I test/oraculo.py` cuando cambian los datos; necesita `pip install openpyxl`). Además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, comprueba que se ofrecen las 22 herramientas (19 por HTTP, donde no están las que leen el ordenador del cliente) y llama a todas menos `find_files`. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado. Con `HUMO_BIN=dist/mcp-stdio.js` prueba lo compilado.
 - `scripts/llamar.ts`: llama a una herramienta con los argumentos que quieras y escribe su JSON (`stdio` o una URL).
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
