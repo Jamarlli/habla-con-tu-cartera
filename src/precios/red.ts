@@ -8,6 +8,9 @@ export const NAVEGADOR = {
   "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
 };
 
+/** La fuente no ha respondido (red caída, tiempo agotado, bloqueo o error del servidor): puede ir bien si se vuelve a intentar. */
+export class SinRespuesta extends Error {}
+
 export class Red {
   private activas = 0;
   private cola: (() => void)[] = [];
@@ -57,15 +60,18 @@ export class Red {
   }
 
   async texto(url: string, init: RequestInit = {}): Promise<string> {
-    if (!this.quedaTiempo()) throw new Error("se acabó el tiempo de esta consulta");
-    if (this.opciones.maxPeticiones !== undefined && this.peticiones >= this.opciones.maxPeticiones) throw new Error("demasiadas peticiones en una consulta");
+    if (!this.quedaTiempo()) throw new SinRespuesta("se acabó el tiempo de esta consulta");
+    if (this.opciones.maxPeticiones !== undefined && this.peticiones >= this.opciones.maxPeticiones) throw new SinRespuesta("demasiadas peticiones en una consulta");
     this.peticiones++;
     await this.turno();
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), this.opciones.porPeticionMs ?? 8_000);
     try {
-      const r = await this.f(url, { ...init, headers: { ...NAVEGADOR, ...(init.headers as Record<string, string>) }, signal: ctl.signal });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const r = await this.f(url, { ...init, headers: { ...NAVEGADOR, ...(init.headers as Record<string, string>) }, signal: ctl.signal }).catch((e) => {
+        throw new SinRespuesta(ctl.signal.aborted ? "no responde a tiempo" : `sin conexión (${(e as Error).message})`);
+      });
+      // 404 y parecidos: la fuente responde que no lo tiene; 403, 429 y 5xx: no ha respondido bien
+      if (!r.ok) throw r.status === 403 || r.status === 429 || r.status >= 500 ? new SinRespuesta(`HTTP ${r.status}`) : new Error(`HTTP ${r.status}`);
       return await r.text();
     } finally {
       clearTimeout(t);

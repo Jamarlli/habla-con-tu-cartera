@@ -1,10 +1,10 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { clasesDe, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
-import type { Clase, Precios, Serie } from "./precios/index.js";
+import { SinPrecios, type Clase, type Precios, type Serie } from "./precios/index.js";
 import { ficheroCaptura, totalesCaptura, type Captura } from "./core/capturas.js";
 import type { Fuente, Resultado } from "./core/types.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
@@ -131,21 +131,33 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) throw new Error(`«${producto}» no es un ISIN ni un producto de la cartera.`);
       const enCartera = c.final.productos.has(isin);
       const ops = enCartera ? operaciones(c, isin) : [];
-      const h = hasta ?? masDias(p.hoy(), -1);
+      const hoy = p.hoy();
+      const avisosFecha = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado.`] : [];
+      const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1);
       const d = desde ?? (ops.length ? ops.map((o) => o.fecha).sort()[0] : masDias(h, -365));
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const base = instrumento(c, isin);
-      const clases: Clase[] = tipo ? [tipo] : clasesDe(c, isin);
+      // con un tipo dado que no es el suyo (un ETF pedido como fondo), se prueban también los otros
+      const clases: Clase[] = tipo ? [tipo, ...(["fondo", "etf", "accion"] as Clase[]).filter((x) => x !== tipo)] : clasesDe(c, isin);
       let s: Serie | null = null;
+      let clase: Clase | null = null;
       const errores: string[] = [];
-      for (const clase of clases) {
+      let sinRespuesta: string | null = null;
+      for (const k of clases) {
         try {
-          s = await p.serie({ ...base, clase, mercado: mercado?.toUpperCase() ?? base.mercado }, d, h, ops);
+          s = await p.serie({ ...base, clase: k, mercado: mercado?.toUpperCase() ?? base.mercado }, d, h, ops);
+          clase = k;
           break;
         } catch (e) {
           errores.push((e as Error).message);
+          if (e instanceof SinPrecios && e.sinRespuesta) {
+            sinRespuesta ??= e.message;
+            if (tipo) break; // no ha respondido: probar otro tipo no aclara nada
+          }
         }
       }
+      if (sinRespuesta) errores.push(sinRespuesta); // el motivo que se da: vale la pena volver a intentarlo
+      if (s && tipo && clase !== tipo) avisosFecha.push(`No se encuentra como ${tipo}; sale como ${clase}.`);
       const ultima = c.final.precios.get(isin);
       if (!s && enCartera && ultima)
         // sin ninguna fuente, el precio de la última operación, dicho así
@@ -158,10 +170,12 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       if (!s) throw new Error(errores[errores.length - 1] ?? `No hay precios de ${isin}.`);
       if (!s.puntos.length) throw new Error(`${s.fuente} no tiene precios de ${isin} entre el ${d} y el ${h}.`);
       const { puntos, frecuencia } = muestrear(s.puntos);
+      const nombre = c.final.productos.get(isin) ?? c.ficha(isin)?.nombre ?? (await p.fichaMs(isin, clase!, s.mercado).catch(() => null))?.nombre ?? null;
+      const esEtc = clase === "etc" || base.clase === "etc" || /\bETC\b/i.test(nombre ?? "");
       return res(
         {
           isin,
-          producto: c.final.productos.get(isin) ?? c.ficha(isin)?.nombre ?? null,
+          producto: nombre,
           fuente: s.fuente,
           oficial: s.oficial,
           marca: s.marca,
@@ -175,7 +189,7 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
         },
         [fuenteWeb(s), ...(enCartera && c.fichero ? [c.fuenteExcel()] : [])],
         s.puntos[s.puntos.length - 1].fecha,
-        [...s.avisos, AVISO_FUENTES],
+        [...avisosFecha, ...s.avisos, ...(esEtc ? ["Es el precio de una participación del ETC (cada una equivale a una cantidad fija del metal), no el de una onza."] : []), AVISO_FUENTES],
       );
     },
   },
@@ -183,31 +197,40 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     nombre: "get_value_history",
     titulo: "Evolución del valor de la cartera",
     descripcion:
-      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
+      "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo (solo el valor más bajo), la caída máxima del TWR (el peor momento), la rentabilidad anual si el periodo dura un año o más y los movimientos. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
     esquema: {
       desde: fecha.optional(),
       hasta: fecha.optional(),
       frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
       solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, valor de cada posición, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
       cuenta: z.string().optional().describe("Si pregunta por una sola cuenta o bróker: su nombre, tal como sale en nombres_de_cuenta de get_overview. Sin cuenta, toda la cartera."),
+      comparar_con: z
+        .string()
+        .optional()
+        .describe("Para compararla con un índice: «MSCI World», «S&P 500», «Euro Stoxx 50», «Nasdaq 100», «MSCI ACWI», «FTSE All-World» o «emergentes» (se mide con un ETF que lo replica), o el ISIN de un fondo o ETF. Da su rentabilidad en el mismo periodo y la diferencia con el TWR de la cartera."),
     },
     anotaciones: { readOnlyHint: true, openWorldHint: true },
     conDatos: true,
-    ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen }) => {
+    ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen, comparar_con }) => {
       const p = precios(ctx);
       // con cuenta, ejecutarV2 ya da la cartera de esa cuenta sola
       const c = ctx.cartera();
       const d = desde && desde > c.primera ? desde : c.primera;
+      const hoy = p.hoy();
+      // una fecha futura llega hasta hoy (con el último cierre de cada producto), siempre igual
+      const futura = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado de cada producto (precios_a_fecha).`] : [];
       // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
-      const h = hasta ?? (masDias(p.hoy(), -1) < d ? d : masDias(p.hoy(), -1));
+      const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1) < d ? d : masDias(hoy, -1);
       if (d > h) throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
       const hi = await historia(c, p, d, h);
-      const { puntos, eventos, frecuencia: f, ...resumen } = valorHistorico(c, hi, frecuencia);
-      const datos = solo_resumen === true ? resumen : { ...resumen, frecuencia: f, puntos, eventos };
+      const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia);
+      const cmp = comparar_con ? await compararCon(c, p, comparar_con, d, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
+      const conCmp = cmp ? { ...resumen, comparacion: cmp.comparacion } : resumen;
+      const datos = solo_resumen === true ? conCmp : { ...conCmp, frecuencia: f, puntos, eventos };
       const soloCuenta = c.nombreCuenta
         ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación, y un producto que también está en otra cuenta, si no tiene precio de mercado, se valora con el de su última operación en esta.`]
         : [];
-      return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...soloCuenta, ...hi.avisos, AVISO_FUENTES]);
+      return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb), ...(cmp?.serie ? [fuenteWeb(cmp.serie)] : [])], h, [...soloCuenta, ...futura, ...avisosSerie, ...hi.avisos, AVISO_FUENTES]);
     },
   },
   {
