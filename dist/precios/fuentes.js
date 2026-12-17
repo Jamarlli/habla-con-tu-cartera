@@ -90,6 +90,20 @@ export async function morningstar(red, f, fondo, desde, hasta) {
 }
 /** Clave pública con la que Morningstar sirve la ficha completa (la de los precios devuelve una lista vacía). */
 const MS_CLAVE_FICHA = "klr5zyak8x";
+/** Sectores de Morningstar (Global Stock Sector). */
+const SECTORES = {
+    "101": "Materiales básicos",
+    "102": "Consumo cíclico",
+    "103": "Servicios financieros",
+    "104": "Inmobiliario",
+    "205": "Consumo defensivo",
+    "206": "Salud",
+    "207": "Servicios públicos",
+    "308": "Comunicaciones",
+    "309": "Energía",
+    "310": "Industria",
+    "311": "Tecnología",
+};
 const dia10 = (s) => (typeof s === "string" && s.length >= 10 ? s.slice(0, 10) : null);
 const nums = (bv = []) => bv.filter((v) => Number.isFinite(v.Value) && v.Value !== 0);
 export async function morningstarCartera(red, secId) {
@@ -109,6 +123,16 @@ export async function morningstarCartera(red, secId) {
     const parte = (t) => nums(p?.CountryExposure?.find((c) => c.Type === t && c.SalePosition === "N")?.BreakdownValues)
         .filter((v) => v.Value > 0)
         .map((v) => [v.Type, v.Value]);
+    const sectores = nums(p?.GlobalStockSectorBreakdown?.find((c) => c.SalePosition === "N")?.BreakdownValues)
+        .filter((v) => v.Value > 0 && SECTORES[v.Type])
+        .map((v) => [SECTORES[v.Type], v.Value]);
+    const bonos = new Map();
+    for (const h of Array.isArray(p?.PortfolioHoldings) ? p.PortfolioHoldings : []) {
+        const moneda = h?.LocalCurrencyCode ?? h?.CurrencyId;
+        // solo bonos (B, BT, TP…): ni acciones (E), ni derivados, ni liquidez
+        if (typeof moneda === "string" && /^(B|BT|TP|BD|BC)$/.test(h.DetailHoldingTypeId) && Number(h.Weighting) > 0)
+            bonos.set(moneda, (bonos.get(moneda) ?? 0) + Number(h.Weighting));
+    }
     const rango = (o) => (Number.isFinite(o?.Rank) ? Number(o.Rank) : null);
     const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
     return {
@@ -121,6 +145,8 @@ export async function morningstarCartera(red, secId) {
         sri: Number.isFinite(x.KID?.SRI) ? Number(x.KID.SRI) : null,
         gastos: num(x.OngoingCharge) ?? num(x.TotalExpenseRatio),
         gestion: num(x.ManagementFee),
+        sectores,
+        bonos: [...bonos],
     };
 }
 /** Yahoo da el cierre ajustado por desdoblamientos: se deshace con los desdoblamientos que trae. Peniques (GBp) a libras. */

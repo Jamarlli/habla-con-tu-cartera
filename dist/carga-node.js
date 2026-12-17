@@ -36,7 +36,19 @@ export async function cargarCarpeta(dir, espacio = false) {
     if (!xlsx.length && !espacio)
         throw new Error(`No hay ningún Excel o CSV de movimientos en ${dir}.`);
     // varios ficheros de movimientos (uno por banco o bróker): el primero por nombre es el principal
-    const hojas = xlsx.sort().map((f) => leerExcel(readFileSync(f), rel(dir, f)));
+    // un fichero que no se puede leer se deja fuera con un aviso: no tumba los demás
+    const avisos = [];
+    const hojas = xlsx.sort().flatMap((f) => {
+        try {
+            return [leerExcel(readFileSync(f), rel(dir, f))];
+        }
+        catch (e) {
+            avisos.push(`No se ha podido leer ${e.message.replace(/\.$/, "")}; se deja fuera.`);
+            return [];
+        }
+    });
+    if (!hojas.length && !espacio && !ficheros.some((f) => /\.pdf$/i.test(f)))
+        throw new Error(avisos.join(" "));
     const base = hojas.length
         ? { ...hojas[0], cuenta: hojas.find((h) => h.cuenta)?.cuenta ?? null, ...(hojas.length > 1 ? { otrosMovimientos: hojas.slice(1).map((h) => h.movimientos) } : {}) }
         : { cuenta: null };
@@ -47,11 +59,12 @@ export async function cargarCarpeta(dir, espacio = false) {
         }
         catch (err) {
             console.error(`habla-con-tu-cartera: no se puede leer ${rel(dir, f)} (${err.message}); se deja fuera.`);
+            avisos.push(`No se ha podido leer ${err.message.replace(/\.$/, "")}; se deja fuera.`);
         }
     }
     let manifiesto;
     const m = join(dir, "cartera.json");
     if (existsSync(m))
         manifiesto = JSON.parse(readFileSync(m, "utf8"));
-    return { ...base, documentos, manifiesto, ...(espacio ? { capturas } : {}) };
+    return { ...base, documentos, manifiesto, ...(espacio ? { capturas } : {}), ...(avisos.length ? { avisos } : {}) };
 }

@@ -181,7 +181,7 @@ function prepararHoja(movsTodos, hasta, ultima, lotes) {
     const avisos = [];
     const otrasDivisas = movsTodos.filter((m) => m.divisa !== "EUR");
     if (otrasDivisas.length) {
-        avisos.push(`Hay ${otrasDivisas.length} movimientos en otra divisa (filas ${otrasDivisas.map((m) => m.fila).join(", ")}); se excluyen de todos los cálculos porque no se convierten divisas.`);
+        avisos.push(`ATENCIÓN, valoración incompleta: hay ${otrasDivisas.length} movimientos en otra divisa sin tipo de cambio (filas ${otrasDivisas.map((m) => m.fila).join(", ")}) y se excluyen de todos los cálculos. El patrimonio, el efectivo, las posiciones y la rentabilidad no los incluyen: no los des como el total de la cartera. Para incluirlos, el fichero necesita una columna con el tipo de cambio o con el importe en euros.`);
     }
     const enEur = movsTodos.filter((m) => m.divisa === "EUR");
     // Las comprobaciones de la hoja (orden, saldos, traspasos) solo miran el Excel, no las capturas.
@@ -327,7 +327,7 @@ function prepararHoja(movsTodos, hasta, ultima, lotes) {
                 e.retenciones += m.retencion;
                 const { q, consumos, falta } = sacar(m);
                 if (falta) {
-                    avisos.push(`Fila ${m.fila}: se venden ${q} participaciones de ${m.producto} pero solo había ${q - falta}; la ganancia se calcula sobre las que había.`);
+                    avisos.push(`Fila ${m.fila}: se venden ${q} participaciones de ${m.producto} pero solo había ${q - falta}; la ganancia se calcula sobre las que había. Puede faltar historia (compras de antes de lo que cubre el fichero) o ser una venta en corto: pregunta al cliente.`);
                 }
                 const coste = suma(consumos.map((c) => c.coste));
                 e.ventas.push({

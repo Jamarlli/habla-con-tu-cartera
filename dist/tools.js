@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { ExtractoEfectivo, aFecha, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
+import { ExtractoEfectivo, aFecha, combinarDegiro, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso } from "./core/ledger.js";
-import { rentabilidad } from "./core/rentabilidad.js";
-import { Biblioteca } from "./core/documentos.js";
+import { aMercado, rentabilidad } from "./core/rentabilidad.js";
+import { Biblioteca, ampliar, enIngles, tokens } from "./core/documentos.js";
 import { coherencia } from "./core/coherencia.js";
-import { puntuar, tipoPorNombre } from "./core/catalogo.js";
+import { parecido, tipoPorNombre } from "./core/catalogo.js";
 import { movimientosDeCapturas, totalesCaptura } from "./core/capturas.js";
+import { esCotizado, irpfAhorro, perdidaNoComputable, SUPUESTOS_IRPF } from "./core/fiscal.js";
 import { TIPOS } from "./core/types.js";
 /** Primera fila de los demás ficheros de movimientos (por encima de las de las capturas). */
 export const FILA_OTRO = 10_000_000;
@@ -15,7 +16,7 @@ const q6 = (x) => Math.round(x * 1e6) / 1e6;
 const fmt = (f) => f.split("-").reverse().join("-");
 export const REGLAS = "Reglas: toda cifra sobre la cartera tiene que salir de una herramienta: antes de sumar, restar o calcular, busca la herramienta que la da (pide el dato, no lo calcules entre cifras de dos herramientas). " +
     'Si aun así das una cifra o un dato que no sale de ninguna herramienta (una cuenta tuya, algo de internet o de lo que sabes), dilo en la misma frase: "esto lo he calculado yo", "según [web], no de tus datos", "es conocimiento general". ' +
-    "Di siempre la fecha de los precios. get_positions, get_performance y las demás valoran con el precio de la última operación de cada producto (a la fecha de los datos); para precios de mercado de otro día o de hoy usa get_price_history o get_value_history, y di de qué fuente salen y si es oficial. " +
+    "Di siempre la fecha de los precios, de qué fuente salen y si es oficial. get_positions, get_performance, simulate_sale, get_value_history y get_price_history valoran con el cierre de mercado (si no lo hay, con el precio de la última operación, y lo dicen); las demás, con el precio de la última operación de cada producto (a la fecha de los datos). " +
     "Si ninguna herramienta da un dato de la cartera, di que no lo tienes. " +
     "No des consejo personal de comprar o vender: explica lo que dicen los informes del banco, citando documento y página, y remite a su asesor.";
 export const INSTRUCCIONES = `Eres el asistente de un cliente que quiere entender su cartera de inversión.
@@ -23,11 +24,14 @@ Tienes herramientas que leen sus movimientos (Excel o CSV) y los informes del ba
 Empieza llamando a get_overview: te dice qué datos hay, de qué fecha son y qué avisos hay (por ejemplo, documentos que no son de este cliente).
 Si no hay datos, pide al cliente sus ficheros (la ruta del Excel o CSV de movimientos y de los PDF en su ordenador, para load_files: un fichero adjunto al chat no llega al servidor; si no sabe la ruta, find_files los busca en Descargas, Escritorio y Documentos) o una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions). Para probar sin datos propios, load_example.
 Si el cliente tiene un certificado o extracto de posiciones (ISIN, participaciones y valor a una fecha), léelo, enséñale lo leído y, cuando lo confirme, cárgalo con load_positions; después, para lo que vale hoy, get_value_history con solo_resumen: true. No calcules valores con tus propios scripts.
-Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes), get_fund_fees.
-Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
-Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado de get_value_history con solo_resumen: true, diciendo la fecha de cada una. Si dices cuánto ha cambiado entre las dos, da resumen.a_fecha_de_los_datos.cambio_hasta_el_final_eur; no restes tú.
+Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…), divisas o sectores (tecnología, salud…) está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes) y lo que paga al año en comisiones (fondos y cuenta, con el total), get_fund_fees.
+Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions. Para el peor momento, resumen.caida_maxima de get_value_history (el mínimo es solo el valor más bajo en euros); para compararla con un índice, get_value_history con comparar_con («MSCI World», «S&P 500»…), diciendo que el índice se mide con un ETF que lo replica. Si precios_de_mercado no es «todos», dilo y no des rentabilidades ni ganancias de esa respuesta.
+Para «qué rentabilidad llevo», rentabilidad_twr_pct de get_performance; para «cuánto ha rendido mi dinero», su TIR (que_cifra_dar lo explica).
+Si pregunta cuánto pagaría a Hacienda o cuánto le quedaría si vende, simulate_sale (con isin «todo» para toda la cartera): da la retención y una cuota de IRPF orientativa con sus supuestos; dilos. Para lo ya vendido en un año, get_realized_gains con anio.
+Si preguntan cuánto vale la cartera ahora o cuánto ha ganado con cada producto, get_positions con la fecha de hoy: valora las posiciones de la fecha de los datos al último cierre; di la fecha de los datos y la de los precios. Si dices cuánto ha cambiado desde la fecha de los datos, da resumen.a_fecha_de_los_datos.cambio_hasta_el_final_eur de get_value_history; no restes tú.
 Si pregunta por una sola cuenta o bróker, get_value_history con cuenta (los nombres están en nombres_de_cuenta de get_overview).
-Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
+Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro», «el de EE. UU.») usa resolve_instrument; si un candidato trae no_coincide, pregunta al cliente antes de darlo por ese producto.
+Si un aviso empieza por «ATENCIÓN, valoración incompleta», no des el patrimonio ni la rentabilidad como el total de la cartera: di que faltan movimientos en otra divisa.
 ${REGLAS}
 Responde en el idioma del cliente, claro y breve, con las cifras redondeadas como las da la herramienta y diciendo de dónde salen.`;
 export class Cartera {
@@ -63,15 +67,18 @@ export class Cartera {
             .map((d) => coherencia(d.id, this.bib.textoDe(d.id), this.productosVistos)));
     }
     get avisosCarga() {
-        return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion)];
+        return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion), ...this.bib.avisos];
     }
     /** comoSecundario: la hoja principal se trata como un fichero de los «otros» (sin saldo por fila y con su nombre en los avisos). */
     constructor(datos, cat, opciones = {}) {
+        datos = combinarDegiro(datos);
         this.datos = datos;
         let lectura = { movimientos: [], avisos: [] };
         try {
             if (datos.movimientos)
                 lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato);
+            if (Array.isArray(datos.movimientos?.avisos))
+                lectura.avisos.unshift(...datos.movimientos.avisos.map(String));
             if (opciones.comoSecundario)
                 lectura.movimientos = lectura.movimientos.map((m) => ({ ...m, saldoHoja: null }));
         }
@@ -81,7 +88,9 @@ export class Cartera {
             throw e;
         }
         if (datos.movimientos && !lectura.movimientos.length)
-            throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
+            throw new Error(`${datos.movimientos.fichero}: ${datos.movimientos.filas.length ? "no tiene ningún movimiento válido" : "solo tiene la cabecera, sin ningún movimiento"}.`);
+        if (Array.isArray(datos.avisos))
+            lectura.avisos.push(...datos.avisos.map(String));
         // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
         this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
         if (this.otros.length || opciones.comoSecundario)
@@ -90,6 +99,8 @@ export class Cartera {
             let l;
             try {
                 l = leerMovimientos(h.filas, h.filaCabecera, h.formato);
+                if (Array.isArray(h.avisos))
+                    l.avisos.unshift(...h.avisos.map(String));
             }
             catch (e) {
                 if (e instanceof ExtractoEfectivo)
@@ -97,7 +108,7 @@ export class Cartera {
                 throw e;
             }
             if (!l.movimientos.length)
-                throw new Error(`${h.fichero} no tiene ningún movimiento válido.`);
+                throw new Error(`${h.fichero}: ${h.filas.length ? "no tiene ningún movimiento válido" : "solo tiene la cabecera, sin ningún movimiento"}.`);
             const k = i + 1;
             lectura.movimientos.push(...l.movimientos.map((m) => ({ ...m, fila: m.fila + FILA_OTRO * k, hoja: k, saldoHoja: null })));
             lectura.avisos.push(...l.avisos.map((a) => `${h.fichero}: ${a}`));
@@ -105,12 +116,15 @@ export class Cartera {
         const deCapturas = movimientosDeCapturas(datos.capturas ?? []);
         for (const m of deCapturas)
             this.origenDeFila.set(m.fila, m.origen);
-        for (const k of datos.capturas ?? [])
+        for (const k of datos.capturas ?? []) {
+            if (Array.isArray(k.avisos))
+                lectura.avisos.push(...k.avisos.map((a) => `Captura de ${k.cuenta} del ${k.fecha}: ${a}`));
             for (const p of k.posiciones) {
                 this.deCaptura.set(p.isin, { tipo: p.tipo && { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" }[p.tipo], mercado: p.mercado });
                 this.avisosCapturas.push(`${p.producto} (${p.isin}) viene de la captura de ${k.cuenta} del ${k.fecha}: su coste es su valor ese día (${p.valor_eur} €), no el coste fiscal real, así que la ganancia y la retención de una venta no son las fiscales.` +
                     (p.ganancia_previa_eur !== null ? ` La ganancia anterior a la captura, que no se cuenta aquí, era de ${Math.round(p.ganancia_previa_eur * 100) / 100} €.` : ""));
             }
+        }
         // las del Excel van primero en un mismo día (las capturas son lo que había al acabar ese día)
         this.movs = [...lectura.movimientos, ...deCapturas].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : Number(!!a.origen) - Number(!!b.origen)));
         this.fichero = datos.movimientos?.fichero ?? "";
@@ -260,13 +274,50 @@ export const fecha = z
     }
     return f;
 });
+/** Aviso si el periodo pedido pasa de la fecha de los datos (o empieza antes): lo que no sale no es 0, es que no se sabe. */
+function finDeDatos(c, desde, hasta) {
+    const out = [];
+    if ((hasta && hasta > c.corte) || (desde && desde > c.corte))
+        out.push(`Los datos llegan hasta el ${fmt(c.corte)}; no se conocen movimientos posteriores: lo que no aparece después de esa fecha no es 0, es que no se sabe.`);
+    if ((desde && desde < c.primera) || (hasta && hasta < c.primera))
+        out.push(`Los datos empiezan el ${fmt(c.primera)}; no se conocen movimientos anteriores.`);
+    return out;
+}
 function resolver(c, texto) {
     const candidatos = [...c.final.productos].map(([isin, nombre]) => {
         const f = c.ficha(isin);
         const abierta = c.final.lotes.has(isin);
-        return { isin, nombre, abierta, puntuacion: Math.round(puntuar(texto, isin, nombre, f) * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null };
+        const { puntuacion, no_coincide, otra_marca } = parecido(texto, isin, nombre, f);
+        return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null, no_coincide, otra_marca };
     });
     return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
+}
+/** Por qué una búsqueda en los informes no da nada: no hay informes del banco, el único es de otro cliente, o lo dice otro documento. */
+function avisoSinPasajes(c, consulta, documento) {
+    if (!c.bib.info.length)
+        return "No hay ningún informe PDF cargado. Si el cliente quiere saber qué dice su banco, pídele los PDF.";
+    if (documento && c.bib.doc(documento)?.sin_texto)
+        return `«${documento}» no tiene texto (parece escaneado): no se puede leer, no es que no lo diga.`;
+    if (documento) {
+        const otros = c.bib.buscar(consulta, { documentos: c.documentosPorDefecto(), max: 3 });
+        if (otros.length)
+            return `«${documento}» no dice nada sobre «${consulta}», pero otros informes sí: ${otros.map((p) => `${p.documento}, p. ${p.pagina}`).join("; ")}. Busca sin documento para verlos.`;
+    }
+    else if (!c.documentosPorDefecto().length) {
+        const ajenos = c.coherencias.filter((x) => x.veredicto === "de_otro_cliente").map((x) => `«${x.documento}»`);
+        return ajenos.length === c.bib.info.length
+            ? `El único informe cargado (${ajenos.join(", ")}) es de otro cliente y no se usa. No hay informes de estrategia del banco: pídeselos al cliente.`
+            : `No hay informes de estrategia del banco cargados (solo ${c.bib.info.map((d) => `«${d.id}»`).join(", ")}). Pídeselos al cliente.`;
+    }
+    return `Los informes no dicen nada sobre «${consulta}». Dilo así; no lo completes con conocimiento propio.`;
+}
+/** Los informes hablan de citas «próximas» desde su fecha: si ya ha pasado tiempo, se avisa. */
+function avisoAntiguedad(c, pasajes, hoy = new Date().toISOString().slice(0, 10)) {
+    const fechas = [...new Set(pasajes.filter((p) => /pr[oó]xim|esta semana|mañana|\bhoy\b/i.test(p.texto)).map((p) => c.bib.doc(p.documento)?.fecha).filter((f) => !!f))].sort();
+    const dias = fechas.length ? diasEntre(fechas[0], hoy) : 0;
+    return dias > 7
+        ? [`Estos informes son del ${fechas.map(fmt).join(", ")} (hace ${dias} días): lo que llaman «próximo», «esta semana» u «hoy» es respecto a esa fecha y puede haber pasado ya. Dilo al citarlo.`]
+        : [];
 }
 /** ISIN de un producto que el cliente ha tenido, a partir de su ISIN o de cómo lo nombra. */
 export function idProducto(c, texto) {
@@ -276,35 +327,88 @@ export function idProducto(c, texto) {
     const cands = resolver(c, texto).filter((x) => x.puntuacion >= 0.5);
     if (!cands.length)
         throw new Error(`«${texto}» no es ningún producto que haya tenido esta cartera.`);
+    if (cands[0].no_coincide.length)
+        throw new Error(`«${texto}» no coincide del todo con ${cands[0].nombre} (no tiene «${cands[0].no_coincide.join(" ")}»): puede ser otro producto. Si es ese, pasa su ISIN (${cands[0].isin}).`);
     const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
     if (empatados.length > 1) {
         throw new Error(`«${texto}» puede ser varios productos: ${empatados.map((x) => `${x.nombre} (${x.isin})`).join("; ")}. Pregunta al cliente cuál, o pasa el ISIN.`);
     }
     return cands[0].isin;
 }
-function simularVenta(c, p, q, precio, fiscal, supuesto = false) {
+/** Parte de la pérdida de una venta que no computa por recompra de valores homogéneos (art. 33.5 f y g LIRPF). */
+function recompra(c, v, quedan, futuras) {
+    if (v.ganancia >= 0)
+        return { no_computable: 0, nota: null };
+    const cot = esCotizado(c.tipo(v.isin));
+    if (cot === null)
+        return { no_computable: 0, nota: `${v.producto}: no se sabe si cotiza (ETF, acción) o es un fondo, así que no se ha aplicado la regla de recompra de valores homogéneos (art. 33.5 f y g LIRPF).` };
+    const r = perdidaNoComputable(v.ganancia, v.participaciones, v.fecha, cot, quedan);
+    const ley = `${r.ventana.plazo} antes o después, art. 33.5.${cot ? "f" : "g"} LIRPF`;
+    const partes = [];
+    if (r.no_computable < 0)
+        partes.push(`${v.producto}: ${fmtEur(-r.no_computable)} € de la pérdida no computan en la renta: hay ${String(q6(r.homogeneas)).replace(".", ",")} participaciones del mismo producto compradas entre el ${fmt(r.ventana.desde)} y el ${fmt(r.ventana.hasta)} (${ley}) que siguen en cartera; esa pérdida se integrará cuando se vendan.`);
+    if ((futuras || r.ventana.hasta > c.corte) && r.no_computable > v.ganancia + 0.005)
+        partes.push(`${partes.length ? "Si" : `${v.producto}: si`} ${futuras ? "compra" : "compró"} participaciones del mismo producto hasta el ${fmt(r.ventana.hasta)} (${ley}${futuras ? "" : `; los datos llegan hasta el ${fmt(c.corte)}`}), esa parte de la pérdida tampoco ${futuras ? "computará" : "computa"}.`);
+    return { no_computable: r.no_computable, nota: partes.join(" ") || null };
+}
+const fmtEur = (x) => eur(x).toFixed(2).replace(".", ",");
+/** Base, cuota orientativa y retenciones de un año, con lo realizado en los datos (y, si se da, una venta simulada). */
+function fiscalDelAño(c, año, simulada) {
+    const ventas = c.final.ventas.filter((v) => v.fecha.startsWith(año) && v.fecha <= c.corte);
+    const notas = [];
+    let nc = 0;
+    for (const v of ventas) {
+        const r = recompra(c, v, c.final.lotes.get(v.isin) ?? [], false);
+        nc += r.no_computable;
+    }
+    const g = ventas.reduce((s, v) => s + v.ganancia, 0);
+    const divs = c.movs.filter((m) => m.tipo === "Dividendo" && m.divisa === "EUR" && m.fecha.startsWith(año));
+    const dividendos = divs.reduce((s, m) => s + m.importe, 0);
+    const ret = ventas.reduce((s, v) => s + v.retencion, 0) + divs.reduce((s, m) => s + m.retencion, 0);
+    const computables = g - nc + (simulada ? simulada.ganancia - simulada.no_computable : 0);
+    if (`${año}-12-31` > c.corte)
+        notas.push(`Los datos llegan hasta el ${fmt(c.corte)}; no se conocen movimientos posteriores: si en ${año} hay más ventas o dividendos, la cuota cambia.`);
+    return {
+        anio: Number(año),
+        ventas_ganancia_neta_eur: eur(g),
+        ventas_perdida_no_computable_eur: eur(nc),
+        ...(simulada ? { venta_simulada_ganancia_computable_eur: eur(simulada.ganancia - simulada.no_computable) } : {}),
+        ganancias_computables_eur: eur(computables),
+        dividendos_eur: eur(dividendos),
+        ...irpfAhorro(computables, dividendos, ret + (simulada?.retencion ?? 0)),
+        notas,
+    };
+}
+function simularVenta(c, p, q, px, fiscal, fechaVenta) {
     const avisos = [];
-    if (supuesto)
+    const precio = px.precio;
+    const tipo = (c.tipo(p.isin) ?? "").toLowerCase();
+    if (px.origen === "indicado")
         avisos.push(`Estimación con el precio que se ha indicado (${precio}), no con una cotización real.`);
+    else if (px.origen === "mercado")
+        avisos.push(`Valorado al último cierre de mercado (${precio} € del ${fmt(px.fecha)}, de ${px.fuente}${px.oficial ? ", fuente oficial" : ""}); ${tipo.startsWith("fondo") ? "un fondo se vende al valor liquidativo del día de la orden, que aún no se conoce" : "con el precio real del momento de la venta la cifra cambiará"}.`);
     else {
-        avisos.push(`Estimación con el último precio conocido (${precio} del ${fmt(p.fechaPrecio)}); con el precio real del día de la venta la cifra cambiará.`);
-        const antiguedad = diasEntre(p.fechaPrecio, c.corte);
+        avisos.push(`Sin precio de mercado: estimación con el precio de su última operación (${precio} del ${fmt(px.fecha)}); con el precio real del día de la venta la cifra cambiará.`);
+        const antiguedad = diasEntre(px.fecha, fechaVenta);
         if (antiguedad > 30)
-            avisos.push(`Ese precio es de hace ${antiguedad} días respecto al ${fmt(c.corte)}: la estimación puede estar lejos de la realidad.`);
+            avisos.push(`Ese precio es de hace ${antiguedad} días respecto al ${fmt(fechaVenta)}: la estimación puede estar lejos de la realidad.`);
     }
     // FIFO sobre una copia de los lotes
     const lotes = [...p.lotes].sort((a, b) => (a.fechaCompra < b.fechaCompra ? -1 : a.fechaCompra > b.fechaCompra ? 1 : a.filaOrigen - b.filaOrigen));
     const salen = [];
-    let quedan = q;
+    const quedan = [];
+    let quedanPorVender = q;
     let coste = 0;
     for (const l of lotes) {
-        if (quedan <= EPS)
-            break;
-        const t = Math.min(quedan, l.participaciones);
+        const t = Math.min(Math.max(quedanPorVender, 0), l.participaciones);
+        if (l.participaciones - t > EPS)
+            quedan.push({ fechaCompra: l.fechaCompra, participaciones: l.participaciones - t });
+        if (t <= EPS)
+            continue;
         const cl = (l.coste * t) / l.participaciones;
         salen.push({ fecha_compra: l.fechaCompra, participaciones: q6(t), coste_eur: eur(cl), heredado_de_traspaso: l.filaTraspaso !== undefined });
         coste += cl;
-        quedan -= t;
+        quedanPorVender -= t;
     }
     const importe = eur(q * precio);
     // comisión: la de la última operación de este producto en el Excel
@@ -313,7 +417,6 @@ function simularVenta(c, p, q, precio, fiscal, supuesto = false) {
     if (comision)
         avisos.push(`Comisión estimada de ${eur(comision)} €, la de su última operación con este producto; la real depende de las tarifas de la cuenta.`);
     const ganancia = importe - comision - coste;
-    const tipo = (c.tipo(p.isin) ?? "").toLowerCase();
     let tasa = null;
     if (tipo.startsWith("fondo")) {
         const t = retencionFondos(fiscal);
@@ -321,15 +424,21 @@ function simularVenta(c, p, q, precio, fiscal, supuesto = false) {
         if (t === null)
             avisos.push("La cuenta no dice el porcentaje de retención de los fondos; se usa el 19 % general.");
     }
-    else if (tipo === "etf" || tipo === "etc") {
+    else if (esCotizado(tipo)) {
         tasa = 0;
+        if (ganancia > 0)
+            avisos.push("En ETF, ETC y acciones no hay retención al vender, pero la ganancia tributa igual en la renta (ver irpf_orientativo).");
     }
     else {
         avisos.push("No se sabe si este producto tiene retención (no hay ficha del producto).");
     }
     const retencion = tasa === null ? null : Math.max(0, ganancia) * tasa;
+    const rc = recompra(c, { ...p, fecha: fechaVenta, participaciones: q, ganancia }, quedan, true);
+    if (rc.nota)
+        avisos.push(rc.nota);
     return {
         avisos,
+        noComputable: rc.no_computable,
         datos: {
             isin: p.isin,
             producto: p.producto,
@@ -337,12 +446,14 @@ function simularVenta(c, p, q, precio, fiscal, supuesto = false) {
             participaciones_vendidas: q6(q),
             participaciones_que_quedarian: q6(p.participaciones - q),
             precio,
-            precio_supuesto: supuesto,
-            fecha_precio: supuesto ? null : p.fechaPrecio,
+            precio_supuesto: px.origen === "indicado",
+            fecha_precio: px.fecha,
+            precio_de: px.origen === "indicado" ? "indicado" : px.origen === "mercado" ? `cierre de mercado (${px.fuente}${px.oficial ? ", oficial" : ""})` : "última operación del Excel (sin precio de mercado)",
             importe_bruto_eur: eur(importe),
             comision_eur: eur(comision),
             coste_fifo_eur: eur(coste),
             ganancia_estimada_eur: eur(ganancia),
+            perdida_no_computable_estimada_eur: eur(rc.no_computable),
             retencion_pct: tasa === null ? null : pct(tasa),
             retencion_estimada_eur: retencion === null ? null : eur(retencion),
             efectivo_que_recibiria_eur: retencion === null ? null : eur(importe - comision - retencion),
@@ -351,7 +462,47 @@ function simularVenta(c, p, q, precio, fiscal, supuesto = false) {
         },
     };
 }
-function filaPosicion(p, total, c, e) {
+/** De dónde sale el precio de una posición: cierre de mercado o última operación del Excel. */
+function origenPrecio(c, e, isin, f, m) {
+    const pm = m?.precio(isin, f);
+    if (pm)
+        return { precio_de: "mercado", fuente: pm.fuente, precio_oficial: pm.oficial };
+    const fila = e.precios.get(isin)?.fila;
+    return { precio_de: "ultima_operacion", fuente: fila ? `${c.filaReal(fila).fichero}, fila ${c.filaReal(fila).fila}` : c.fichero || null };
+}
+/** Avisos de precio con mercado: solo de lo que no tiene cierre y va con el de su última operación. */
+function avisoMercado(c, e, f, m, dondeVer = "fecha_precio y fuente en cada posición") {
+    const sin = posiciones(e).filter((p) => !m.precio(p.isin, f));
+    const con = posiciones(e).length - sin.length;
+    const out = [];
+    if (con)
+        out.push(`Valorado con el cierre de mercado de cada producto en el ${fmt(f)} o el último anterior (${dondeVer}). Di la fecha y la fuente, y si es oficial.`);
+    if (sin.length) {
+        out.push(`Sin precio de mercado para ${sin.map((p) => p.producto).join(", ")}: se valora con el precio de su última operación (precio_de: ultima_operacion). Dilo al dar su valor.`);
+        out.push(...c.avisoPrecios({ ...e, lotes: new Map([...e.lotes].filter(([isin]) => sin.some((p) => p.isin === isin))) }, f).filter((x) => !x.startsWith("No hay cotizaciones actuales")));
+    }
+    return out;
+}
+/** Fin del periodo de get_performance: sin mercado, hasta la fecha de los datos; con mercado, hasta el último cierre. */
+export function finPeriodo(c, desde, hasta, topeMercado) {
+    const avisos = [];
+    const tope = topeMercado && topeMercado > c.corte ? topeMercado : c.corte;
+    if (desde && hasta && desde > hasta)
+        throw new Error(`La fecha inicial (${fmt(desde)}) es posterior a la final (${fmt(hasta)}).`);
+    if (!topeMercado && desde && desde > c.corte)
+        throw new Error(`Los datos llegan hasta el ${fmt(c.corte)} y aquí no hay precios de mercado: no se puede calcular un periodo que empieza el ${fmt(desde)}. Para la evolución desde esa fecha, get_value_history.`);
+    let h = hasta ?? (desde && desde > c.corte ? tope : c.corte);
+    if (h > tope) {
+        avisos.push(topeMercado ? `No hay cierres de mercado posteriores al ${fmt(tope)}: se calcula hasta esa fecha.` : `Los datos llegan hasta el ${fmt(c.corte)}; se calcula hasta esa fecha.`);
+        h = tope;
+    }
+    if (desde && desde > h)
+        throw new Error(`No hay movimientos ni cierres de mercado desde el ${fmt(desde)}: los últimos son del ${fmt(h)}.`);
+    if (h > c.corte)
+        avisos.push(`Los movimientos llegan hasta el ${fmt(c.corte)}: no se conocen compras, ventas ni aportaciones posteriores. Desde ese día se supone que la cartera no cambió y se valora con los cierres de mercado hasta el ${fmt(h)}.`);
+    return { h, avisos };
+}
+function filaPosicion(p, total, c, e, m, f) {
     const heredados = p.lotes.filter((l) => l.filaTraspaso !== undefined);
     const ventas = e.ventas.filter((v) => v.isin === p.isin);
     const dividendos = c.movs
@@ -366,6 +517,7 @@ function filaPosicion(p, total, c, e) {
         coste_medio_por_participacion_eur: p.participaciones > EPS ? Math.round((p.coste / p.participaciones) * 10000) / 10000 : null,
         precio: p.precio,
         fecha_precio: p.fechaPrecio,
+        ...(p.precio === null ? {} : origenPrecio(c, e, p.isin, f ?? e.hasta ?? c.corte, m)),
         valor_eur: p.valor === null ? null : eur(p.valor),
         // de las cifras ya redondeadas, para que cuadre con lo que se ve (2419,87 − 2419,87 = 0, no −0,01)
         plusvalia_latente_eur: p.valor === null ? null : eur(eur(p.valor) - eur(p.coste)),
@@ -388,14 +540,14 @@ export const HERRAMIENTAS = [
         ejecutar: (c) => {
             const documentos = c.bib.info.map((d) => ({
                 id: d.id,
-                tipo: { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)" }[d.clase],
+                tipo: d.sin_texto ? "PDF sin texto (escaneado): no se puede leer" : { estrategia: "informe de estrategia del banco", informe_cartera: "informe de cartera", cliente: "documento del cliente (certificado, extracto, ficha de un fondo…)", otro: "PDF que no parece del banco" }[d.clase],
                 titulo: d.titulo,
                 fecha: d.fecha,
                 paginas: d.paginas,
                 coherencia: c.coherencias.find((x) => x.documento === d.id)?.veredicto ?? null,
             }));
             if (!c.movs.length)
-                return res({ movimientos: 0, documentos, que_hacer: SIN_DATOS }, c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })), null, []);
+                return res({ movimientos: 0, documentos, que_hacer: SIN_DATOS }, c.bib.info.map((d) => ({ fichero: d.fichero, documento: d.id })), null, c.bib.avisos);
             const pat = patrimonio(c.final);
             return res({
                 titular: c.campo("titular", "cliente"),
@@ -431,10 +583,18 @@ export const HERRAMIENTAS = [
         esquema: { texto: z.string().min(1).describe("Cómo lo ha dicho el cliente") },
         ejecutar: (c, { texto }) => {
             const cands = resolver(c, texto);
-            const buenos = cands.filter((x) => x.puntuacion >= 0.5).slice(0, 3);
+            // hasta 3, y los empatados con el tercero («renta variable» puede ser cuatro fondos)
+            const buenos = cands.filter((x) => x.puntuacion >= 0.5).filter((x, i, xs) => i < 3 || x.puntuacion === xs[2].puntuacion);
+            const marcas = [...new Set(cands.flatMap((x) => x.otra_marca))].filter((m) => cands.every((x) => x.otra_marca.includes(m)));
+            const fuera = ({ no_coincide, otra_marca, ...x }) => (no_coincide.length ? { ...x, no_coincide } : x);
             if (!buenos.length) {
                 const relacionados = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
                 const avisos = [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`];
+                const tal = (m) => texto.match(new RegExp(`\\b${m}\\b`, "i"))?.[0] ?? m;
+                if (marcas.length)
+                    avisos.push(`Ningún producto de la cartera es de ${marcas.map(tal).join(" ni de ")}: es otro producto.`);
+                for (const x of relacionados.filter((x) => x.no_coincide.length && !x.otra_marca.length))
+                    avisos.push(`El nombre no coincide con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
                 if (relacionados.length) {
                     avisos.push(`No es el nombre de ningún producto, pero se relaciona por tema (región, sector…) con: ${relacionados.map((x) => x.nombre).join("; ")}. Para saber cuánto pesa en la cartera, usa get_allocation.`);
                 }
@@ -448,23 +608,30 @@ export const HERRAMIENTAS = [
             const avisos = buenos.some((x) => !x.abierta)
                 ? ["Las posiciones con abierta=false ya no están en la cartera: su resultado (venta o traspaso) está en get_realized_gains."]
                 : [];
-            return res({ candidatos: buenos }, [c.fuenteExcel()], c.corte, avisos);
+            for (const x of buenos.filter((x) => x.no_coincide.length))
+                avisos.push(`El nombre no coincide del todo con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto. Pregunta al cliente antes de darlo por ese.`);
+            return res({ candidatos: buenos.map(fuera) }, [c.fuenteExcel()], c.corte, avisos);
         },
     },
     {
         nombre: "get_positions",
         titulo: "Posiciones",
-        descripcion: "Posiciones abiertas en una fecha (por defecto, la última de los datos): participaciones, coste fiscal FIFO, precio y su fecha, valor, plusvalía latente y peso sobre el patrimonio (efectivo incluido), más el efectivo, los traspasos en curso y los totales ya calculados. Si hay capturas o certificados cargados, sus totales tal como se leyeron (suma, efectivo, total impreso y ganancia previa). " +
+        descripcion: "Posiciones en una fecha (por defecto, la de los datos): participaciones, coste FIFO, precio (cierre de mercado de ese día o el anterior; si no hay, el de la última operación: ver precio_de, fecha_precio y fuente), valor, plusvalía latente, ganancia total por producto y peso; más efectivo, traspasos en curso y totales. " +
+            "Con fecha = hoy: las posiciones de la fecha de los datos al último cierre («¿cuánto he ganado con cada fondo a día de hoy?»). Con capturas, sus totales tal como se leyeron. " +
             REGLAS,
         esquema: { fecha: fecha.optional() },
-        ejecutar: (c, { fecha: f }) => {
+        ejecutar: (c, { fecha: f }, m) => {
             const a = f ?? c.corte;
+            // fecha de los precios: con mercado, la pedida (como mucho, el último cierre)
+            const v = m && a > m.tope ? m.tope : a;
             const avisos = [];
             if (a < c.primera)
                 avisos.push(`El ${fmt(a)} la cartera aún no existía (empieza el ${fmt(c.primera)}).`);
             if (a > c.corte)
-                avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; no hay movimientos ni precios posteriores, así que se dan las cifras de esa fecha.`);
-            const e = c.estado(a);
+                avisos.push(m
+                    ? `Los movimientos llegan hasta el ${fmt(c.corte)}: no se conocen compras, ventas ni aportaciones posteriores. Se dan las posiciones de esa fecha valoradas con el cierre de mercado del ${fmt(v)} o el último anterior.`
+                    : `Los datos llegan hasta el ${fmt(c.corte)}; no hay movimientos ni precios posteriores, así que se dan las cifras de esa fecha.`);
+            const e = aMercado(c.estado(a), v, m);
             const pat = patrimonio(e);
             const ps = posiciones(e);
             // los totales de cada captura, como se leyeron: no se revalora nada
@@ -476,18 +643,26 @@ export const HERRAMIENTAS = [
                 return { cuenta: k.cuenta, fecha: k.fecha, ...t };
             });
             return res({
-                posiciones: ps.map((p) => filaPosicion(p, pat.total, c, e)),
-                traspasos_en_curso: e.enTransito.map((t) => ({
-                    de: t.productoOrigen,
-                    salida: t.fechaSalida,
-                    valor_en_curso_eur: eur(valorEnCurso(t)),
-                    peso_pct: pat.total > 0 ? pct(valorEnCurso(t) / pat.total) : null,
-                })),
+                posiciones: ps.map((p) => filaPosicion(p, pat.total, c, e, m, v)),
+                traspasos_en_curso: e.enTransito.map((t) => {
+                    const llega = c.final.traspasos.find((x) => x.filaSalida === t.filaSalida);
+                    return {
+                        de: t.productoOrigen,
+                        salida: t.fechaSalida,
+                        valor_en_curso_eur: eur(valorEnCurso(t)),
+                        // el coste fiscal viaja con el traspaso: se hereda en el destino
+                        coste_fifo_eur: eur(t.coste * t.pendiente),
+                        destino: llega?.productoDestino ?? "aún no ha llegado en los datos",
+                        ...(llega?.fechaEntrada ? { llega: llega.fechaEntrada } : {}),
+                        peso_pct: pat.total > 0 ? pct(valorEnCurso(t) / pat.total) : null,
+                    };
+                }),
                 efectivo_eur: eur(pat.efectivo),
                 efectivo_peso_pct: pat.total > 0 ? pct(pat.efectivo / pat.total) : null,
                 totales: {
                     valor_invertido_eur: eur(pat.invertido),
-                    coste_fifo_eur: eur(ps.reduce((s, p) => s + p.coste, 0)),
+                    coste_fifo_eur: eur(ps.reduce((s, p) => s + p.coste, 0) + e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)),
+                    ...(e.enTransito.length ? { de_ello_en_traspasos_en_curso_eur: eur(e.enTransito.reduce((s, t) => s + t.coste * t.pendiente, 0)) } : {}),
                     // de las cifras redondeadas que se ven al lado, para que la resta cuadre
                     plusvalia_latente_eur: eur(eur(pat.invertido) - eur(ps.filter((p) => p.valor !== null).reduce((s, p) => s + p.coste, 0))),
                     efectivo_eur: eur(pat.efectivo),
@@ -496,13 +671,13 @@ export const HERRAMIENTAS = [
                 },
                 posiciones_cerradas: [...e.productos].filter(([isin]) => !e.lotes.has(isin)).map(([isin, producto]) => ({ isin, producto })),
                 ...(capturas.length ? { capturas } : {}),
-            }, [c.fuenteExcel()], e.hasta && e.hasta < c.corte ? a : c.corte, [...avisos, ...c.avisoPrecios(e, a > c.corte ? c.corte : a)]);
+            }, [c.fuenteExcel(), ...(m?.fuentes ?? [])], m ? v : e.hasta && e.hasta < c.corte ? a : c.corte, [...avisos, ...(m ? avisoMercado(c, e, v, m) : c.avisoPrecios(e, a > c.corte ? c.corte : a))]);
         },
     },
     {
         nombre: "get_transactions",
         titulo: "Movimientos",
-        descripcion: `Lista de movimientos filtrada por fechas, tipo (${TIPOS.join(", ")}) o ISIN (usa antes resolve_instrument si el cliente lo nombra de palabra), con totales por tipo ya calculados. Cada fila lleva su número de fila del Excel para citarla.`,
+        descripcion: `Lista de movimientos filtrada por fechas, tipo (${TIPOS.join(", ")}) o ISIN (usa antes resolve_instrument si el cliente lo nombra de palabra), con totales por tipo ya calculados. Con tipo «Gasto» o «Comisión», suma también las comisiones de las compras y ventas. Cada fila lleva su número de fila del Excel para citarla.`,
         esquema: {
             desde: fecha.optional(),
             hasta: fecha.optional(),
@@ -544,10 +719,17 @@ export const HERRAMIENTAS = [
                 avisos.push(`Hay ${filtradas.length} movimientos; se muestran los ${limite} primeros. Los totales sí incluyen todos.`);
             if (!filtradas.length)
                 avisos.push("Ningún movimiento cumple esos filtros.");
+            avisos.push(...finDeDatos(c, desde, hasta));
+            // las comisiones suelen ir dentro de las compras y ventas, no como filas de «Gasto»
+            const conComision = t === "Gasto" ? c.movs.filter((m) => m.tipo !== "Gasto" && m.comision && m.divisa === "EUR" && (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta) && (!id || m.isin === id)) : [];
+            const comisionesOperaciones = eur(conComision.reduce((s, m) => s + m.comision, 0));
+            if (conComision.length)
+                avisos.push(`Además de los gastos sueltos, hay ${comisionesOperaciones} € de comisiones dentro de ${conComision.length} compras y ventas del periodo (comisiones_de_compraventa_eur); comisiones_totales_eur suma las dos cosas.`);
             return res({
                 total_movimientos: filtradas.length,
                 totales_por_tipo: totales,
-                comisiones_totales_eur: eur(enEur.reduce((s, m) => s + m.comision + (m.tipo === "Gasto" ? m.importe : 0), 0)),
+                ...(t === "Gasto" ? { comisiones_de_compraventa_eur: comisionesOperaciones, operaciones_con_comision: conComision.length } : {}),
+                comisiones_totales_eur: eur(enEur.reduce((s, m) => s + m.comision + (m.tipo === "Gasto" ? m.importe : 0), 0) + comisionesOperaciones),
                 retenciones_totales_eur: eur(enEur.reduce((s, m) => s + m.retencion + (m.tipo === "Retención" ? m.importe : 0), 0)),
                 movimientos: filtradas.slice(0, limite).map((m) => ({
                     fila: m.fila,
@@ -569,7 +751,7 @@ export const HERRAMIENTAS = [
     {
         nombre: "get_cash_flows",
         titulo: "Aportaciones, retiradas y efectivo",
-        descripcion: "Dinero que el cliente ha metido (aportaciones) y sacado (retiradas) por mes o por año, el neto, y el saldo de efectivo al cierre de cada periodo (después de compras y ventas). Incluye totales acumulados.",
+        descripcion: "Dinero que el cliente ha metido (aportaciones) y sacado (retiradas) por mes o por año, el neto, y el saldo de efectivo al cierre de cada periodo (después de compras y ventas). Incluye totales acumulados. Si el periodo pasa de la fecha de los datos, lo avisa: después no hay datos, no 0.",
         esquema: {
             agrupar: z.enum(["mes", "anio", "año"]).default("mes"),
             desde: fecha.optional(),
@@ -610,13 +792,14 @@ export const HERRAMIENTAS = [
                 totales.traspasos_a_otra_entidad_eur = eur(salidas.reduce((s, a) => s + a.importe, 0));
                 avisos.push("Hay traspasos que salen sin volver a entrar en la cartera: se tratan como retiradas en especie (traspasos_a_otra_entidad_eur), aparte de las retiradas en efectivo.");
             }
+            avisos.push(...finDeDatos(c, desde, hasta));
             return res({ periodos: filas, totales }, [c.fuenteExcel(movs.filter((m) => m.tipo === "Ingreso" || m.tipo === "Retirada").map((m) => m.fila))], hasta && hasta < c.corte ? hasta : c.corte, avisos);
         },
     },
     {
         nombre: "get_realized_gains",
         titulo: "Ganancias y pérdidas realizadas",
-        descripcion: "Resultado de las ventas (coste fiscal FIFO, ganancia o pérdida, retención aplicada) y, aparte, de los traspasos entre fondos, que no tributan y conservan el coste (plusvalía diferida). No sumes las dos cosas. Opcionalmente, de un año concreto.",
+        descripcion: "Resultado de las ventas (coste fiscal FIFO, ganancia o pérdida, retención aplicada, y la pérdida que no computa por recompra de valores homogéneos) y, aparte, de los traspasos entre fondos, que no tributan y conservan el coste (plusvalía diferida). No sumes las dos cosas. Por año (fiscal_por_anio): base del ahorro computable (ventas y dividendos), cuota de IRPF orientativa, retenciones y lo que quedaría por pagar o devolver en la renta, con sus supuestos. Opcionalmente, de un año concreto.",
         esquema: {
             anio: z.coerce.number().int().min(1990).max(2100).optional().describe("Año, p. ej. 2026"),
             isin: z.string().optional().describe("ISIN o nombre de un producto, para ver solo sus ventas y traspasos"),
@@ -628,9 +811,23 @@ export const HERRAMIENTAS = [
             const traspasos = c.final.traspasos.filter((t) => enAño(t.fechaSalida) && (!id || t.isinOrigen === id || t.isinesDestino.includes(id)));
             const g = ventas.reduce((s, v) => s + v.ganancia, 0);
             const avisos = [];
+            const sinDatos = !!año && (String(año) > c.corte.slice(0, 4) || String(año) < c.primera.slice(0, 4));
             if (!ventas.length && !traspasos.length)
-                avisos.push(año ? `No hubo ventas ni traspasos en ${año}.` : "No hay ventas ni traspasos.");
+                avisos.push(año ? (sinDatos ? `No hay ventas ni traspasos de ${año} en los datos.` : `No hubo ventas ni traspasos en ${año}.`) : "No hay ventas ni traspasos.");
             const fiscal = c.campo("fiscal", "impuesto");
+            const recompras = new Map(ventas.map((v) => [v, recompra(c, v, c.final.lotes.get(v.isin) ?? [], false)]));
+            for (const r of recompras.values())
+                if (r.nota)
+                    avisos.push(r.nota);
+            const nc = [...recompras.values()].reduce((s, r) => s + r.no_computable, 0);
+            if (año && String(año) < c.primera.slice(0, 4))
+                avisos.push(`Los datos empiezan el ${fmt(c.primera)}; no se conocen movimientos anteriores.`);
+            const años = id || sinDatos ? [] : año ? [String(año)] : [...new Set([...c.final.ventas.map((v) => v.fecha), ...c.movs.filter((m) => m.tipo === "Dividendo").map((m) => m.fecha)].map((f) => f.slice(0, 4)))].sort();
+            const fiscalPorAño = años.map((a) => fiscalDelAño(c, a));
+            for (const f of fiscalPorAño)
+                avisos.push(...f.notas);
+            if (año && `${año}-12-31` > c.corte && !fiscalPorAño.length)
+                avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; no se conocen movimientos posteriores.`);
             return res({
                 ventas: ventas.map((v) => ({
                     fila: v.fila,
@@ -645,6 +842,7 @@ export const HERRAMIENTAS = [
                     ganancia_eur: eur(v.ganancia),
                     ganancia_pct: v.coste > 0 ? pct(v.ganancia / v.coste) : null,
                     retencion_eur: eur(v.retencion),
+                    perdida_no_computable_eur: eur(recompras.get(v).no_computable),
                     lotes_consumidos: v.lotes.map((l) => ({ fecha_compra: l.fechaCompra, participaciones: q6(l.participaciones), coste_eur: eur(l.coste) })),
                 })),
                 traspasos: traspasos.map((t) => ({
@@ -667,11 +865,15 @@ export const HERRAMIENTAS = [
                 })),
                 totales: {
                     ventas_ganancia_neta_eur: eur(g),
+                    ventas_perdida_no_computable_eur: eur(nc),
+                    ventas_ganancia_computable_eur: eur(g - nc),
                     ventas_con_ganancia_eur: eur(ventas.filter((v) => v.ganancia > 0).reduce((s, v) => s + v.ganancia, 0)),
                     ventas_con_perdida_eur: eur(ventas.filter((v) => v.ganancia < 0).reduce((s, v) => s + v.ganancia, 0)),
                     retenciones_eur: eur(ventas.reduce((s, v) => s + v.retencion, 0)),
                     traspasos_plusvalia_diferida_eur: eur(traspasos.reduce((s, t) => s + t.plusvaliaDiferida, 0)),
                 },
+                fiscal_por_anio: id ? null : fiscalPorAño.map(({ notas, ...f }) => f),
+                ...(id ? { nota_fiscal_por_anio: "Con un solo producto no se da la cuota del año: pide get_realized_gains sin isin." } : fiscalPorAño.length ? { supuestos_irpf: SUPUESTOS_IRPF } : {}),
                 nota_fiscal: fiscal
                     ? `Según la cuenta: ${fiscal} Las ventas generan ganancia o pérdida patrimonial; los traspasos no. Para la declaración, que lo confirme su asesor.`
                     : "La cuenta no trae reglas fiscales; no se puede decir más que el resultado contable FIFO.",
@@ -681,16 +883,16 @@ export const HERRAMIENTAS = [
     {
         nombre: "get_performance",
         titulo: "Rentabilidad",
-        descripcion: "Cuánto ha ganado el cliente entre dos fechas (por defecto, desde el inicio hasta la última fecha de los datos): ganancia en euros, rentabilidad simple sobre lo aportado (bruto y neto de retiradas) y TIR, que pondera por el dinero y el tiempo invertido. Si el periodo es menor de un año da la rentabilidad del periodo, no la anualizada. Incluye el método. " +
+        descripcion: "Cuánto ha ganado entre dos fechas (por defecto, del inicio a la fecha de los datos), valorando cada fecha al cierre de mercado (si no hay, al precio de la última operación): ganancia en euros, rentabilidad simple, TWR (comparable con fondos e índices; ganancia y TWR, las de get_value_history) y TIR (lo que ha rendido su dinero; anual si dura un año o más). " +
+            "hasta puede pasar de la fecha de los datos (hasta el último cierre, p. ej. hoy). que_cifra_dar dice qué cifra dar a cada pregunta. " +
             REGLAS,
         esquema: { desde: fecha.optional(), hasta: fecha.optional() },
-        ejecutar: (c, { desde, hasta }) => {
-            const h = hasta && hasta < c.corte ? hasta : c.corte;
-            const avisos = [];
-            if (hasta && hasta > c.corte)
-                avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; se calcula hasta esa fecha.`);
-            const r = rentabilidad(c.movs, desde ?? null, h);
-            const efin = c.estado(h);
+        ejecutar: (c, { desde, hasta }, m) => {
+            const { h, avisos } = finPeriodo(c, desde, hasta, m?.tope ?? null);
+            const r = rentabilidad(c.movs, desde ?? null, h, m);
+            const efin = aMercado(c.estado(h), h, m);
+            // con los términos redondeados, como get_value_history: la misma cifra al céntimo
+            const ganancia = eur(eur(r.patrimonioFinal) - eur(r.patrimonioInicial) - eur(r.aportaciones) + eur(r.retiradas) + eur(r.retenciones));
             const pfin = patrimonio(efin);
             let desglose = null;
             if (r.patrimonioInicial === 0) {
@@ -700,7 +902,7 @@ export const HERRAMIENTAS = [
                 desglose = {
                     plusvalia_latente_eur: eur(latente),
                     ganancia_realizada_en_ventas_eur: eur(realizada),
-                    resto_eur: eur(eur(r.ganancia) - eur(latente) - eur(realizada)),
+                    resto_eur: eur(ganancia - eur(latente) - eur(realizada)),
                     nota: "La ganancia es la suma de lo que aún no se ha vendido (latente) y lo ya vendido (realizada); el resto son dividendos, gastos, redondeos y diferencias de traspasos.",
                 };
             }
@@ -714,20 +916,23 @@ export const HERRAMIENTAS = [
                 aportaciones_eur: eur(r.aportaciones),
                 retiradas_eur: eur(r.retiradas),
                 retenciones_eur: eur(r.retenciones),
-                ganancia_eur: eur(r.ganancia),
+                ganancia_eur: ganancia,
                 ganancia_desglose: desglose,
                 rentabilidad_simple_sobre_aportado_pct: pct(r.rentabilidadSimple),
                 rentabilidad_simple_sobre_aportado_neto_pct: pct(r.rentabilidadSobreNeto),
                 tir_periodo_pct: pct(r.rentabilidadPeriodo),
                 tir_anual_pct: pct(r.tir),
+                rentabilidad_twr_pct: m?.twr == null ? null : pct(m.twr),
+                que_cifra_dar: "«¿Qué rentabilidad llevo?»: rentabilidad_twr_pct (no depende de cuándo entró o salió dinero; es la comparable con fondos e índices). «¿Cuánto ha rendido mi dinero?»: tir_anual_pct, o tir_periodo_pct si el periodo dura menos de un año. «¿Cuánto he ganado?»: ganancia_eur." +
+                    (m?.twr == null ? " Aquí no hay TWR (sin precios de mercado): está en get_value_history." : ""),
                 metodo: r.metodo,
-            }, [c.fuenteExcel()], r.hasta, [...avisos, ...r.avisos, ...c.avisoPrecios(c.estado(h), h)]);
+            }, [c.fuenteExcel(), ...(m?.fuentes ?? [])], r.hasta, [...avisos, ...r.avisos, ...(m ? avisoMercado(c, efin, h, m, "las fuentes, en fuentes; el precio de cada producto, en get_positions con esa fecha") : c.avisoPrecios(c.estado(h), h))]);
         },
     },
     {
         nombre: "get_allocation",
         titulo: "Reparto de la cartera",
-        descripcion: "Reparto del patrimonio por tipo de producto, clase de activo, región o instrumento, en euros y en %, con el efectivo como categoría propia. La clase y la región salen de las fichas públicas de cada fondo (con su enlace); lo que no tiene ficha sale como «sin clasificar».",
+        descripcion: "Reparto del patrimonio por tipo de producto, clase de activo, región o instrumento, en euros y en %, con el efectivo como categoría propia. La clase y la región son la etiqueta de cada fondo en el catálogo (todo el fondo en una clase y una región, con el enlace a su ficha); lo que no está en el catálogo sale como «sin clasificar». Para lo que tienen dentro los fondos (países, divisas, clases o sectores), get_exposure.",
         esquema: { por: z.enum(["tipo", "clase", "region", "instrumento"]).default("clase"), fecha: fecha.optional() },
         ejecutar: (c, { por, fecha: f }) => {
             const a = f && f < c.corte ? f : c.corte;
@@ -750,6 +955,13 @@ export const HERRAMIENTAS = [
             if (pat.enTransito > 0)
                 grupos.set("Traspaso en curso", pat.enTransito);
             grupos.set("Efectivo", pat.efectivo);
+            const sinClasificar = grupos.get("sin clasificar") ?? 0;
+            if ((por === "clase" || por === "region") && sinClasificar > 0.005 && pat.total > 0)
+                avisos.push(`El ${pct(sinClasificar / pat.total)} % del patrimonio no está en el catálogo («sin clasificar»): para su reparto, usa get_exposure por ${por === "clase" ? "clase" : "país o grupo"}, que lo saca de la cartera publicada de cada fondo.`);
+            if (por === "region")
+                avisos.push("La región es la etiqueta del fondo (p. ej. «EE. UU.» para un fondo del S&P 500), no lo que tiene dentro: para los países por dentro de los fondos, get_exposure por país o grupo. Las dos cifras no tienen por qué coincidir.");
+            if (por === "clase")
+                avisos.push("Aquí cada fondo cuenta entero en su clase (un fondo de renta variable con un 2 % de liquidez, todo en renta variable). get_exposure por clase lo reparte por lo que tiene dentro, así que sus cifras pueden diferir un poco.");
             return res({
                 por,
                 patrimonio_eur: eur(pat.total),
@@ -784,8 +996,11 @@ export const HERRAMIENTAS = [
             else
                 docs = c.documentosPorDefecto();
             const pasajes = c.bib.buscar(consulta, { documentos: docs, max });
-            if (!pasajes.length)
-                avisos.push(`Los informes no dicen nada sobre «${consulta}». Dilo así; no lo completes con conocimiento propio.`);
+            if (enIngles(consulta))
+                avisos.push("Los informes están en castellano: repite la búsqueda con las palabras en castellano.");
+            else if (!pasajes.length)
+                avisos.push(avisoSinPasajes(c, consulta, documento));
+            avisos.push(...avisoAntiguedad(c, pasajes));
             const info = new Map(c.bib.info.map((d) => [d.id, d]));
             return res({
                 pasajes: pasajes.map((p) => ({
@@ -793,7 +1008,7 @@ export const HERRAMIENTAS = [
                     titulo: info.get(p.documento)?.titulo,
                     fecha_documento: info.get(p.documento)?.fecha ?? null,
                     pagina: p.pagina,
-                    texto: p.texto,
+                    ...c.bib.contexto(p),
                     puntuacion: p.puntuacion,
                 })),
             }, pasajes.map((p) => ({ fichero: info.get(p.documento).fichero, documento: p.documento, pagina: p.pagina })), null, avisos);
@@ -802,79 +1017,15 @@ export const HERRAMIENTAS = [
     {
         nombre: "simulate_sale",
         titulo: "Simular una venta",
-        descripcion: "Qué pasaría si el cliente vendiera ahora parte o todo un producto, o toda la cartera (isin «todo»): qué lotes salen (FIFO), coste fiscal, ganancia o pérdida estimada y retención. Valora al último precio conocido (no hay cotización de hoy), o al precio que se indique para preguntas como «¿y si vendo a 20?». Indica participaciones o un importe en euros; sin ninguno de los dos, simula vender todo. Es una estimación, no una orden. " +
+        descripcion: "Simula vender ahora un producto (participaciones o importe; sin ellos, todo) o toda la cartera (isin «todo»): lotes FIFO, ganancia, retención y cuota de IRPF orientativa del año con lo ya realizado (irpf_orientativo, con sus supuestos). Valora al último cierre de mercado (fecha_precio, precio_de) o, sin él, a la última operación; con precio, a ese precio. Avisa si una pérdida no computa por recompra. Es una estimación. " +
             REGLAS,
         esquema: {
             isin: z.string().min(1).describe("ISIN o nombre del producto, o «todo» para vender toda la cartera"),
             participaciones: z.number().min(0).optional(),
             importe_eur: z.number().min(0).optional().describe("Importe bruto a vender, en euros"),
-            precio: z.number().min(0).optional().describe("Precio supuesto de venta por participación; si no se da, el último conocido"),
+            precio: z.number().min(0).optional().describe("Precio supuesto de venta por participación; si no se da, el último cierre de mercado"),
         },
-        ejecutar: (c, { isin, participaciones, importe_eur, precio }) => {
-            for (const [k, v] of Object.entries({ participaciones, importe_eur, precio }))
-                if (v === 0)
-                    throw new Error(`${k} tiene que ser mayor que 0.`);
-            const fiscal = c.campo("fiscal", "impuesto") ?? "";
-            const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
-            const n = normalizar(isin);
-            if (/^((vender|vendo|venta de) )?(todo|toda|todos|todas)( (mi|mis|la|las|los) (cartera|posiciones|productos|fondos))?( entera| completa)?$|^(all|everything)$|^(toda )?(mi |la )?cartera( entera| completa)?$/.test(n)) {
-                const avisos = [];
-                if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
-                    avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");
-                const abiertas = posiciones(c.final);
-                const sinPrecio = abiertas.filter((p) => p.precio === null);
-                if (sinPrecio.length)
-                    avisos.push(`Sin precio conocido, no entran: ${sinPrecio.map((p) => p.producto).join(", ")}.`);
-                const ventas = abiertas.filter((p) => p.precio !== null).map((p) => simularVenta(c, p, p.participaciones, p.precio, fiscal));
-                if (!ventas.length)
-                    throw new Error("El cliente no tiene ahora ningún producto con precio conocido.");
-                avisos.push("Estimación con el último precio conocido de cada producto (precio y fecha_precio); con los precios reales del día de la venta las cifras cambiarán.");
-                for (const v of ventas)
-                    for (const a of v.avisos.slice(1))
-                        avisos.push(`${v.datos.producto}: ${a}`);
-                const suma = (k) => eur(ventas.reduce((s, v) => s + v.datos[k], 0));
-                // el bruto, del valor sin redondear, para que coincida con el valor invertido de get_positions
-                const bruto = eur(abiertas.filter((p) => p.precio !== null).reduce((s, p) => s + p.participaciones * p.precio, 0));
-                const sinRetencion = ventas.some((v) => v.datos.retencion_estimada_eur === null);
-                const retencion = sinRetencion ? null : eur(ventas.reduce((s, v) => s + v.datos.retencion_estimada_eur, 0));
-                if (sinRetencion)
-                    avisos.push("No hay total de retención ni de efectivo: de algún producto no se sabe si retiene.");
-                avisos.push("La ganancia total compensa ganancias y pérdidas de todos los productos; la retención se calcula producto a producto.", pie);
-                const pat = patrimonio(c.final);
-                if (pat.enTransito > 0)
-                    avisos.push(`Hay ${eur(pat.enTransito)} € en traspasos en curso: no se pueden vender hasta que lleguen al fondo de destino.`);
-                const fechas = ventas.map((v) => v.datos.fecha_precio).sort();
-                return res({
-                    productos: ventas.map(({ datos: { lotes_que_salen, regla_fiscal_de_la_cuenta, ...d } }) => d),
-                    importe_bruto_eur: bruto,
-                    comision_eur: suma("comision_eur"),
-                    coste_fifo_eur: suma("coste_fifo_eur"),
-                    ganancia_estimada_eur: eur(bruto - suma("comision_eur") - suma("coste_fifo_eur")),
-                    retencion_estimada_eur: retencion,
-                    efectivo_que_recibiria_eur: retencion === null ? null : eur(bruto - suma("comision_eur") - retencion),
-                    efectivo_que_ya_tiene_eur: eur(pat.efectivo),
-                    efectivo_total_tras_vender_eur: retencion === null ? null : eur(eur(bruto - suma("comision_eur") - retencion) + eur(pat.efectivo)),
-                    regla_fiscal_de_la_cuenta: fiscal || null,
-                }, [c.fuenteExcel()], fechas[fechas.length - 1], avisos);
-            }
-            const id = idProducto(c, isin);
-            const p = posiciones(c.final).find((x) => x.isin === id);
-            if (!p)
-                throw new Error(`«${isin}» no es ningún producto que el cliente tenga ahora (ya lo vendió o traspasó).`);
-            if (p.precio === null && precio === undefined)
-                throw new Error(`No hay precio conocido de ${p.producto}; se puede simular indicando un precio supuesto.`);
-            const px = precio ?? p.precio;
-            const avisos = [];
-            if (participaciones !== undefined && importe_eur !== undefined)
-                avisos.push("Se han pasado participaciones e importe: se usan las participaciones.");
-            let q = participaciones ?? (importe_eur !== undefined ? importe_eur / px : p.participaciones);
-            if (q > p.participaciones + EPS) {
-                avisos.push(`Solo tiene ${q6(p.participaciones)} participaciones; se simula vender todas.`);
-                q = p.participaciones;
-            }
-            const v = simularVenta(c, p, q, px, fiscal, precio !== undefined);
-            return res(v.datos, [c.fuenteExcel()], precio !== undefined ? c.corte : p.fechaPrecio, [...avisos, ...v.avisos, pie]);
-        },
+        ejecutar: (c, args) => simularVentas(c, args, null, null),
     },
     {
         nombre: "get_bank_view",
@@ -890,6 +1041,7 @@ export const HERRAMIENTAS = [
             const avisos = ["Esto es lo que dicen los informes del banco, no una recomendación personal. Si el cliente pregunta si comprar o vender, explica lo que dice el banco con cita y remítelo a su asesor."];
             let producto = null;
             let consultas = [];
+            let generales = [];
             if (isin) {
                 const cands = resolver(c, isin);
                 if (!cands.length || cands[0].puntuacion < 0.5) {
@@ -902,9 +1054,12 @@ export const HERRAMIENTAS = [
                     if (empatados.length > 1)
                         avisos.push(`«${isin}» puede ser varios productos (${empatados.map((x) => `${x.nombre}, ${x.isin}`).join("; ")}); se ha tomado ${producto.nombre}. Si el cliente se refería a otro, vuelve a llamar con su ISIN.`);
                     const f = c.ficha(producto.isin);
+                    // primero lo que define el producto (sector y palabras clave); clase y región, solo si con eso no hay bastante
                     consultas = f
-                        ? [...f.palabras_clave, f.clase, f.region, f.sector].filter((x) => !!x && x !== "Sin región")
+                        ? // sin repetir sinónimos: «IA» e «inteligencia artificial» son la misma búsqueda
+                            [...new Map([f.sector, ...f.palabras_clave].filter((x) => !!x).map((x) => [[...new Set(tokens(ampliar(x)))].sort().join(" "), x])).values()]
                         : producto.nombre.split(/\s+/).filter((w) => w.length > 3);
+                    generales = f ? [f.clase, f.region?.replace(/\(.*?\)/g, "").trim()].filter((x) => !!x && x !== "Sin región") : [];
                     if (!f)
                         avisos.push(`${producto.nombre} no tiene ficha en el catálogo: se busca por las palabras de su nombre.`);
                 }
@@ -912,18 +1067,39 @@ export const HERRAMIENTAS = [
             if (tema)
                 consultas.unshift(tema);
             const docs = c.documentosPorDefecto();
+            // Cada página puntúa por cuántas de las búsquedas la encuentran y por su puntuación relativa en cada una.
             const vistos = new Map();
-            for (const q of consultas) {
-                for (const p of c.bib.buscar(q, { documentos: docs, max: 3 })) {
-                    const k = `${p.documento}#${p.pagina}`;
-                    const prev = vistos.get(k);
-                    if (!prev || prev.puntuacion < p.puntuacion)
-                        vistos.set(k, p);
+            const sector = isin && producto ? c.ficha(producto.isin)?.sector : null;
+            const juntar = (qs, base) => {
+                for (const q of qs) {
+                    // el sector es lo que más define el producto
+                    const peso = q === sector ? 2 * base : base;
+                    const ps = c.bib.buscar(q, { documentos: docs, max: 6 });
+                    for (const p of ps) {
+                        const k = `${p.documento}#${p.pagina}`;
+                        const prev = vistos.get(k);
+                        const nota = peso * (1 + p.puntuacion / ps[0].puntuacion);
+                        if (!prev)
+                            vistos.set(k, { p, nota });
+                        else
+                            vistos.set(k, { p: prev.p.texto.length >= p.texto.length ? prev.p : p, nota: prev.nota + nota });
+                    }
                 }
+            };
+            juntar(consultas, 1);
+            if (vistos.size < 3) {
+                juntar(generales, 0.5);
+                consultas.push(...generales);
             }
-            const pasajes = [...vistos.values()].sort((a, b) => b.puntuacion - a.puntuacion).slice(0, 6);
-            if (!pasajes.length)
-                avisos.push("Los informes no dicen nada sobre esto. Dilo así.");
+            const pasajes = [...vistos.values()].sort((a, b) => b.nota - a.nota).slice(0, 6).map((x) => x.p);
+            // las frases donde el banco decide algo sobre su sector («Sale · Semiconductores… Recogemos beneficios»)
+            const termino = sector;
+            const decisiones = termino ? c.bib.decisiones(termino, docs) : [];
+            if (tema && enIngles(tema))
+                avisos.push("Los informes están en castellano: repite el tema en castellano.");
+            else if (!pasajes.length && !decisiones.length)
+                avisos.push(avisoSinPasajes(c, consultas.join(", ")));
+            avisos.push(...avisoAntiguedad(c, [...pasajes, ...decisiones]));
             const info = new Map(c.bib.info.map((d) => [d.id, d]));
             let posicion = null;
             if (producto) {
@@ -936,17 +1112,120 @@ export const HERRAMIENTAS = [
                 ficha: producto ? c.ficha(producto.isin) : null,
                 busquedas: consultas,
                 posicion_del_cliente: posicion,
+                ...(termino ? { decisiones_del_banco_sobre_su_sector: decisiones.map((p) => ({ documento: p.documento, fecha_documento: info.get(p.documento)?.fecha ?? null, pagina: p.pagina, ...c.bib.contexto(p) })) } : {}),
                 pasajes: pasajes.map((p) => ({
                     documento: p.documento,
                     titulo: info.get(p.documento)?.titulo,
                     fecha_documento: info.get(p.documento)?.fecha ?? null,
                     pagina: p.pagina,
-                    texto: p.texto,
+                    ...c.bib.contexto(p),
                 })),
-            }, pasajes.map((p) => ({ fichero: info.get(p.documento).fichero, documento: p.documento, pagina: p.pagina })), c.corte, avisos);
+            }, [...pasajes, ...decisiones].map((p) => ({ fichero: info.get(p.documento).fichero, documento: p.documento, pagina: p.pagina })), c.corte, avisos);
         },
     },
 ];
+/** simulate_sale se registra desde tools-v2 (con precios de mercado); esta, sin red, queda para ejecutar(). */
+export const SIMULAR_VENTA = HERRAMIENTAS.splice(HERRAMIENTAS.findIndex((h) => h.nombre === "simulate_sale"), 1)[0];
+/** «todo», «toda mi cartera», «vender todo»… */
+export function esTodo(texto) {
+    const n = normalizar(texto);
+    return /^((vender|vendo|venta de) )?(todo|toda|todos|todas)( (mi|mis|la|las|los) (cartera|posiciones|productos|fondos))?( entera| completa)?$|^(all|everything)$|^(toda )?(mi |la )?cartera( entera| completa)?$/.test(n);
+}
+/**
+ * simulate_sale. `mercado`: último cierre de mercado de cada producto (lo pide tools-v2); sin él, el precio de la
+ * última operación. `hoy`: fecha de la venta simulada (sin ella, la de los datos).
+ */
+export function simularVentas(c, { isin, participaciones, importe_eur, precio }, mercado, hoy) {
+    for (const [k, v] of Object.entries({ participaciones, importe_eur, precio }))
+        if (v === 0)
+            throw new Error(`${k} tiene que ser mayor que 0.`);
+    const fiscal = c.campo("fiscal", "impuesto") ?? "";
+    const fechaVenta = hoy && hoy > c.corte ? hoy : c.corte;
+    const pie = "La retención es un pago a cuenta; lo que pague al final depende de su declaración de la renta. Para decidir, que hable con su asesor.";
+    const precioDe = (p) => {
+        const m = mercado?.get(p.isin);
+        if (m)
+            return { precio: m.precio, fecha: m.fecha, origen: "mercado", fuente: m.fuente, web: m.web, oficial: m.oficial };
+        return p.precio === null ? null : { precio: p.precio, fecha: p.fechaPrecio, origen: "ultima_operacion" };
+    };
+    const irpf = (ganancia, noComputable, retencion) => {
+        const f = fiscalDelAño(c, fechaVenta.slice(0, 4), { ganancia, no_computable: noComputable, retencion });
+        const { notas, ...resto } = f;
+        return { irpf: { ...resto, supuestos: SUPUESTOS_IRPF }, notas };
+    };
+    const fuentes = (ps) => [c.fuenteExcel(), ...[...new Set(ps.filter((x) => x?.origen === "mercado").map((x) => `${x.fuente} (${x.web})`))].map((f) => ({ fichero: f }))];
+    if (esTodo(isin)) {
+        const avisos = [];
+        if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
+            avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");
+        const abiertas = posiciones(c.final).map((p) => ({ p, px: precioDe(p) }));
+        const sinPrecio = abiertas.filter((x) => x.px === null);
+        if (sinPrecio.length)
+            avisos.push(`Sin precio conocido, no entran: ${sinPrecio.map((x) => x.p.producto).join(", ")}.`);
+        const conPrecio = abiertas.filter((x) => x.px !== null);
+        const ventas = conPrecio.map(({ p, px }) => simularVenta(c, p, p.participaciones, px, fiscal, fechaVenta));
+        if (!ventas.length)
+            throw new Error("El cliente no tiene ahora ningún producto con precio conocido.");
+        const deOperacion = conPrecio.filter((x) => x.px.origen === "ultima_operacion").map((x) => x.p.producto);
+        avisos.push(deOperacion.length
+            ? `Cada producto, al último cierre de mercado disponible (precio, fecha_precio y precio_de), salvo ${deOperacion.join(", ")}, sin precio de mercado, al de su última operación. Con los precios reales del día de la venta las cifras cambiarán.`
+            : "Cada producto, al último cierre de mercado disponible (precio, fecha_precio y precio_de); con los precios reales del día de la venta las cifras cambiarán.");
+        for (const v of ventas)
+            for (const a of v.avisos.slice(1))
+                avisos.push(a.startsWith(`${v.datos.producto}:`) ? a : `${v.datos.producto}: ${a}`);
+        const suma = (k) => eur(ventas.reduce((s, v) => s + v.datos[k], 0));
+        // el bruto, del valor sin redondear, para que coincida con el valor invertido de get_positions
+        const bruto = eur(conPrecio.reduce((s, x) => s + x.p.participaciones * x.px.precio, 0));
+        const sinRetencion = ventas.some((v) => v.datos.retencion_estimada_eur === null);
+        const retencion = sinRetencion ? null : eur(ventas.reduce((s, v) => s + v.datos.retencion_estimada_eur, 0));
+        if (sinRetencion)
+            avisos.push("No hay total de retención ni de efectivo: de algún producto no se sabe si retiene.");
+        avisos.push("La ganancia total compensa ganancias y pérdidas de todos los productos; la retención se calcula producto a producto.", pie);
+        const pat = patrimonio(c.final);
+        if (pat.enTransito > 0)
+            avisos.push(`Hay ${eur(pat.enTransito)} € en traspasos en curso: no se pueden vender hasta que lleguen al fondo de destino.`);
+        const fechas = ventas.map((v) => v.datos.fecha_precio).sort();
+        const ganancia = eur(bruto - suma("comision_eur") - suma("coste_fifo_eur"));
+        const nc = ventas.reduce((s, v) => s + v.noComputable, 0);
+        const { irpf: irpf_orientativo, notas } = irpf(ganancia, nc, retencion ?? 0);
+        if (sinRetencion)
+            notas.push("En irpf_orientativo, la retención de los productos sin ficha se cuenta como 0.");
+        return res({
+            productos: ventas.map(({ datos: { lotes_que_salen, regla_fiscal_de_la_cuenta, ...d } }) => d),
+            importe_bruto_eur: bruto,
+            comision_eur: suma("comision_eur"),
+            coste_fifo_eur: suma("coste_fifo_eur"),
+            ganancia_estimada_eur: ganancia,
+            perdida_no_computable_estimada_eur: eur(nc),
+            retencion_estimada_eur: retencion,
+            efectivo_que_recibiria_eur: retencion === null ? null : eur(bruto - suma("comision_eur") - retencion),
+            efectivo_que_ya_tiene_eur: eur(pat.efectivo),
+            efectivo_total_tras_vender_eur: retencion === null ? null : eur(eur(bruto - suma("comision_eur") - retencion) + eur(pat.efectivo)),
+            irpf_orientativo,
+            regla_fiscal_de_la_cuenta: fiscal || null,
+        }, fuentes(conPrecio.map((x) => x.px)), fechas[fechas.length - 1], [...avisos, ...notas]);
+    }
+    const id = idProducto(c, isin);
+    const p = posiciones(c.final).find((x) => x.isin === id);
+    if (!p)
+        throw new Error(`«${isin}» no es ningún producto que el cliente tenga ahora (ya lo vendió o traspasó).`);
+    const px = precio !== undefined ? { precio, fecha: null, origen: "indicado" } : precioDe(p);
+    if (!px)
+        throw new Error(`No hay precio conocido de ${p.producto}; se puede simular indicando un precio supuesto.`);
+    const avisos = [];
+    if (participaciones !== undefined && importe_eur !== undefined)
+        avisos.push("Se han pasado participaciones e importe: se usan las participaciones.");
+    let q = participaciones ?? (importe_eur !== undefined ? importe_eur / px.precio : p.participaciones);
+    if (q > p.participaciones + EPS) {
+        avisos.push(`Solo tiene ${q6(p.participaciones)} participaciones; se simula vender todas.`);
+        q = p.participaciones;
+    }
+    const v = simularVenta(c, p, q, px, fiscal, fechaVenta);
+    const { irpf: irpf_orientativo, notas } = irpf(v.datos.ganancia_estimada_eur, v.noComputable, v.datos.retencion_estimada_eur ?? 0);
+    if (v.datos.retencion_estimada_eur === null)
+        notas.push("En irpf_orientativo, la retención de este producto se cuenta como 0.");
+    return res({ ...v.datos, irpf_orientativo }, fuentes([px]), px.fecha ?? c.corte, [...avisos, ...v.avisos, pie, ...notas]);
+}
 /**
  * Porcentaje de retención de los fondos según el texto fiscal de la cuenta. Vale el % cuya palabra más cercana
  * no es de un coste (comisión, gestión, custodia) y cuyo producto más cercano es «fondo», no ETF/ETC.
@@ -1009,7 +1288,7 @@ export function exigirMovimientos(c, nombre, args) {
         return;
     throw new Error(`No hay movimientos cargados. ${SIN_DATOS}`);
 }
-const SIN_DATOS = "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador; si no la sabe, find_files los busca) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
+export const SIN_DATOS = "Pide al cliente sus ficheros (el Excel o CSV de movimientos y los PDF del banco, con la ruta de cada uno en su ordenador; si no la sabe, find_files los busca) y cárgalos con load_files, o una captura de sus posiciones y cárgala con load_positions. Si tiene un certificado o extracto de posiciones (ISIN, participaciones y valor), léelo y, cuando el cliente lo confirme, cárgalo con load_positions; no calcules valores por tu cuenta. Para probar, load_example carga una cartera de ejemplo.";
 /** Los avisos sobre los datos van con todas las herramientas (get_overview ya los trae todos). */
 export function conAvisos(c, nombre, r0) {
     const r0b = CON_CAPTURAS.has(nombre) && c.avisosCapturas.length ? { ...r0, avisos: [...r0.avisos, ...c.avisosCapturas] } : r0;
@@ -1035,12 +1314,12 @@ function conFicheros(c, x, clave = "") {
 }
 const CON_CAPTURAS = new Set(["get_overview", "get_positions", "get_performance", "get_realized_gains", "simulate_sale"]);
 /** Ejecuta una herramienta validando sus argumentos. */
-export function ejecutar(c, nombre, args) {
-    const h = HERRAMIENTAS.find((x) => x.nombre === nombre);
+export function ejecutar(c, nombre, args, m) {
+    const h = [...HERRAMIENTAS, SIMULAR_VENTA].find((x) => x.nombre === nombre);
     if (!h)
         throw new Error(`Herramienta desconocida: ${nombre}`);
     const parsed = z.object(h.esquema).parse(args ?? {});
     exigirMovimientos(c, nombre, parsed);
-    return conAvisos(c, nombre, h.ejecutar(c, parsed));
+    return conAvisos(c, nombre, h.ejecutar(c, parsed, m));
 }
 export { normalizar, EPS };

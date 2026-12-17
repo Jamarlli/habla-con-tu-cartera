@@ -2,7 +2,9 @@ import MiniSearch from "minisearch";
 /** Une palabras partidas al final de línea y limpia espacios. Es el texto que se devuelve. */
 export function limpiar(t) {
     return t
-        .replace(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])[‐­-]\s*\n\s*([a-záéíóúüñ])/g, "$1$2")
+        // el guion de corte de línea (‐ o el blando) se quita; el normal es de una palabra compuesta («franco-alemana») y se queda
+        .replace(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])[‐­]\s*\n\s*([a-záéíóúüñ])/g, "$1$2")
+        .replace(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])-\s*\n\s*([a-záéíóúüñ])/g, "$1-$2")
         .replace(/[ \t]+/g, " ")
         .replace(/\s*\n\s*/g, "\n")
         .trim();
@@ -10,6 +12,8 @@ export function limpiar(t) {
 /** Forma de búsqueda: sin tildes, minúsculas, «EE. UU.» → eeuu, raíz ligera. */
 export function normalizarBusqueda(t) {
     return limpiar(t)
+        // títulos con las letras separadas: «T E M A D E L A Ñ O» → TEMADELAÑO
+        .replace(/\b(?:[A-ZÁÉÍÓÚÜÑ]{1,2} ){3,}[A-ZÁÉÍÓÚÜÑ]{1,2}\b/g, (m) => m.replace(/ /g, ""))
         .replace(/EE\.?\s?UU\.?/gi, "eeuu")
         .replace(/Estados Unidos/gi, "eeuu")
         .normalize("NFD")
@@ -55,6 +59,8 @@ export function fechaPortada(texto) {
 }
 const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
 const SENALES_ESTRATEGIA = ["estrategia", "perspectivas", "comite de inversiones"];
+// sin ninguna de estas, el PDF no es un informe de mercados (una receta, una factura…)
+const SENALES_MERCADO = /\b(mercados?|bolsas?|renta (fija|variable)|bancos? centra\w*|tipos de interes|inflacion|bce|fed|inversion\w*|cartera|fondos?|bonos?|acciones|activos?|rentabilidad\w*|movimientos|saldo|pib|previsi\w*|economi\w*|crecimiento)\b/;
 // certificado de posiciones, extracto de cuenta, ficha de un fondo del cliente, x-ray…
 const SENALES_CLIENTE = ["certificado", "extracto", "titular", "saldo", "valor liquidativo", "participaciones", "x-ray"];
 // IBAN impreso en grupos de 4 («ES12 3456 …», también con espacio duro o fino) o seguido, aunque lleve una palabra pegada detrás; un ISIN (12 caracteres seguidos) no lo cumple
@@ -86,8 +92,12 @@ export function clasificar(doc, manifiesto) {
     // un IBAN vale por dos: es de una cuenta concreta, no sale en un informe de mercado
     const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length + (tieneIban(inicio) ? 2 : 0);
     const estrategia = SENALES_ESTRATEGIA.filter((s) => inicio.includes(s)).length;
-    return cliente >= 2 && cliente > estrategia ? "cliente" : "estrategia";
+    if (cliente >= 2 && cliente > estrategia)
+        return "cliente";
+    return estrategia || SENALES_MERCADO.test(inicio) ? "estrategia" : "otro";
 }
+/** Sin texto que leer: un PDF escaneado o de imágenes. */
+export const sinTexto = (doc) => doc.paginas.join("").replace(/\s+/g, "").length < 50;
 function titulo(doc) {
     const base = doc.fichero.split("/").pop().replace(/\.pdf$/i, "");
     return base.replace(/^\d+_/, "").replace(/_/g, " ");
@@ -101,9 +111,9 @@ export function trocear(texto, tam = 700, solape = 100) {
         if (actual.length + l.length + 1 > tam && actual.length > 0) {
             out.push(actual);
             actual = actual.slice(Math.max(0, actual.length - solape));
+            // el solape empieza en una línea, o al menos en una palabra entera
             const corte = actual.indexOf("\n");
-            if (corte >= 0)
-                actual = actual.slice(corte + 1);
+            actual = corte >= 0 ? actual.slice(corte + 1) : actual.slice(actual.indexOf(" ") + 1);
         }
         actual += (actual ? "\n" : "") + l;
     }
@@ -111,10 +121,56 @@ export function trocear(texto, tam = 700, solape = 100) {
         out.push(actual);
     return out;
 }
+/** Sinónimos y siglas: la consulta se amplía con los demás del grupo (en forma de búsqueda). */
+const SINONIMOS = [
+    ["inteligencia artificial", "ia"],
+    ["eeuu", "estadounidense", "americana", "usa"],
+    ["renta fija", "bonos", "deuda"],
+    ["renta variable", "bolsa", "acciones"],
+    ["bce", "banco central europeo"],
+    ["fed", "reserva federal"],
+    ["semiconductores", "chips"],
+    ["petroleo", "crudo", "brent"],
+    ["oro", "metales preciosos"],
+];
+export function ampliar(consulta) {
+    const q = ` ${normalizarBusqueda(consulta).replace(/[^a-z0-9ñ%]+/g, " ")} `;
+    const extra = SINONIMOS.filter((g) => g.some((s) => q.includes(` ${s} `))).flatMap((g) => g.filter((s) => !q.includes(` ${s} `)));
+    return [consulta, ...extra].join(" ");
+}
+// palabras que solo son inglés: la consulta se repite en castellano
+const INGLES = new Set("the of and what is are about does do how why which bank view outlook stocks equities bonds rates interest growth risks risk inflation semiconductors gold oil dollar intelligence says think".split(" "));
+export function enIngles(consulta) {
+    const ws = consulta.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    return ws.length > 0 && ws.filter((w) => INGLES.has(w)).length * 2 >= ws.length;
+}
+/** Une los trozos de una página en orden, sin repetir el solape; entre trozos no seguidos, «[…]». */
+function unirTrozos(trozos) {
+    const ts = [...trozos].sort((a, b) => a.j - b.j);
+    let out = ts[0].texto;
+    for (let i = 1; i < ts.length; i++) {
+        const a = out;
+        const b = ts[i].texto;
+        if (ts[i].j !== ts[i - 1].j + 1) {
+            out = `${a}\n[…]\n${b}`;
+            continue;
+        }
+        let k = Math.min(a.length, b.length);
+        while (k > 0 && !a.endsWith(b.slice(0, k)))
+            k--;
+        out = a + (k ? b.slice(k) : `\n${b}`);
+    }
+    return out;
+}
+// palabras de cabecera de tabla («Activo Visión actual Convicción Anterior Motivo»)
+const CABECERA = /\b(activo|segmento|vision|actual|conviccion|anterior|antes|ahora|motivo|comentario|fecha|evento|impacto|probabilidad|riesgo|senal|respuesta|nivel|producto|peso|cambio)\b/g;
+// verbos con los que el banco toma una decisión
+const ACCION = /\b(entran?|salen?|sobreponder\w*|infraponder\w*|neutral|reducimos|aumentamos|recogemos beneficios|compramos|vendemos|mantenemos|preferimos|evitamos|subimos|bajamos|recomendamos|pasamos a)\b/;
 export class Biblioteca {
     info;
     pasajes = new Map();
     _indice = null;
+    repetidas = new Set();
     textos;
     constructor(docs, manifiesto) {
         // id = nombre del fichero; si dos PDF se llaman igual en carpetas distintas, la ruta entera
@@ -127,6 +183,7 @@ export class Biblioteca {
             titulo: titulo(d),
             fecha: fechaPortada(d.paginas[0] ?? ""),
             paginas: d.paginas.length,
+            ...(sinTexto(d) ? { sin_texto: true } : {}),
         }));
         this.textos = new Map(docs.map((d, i) => [this.info[i].id, d.paginas]));
     }
@@ -134,9 +191,19 @@ export class Biblioteca {
     get indice() {
         if (this._indice)
             return this._indice;
+        // Cabeceras, pies y avisos legales: las líneas largas que se repiten en 3 páginas o más no puntúan.
+        const forma = (l) => normalizarBusqueda(l).replace(/\d+/g, "0").trim();
+        const paginasDe = new Map();
+        for (const { id } of this.info)
+            for (const p of this.textoDe(id))
+                for (const l of new Set(limpiar(p).split("\n").map(forma)))
+                    if (l.length >= 20)
+                        paginasDe.set(l, (paginasDe.get(l) ?? 0) + 1);
+        this.repetidas = new Set([...paginasDe].filter(([, n]) => n >= 3).map(([l]) => l));
         this._indice = new MiniSearch({
             fields: ["texto"],
             storeFields: [],
+            extractField: (p, campo) => (campo === "texto" ? p.texto.split("\n").filter((l) => !this.repetidas.has(forma(l))).join("\n") : p[campo]),
             tokenize: (t) => tokens(t),
             processTerm: (t) => formas(t),
             searchOptions: { tokenize: (t) => tokens(t), processTerm: (t) => formas(t), fuzzy: 0.15, prefix: true },
@@ -154,6 +221,53 @@ export class Biblioteca {
         this._indice.addAll(todos);
         return this._indice;
     }
+    /**
+     * Lo que hay que saber para leer bien un pasaje: la cabecera de su tabla si se ha quedado fuera,
+     * y una nota si la tabla marca la convicción solo con el color de los puntos.
+     */
+    contexto(p) {
+        let texto = p.texto;
+        const lineas = limpiar(this.textoDe(p.documento)[p.pagina - 1] ?? "").split("\n");
+        const inicio = lineas.indexOf(texto.split("\n")[0]);
+        const esCabecera = (l) => new Set(normalizarBusqueda(l).match(CABECERA) ?? []).size >= 3 && l.length < 120;
+        const cab = inicio > 0 ? lineas.slice(0, inicio).reverse().find(esCabecera) : undefined;
+        if (cab && /●|▲|▼|\d/.test(texto))
+            texto = `${cab}\n[…]\n${texto}`;
+        const nota = /●( ●){4}/.test(texto)
+            ? "En esta tabla la convicción va en el color de los puntos y no se puede leer en el texto: «● ● ● ● ●» no es una convicción de 5 sobre 5. No des la convicción."
+            : undefined;
+        return nota ? { texto, nota } : { texto };
+    }
+    /** Frases de los informes que nombran `termino` (un sector o producto) junto a una decisión: «Sale · Semiconductores… Recogemos beneficios». */
+    decisiones(termino, documentos) {
+        const base = formas(normalizarBusqueda(termino).trim()).sort((a, b) => a.length - b.length)[0];
+        if (!base || base.length < 3)
+            return [];
+        const re = new RegExp(`\\b${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(es|s)?\\b`);
+        const out = [];
+        for (const id of documentos)
+            this.textoDe(id).forEach((pag, k) => {
+                const lineas = limpiar(pag).split("\n");
+                let hasta = -1;
+                lineas.forEach((l, i) => {
+                    if (i <= hasta || !re.test(normalizarBusqueda(l)))
+                        return;
+                    if (!ACCION.test(normalizarBusqueda(lineas.slice(i, i + 3).join(" "))))
+                        return;
+                    hasta = i + 4;
+                    out.push({ id: `${id}#${k + 1}:${i}`, documento: id, pagina: k + 1, texto: lineas.slice(i, i + 5).join("\n") });
+                });
+            });
+        return out;
+    }
+    /** Avisos de los PDF que no se usan: escaneados o que no parecen del banco. */
+    get avisos() {
+        return this.info.flatMap((d) => d.sin_texto
+            ? [`«${d.id}» no tiene texto (parece escaneado): no se puede leer. Pide al cliente el PDF original o una captura.`]
+            : d.clase === "otro"
+                ? [`«${d.id}» no parece un informe del banco (no habla de mercados ni de inversión): no se usa al buscar en los informes.`]
+                : []);
+    }
     doc(id) {
         const n = id.toLowerCase().replace(/\.pdf$/, "");
         return this.info.find((d) => d.id.toLowerCase() === n || d.fichero.toLowerCase() === id.toLowerCase());
@@ -165,25 +279,18 @@ export class Biblioteca {
     buscar(consulta, opciones = {}) {
         const permitidos = new Set(opciones.documentos?.length ? opciones.documentos : this.info.filter((d) => d.clase === "estrategia").map((d) => d.id));
         const max = opciones.max ?? 5;
-        const res = this.indice.search(consulta, { filter: (r) => permitidos.has(this.pasajes.get(r.id).documento) });
+        const res = this.indice.search(ampliar(consulta), { filter: (r) => permitidos.has(this.pasajes.get(r.id).documento) });
         const out = [];
-        const vistos = new Set();
         for (const r of res) {
             const p = this.pasajes.get(r.id);
-            // Un pasaje por página: si otro trozo de la misma página también encaja, se le añade (no se pierde la otra mitad).
-            const clave = `${p.documento}#${p.pagina}`;
-            const previo = out.find((x) => `${x.documento}#${x.pagina}` === clave);
-            if (previo) {
-                if (!vistos.has(clave)) {
-                    vistos.add(clave);
-                    previo.texto += `\n[…]\n${p.texto}`;
-                }
-                continue;
-            }
-            if (out.length >= max)
-                continue;
-            out.push({ ...p, puntuacion: Math.round(r.score * 100) / 100 });
+            const j = Number(p.id.split(".").pop());
+            // Un pasaje por página: los demás trozos de la misma página que encajan se le juntan, en orden (una lista sale entera).
+            const previo = out.find((x) => x.documento === p.documento && x.pagina === p.pagina);
+            if (previo)
+                previo.trozos.push({ j, texto: p.texto });
+            else if (out.length < max)
+                out.push({ ...p, puntuacion: Math.round(r.score * 100) / 100, trozos: [{ j, texto: p.texto }] });
         }
-        return out;
+        return out.map(({ trozos, ...p }) => ({ ...p, texto: unirTrozos(trozos) }));
     }
 }

@@ -1,13 +1,17 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { clasesDe, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
+import { mercado, precioEn } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
+import { SinPrecios } from "./precios/index.js";
 import { ficheroCaptura, totalesCaptura } from "./core/capturas.js";
+import { avisoIsin, isinValido, normalizar } from "./core/movimientos.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
-import { PREGUNTAS, carteraModelo, perfilDe } from "./perfil.js";
-import { composiciones, fichaFondo } from "./exposicion.js";
+import { PREGUNTAS, carteraModelo, perfilParecido } from "./perfil.js";
+import { ACCIONES_SIN_SECTOR, composiciones, fichaFondo } from "./exposicion.js";
 const dia = (ms) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f, n) => dia(Date.parse(f) + n * 86400_000);
 const pct = (x) => Math.round(x * 10000) / 100;
@@ -22,7 +26,7 @@ function precios(ctx) {
 function espacio(ctx) {
     if (!ctx.espacio)
         throw new Error(ctx.subir
-            ? `Este conector solo tiene la cartera de ejemplo. Para usar los datos del cliente: que suba sus ficheros en ${ctx.subir} y conecte el enlace personal que le da la página.`
+            ? `Este conector solo tiene la cartera de ejemplo y no guarda nada. Para usar los datos del cliente, que cree su enlace personal en ${ctx.subir} (con sus ficheros, o sin ninguno si solo tiene una captura), lo añada como conector y te lo pida allí.`
             : "Este servidor no guarda datos: en la versión web solo están los datos de ejemplo. Para usar tus datos, instala el servidor en tu ordenador (ver README).");
     if (ctx.espacio.soloLectura)
         throw new Error(ctx.espacio.soloLectura);
@@ -41,19 +45,40 @@ function resumenSerie(s) {
     };
 }
 const fuenteWeb = (s) => ({ fichero: `${s.fuente} (${s.web})` });
-/** Busca un producto por nombre en Morningstar: ISIN únicos cuyo nombre tiene todas las palabras dadas. */
-async function buscarPorNombre(p, nombre) {
-    const palabras = nombre.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+/** Palabras de un nombre comercial, sin signos («U.S.» → «us»). */
+const palabrasDe = (s) => normalizar(s.replace(/\b([a-z])\.(?=[a-z]\.)/gi, "$1").replace(/\b([a-z])\.(?=\s|$)/gi, "$1")).split(" ").filter((w) => w.length > 1);
+/** Palabras que un nombre comercial lleva o no según dónde salga: no hace falta que coincidan. */
+const RELLENO = new Set(["fund", "fondo", "fi", "eur", "euro", "acc", "accumulation", "acumulacion", "inc", "dis", "class", "clase", "the", "de", "del", "la", "el", "index", "indice", "ucits", "etf", "investor", "inv", "shares", "share"]);
+/**
+ * Busca un producto por nombre: primero en el catálogo y, si no, en Morningstar. ISIN únicos cuyo nombre tiene todas las palabras dadas
+ * (si no sale ninguno, sin las de relleno como «Fund», «EUR» o «Acc»). Si Morningstar no responde, lo dice: no es lo mismo que no encontrarlo.
+ */
+async function buscarPorNombre(p, nombre, cat = {}) {
+    const todas = palabrasDe(nombre);
+    const clave = todas.filter((w) => !RELLENO.has(w));
+    const tiene = (n, ws) => {
+        const ps = new Set(palabrasDe(n));
+        return ws.every((w) => ps.has(w));
+    };
+    const elegir = (xs) => {
+        const estrictos = xs.filter((x) => tiene(x.nombre, todas));
+        return estrictos.length || !clave.length ? estrictos : xs.filter((x) => tiene(x.nombre, clave));
+    };
+    const claseDe = (t) => (t === "ETF" ? "etf" : t === "ETC" ? "etc" : /acci/i.test(t ?? "") ? "accion" : "fondo");
+    const enCatalogo = elegir(Object.entries(cat).map(([isin, f]) => ({ isin, nombre: f.nombre, clase: claseDe(f.tipo) })));
+    if (enCatalogo.length)
+        return enCatalogo;
     const out = new Map();
+    const errores = [];
     for (const [u, clase] of [["FOESP$$ALL", "fondo"], ["ETALL$$ALL", "etf"], ["E0WWE$$ALL", "accion"]]) {
-        const filas = await morningstarBuscar(p.red, nombre, u).catch(() => []);
-        for (const f of filas) {
-            const n = f.nombre.toLowerCase();
-            if (f.isin && palabras.every((w) => n.includes(w)) && !out.has(f.isin))
+        const filas = await morningstarBuscar(p.red, clave.length ? clave.join(" ") : nombre, u).catch((e) => (errores.push(e.message), []));
+        for (const f of filas)
+            if (f.isin && !out.has(f.isin))
                 out.set(f.isin, { isin: f.isin, nombre: f.nombre, clase });
-        }
     }
-    return [...out.values()];
+    if (errores.length === 3)
+        throw new Error(`No puedo buscar «${nombre}» por nombre ahora: la búsqueda de Morningstar no responde (${errores[0]}). No es que no exista: pide al cliente el ISIN o vuelve a intentarlo.`);
+    return elegir([...out.values()]);
 }
 const posicion = z.object({
     isin: z.string().optional().describe("ISIN (12 caracteres). Si la captura lo enseña, pásalo siempre."),
@@ -90,23 +115,38 @@ export const HERRAMIENTAS_V2 = [
                 throw new Error(`«${producto}» no es un ISIN ni un producto de la cartera.`);
             const enCartera = c.final.productos.has(isin);
             const ops = enCartera ? operaciones(c, isin) : [];
-            const h = hasta ?? masDias(p.hoy(), -1);
+            const hoy = p.hoy();
+            const avisosFecha = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado.`] : [];
+            const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1);
             const d = desde ?? (ops.length ? ops.map((o) => o.fecha).sort()[0] : masDias(h, -365));
             if (d > h)
                 throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
             const base = instrumento(c, isin);
-            const clases = tipo ? [tipo] : clasesDe(c, isin);
+            // con un tipo dado que no es el suyo (un ETF pedido como fondo), se prueban también los otros
+            const clases = tipo ? [tipo, ...["fondo", "etf", "accion"].filter((x) => x !== tipo)] : clasesDe(c, isin);
             let s = null;
+            let clase = null;
             const errores = [];
-            for (const clase of clases) {
+            let sinRespuesta = null;
+            for (const k of clases) {
                 try {
-                    s = await p.serie({ ...base, clase, mercado: mercado?.toUpperCase() ?? base.mercado }, d, h, ops);
+                    s = await p.serie({ ...base, clase: k, mercado: mercado?.toUpperCase() ?? base.mercado }, d, h, ops);
+                    clase = k;
                     break;
                 }
                 catch (e) {
                     errores.push(e.message);
+                    if (e instanceof SinPrecios && e.sinRespuesta) {
+                        sinRespuesta ??= e.message;
+                        if (tipo)
+                            break; // no ha respondido: probar otro tipo no aclara nada
+                    }
                 }
             }
+            if (sinRespuesta)
+                errores.push(sinRespuesta); // el motivo que se da: vale la pena volver a intentarlo
+            if (s && tipo && clase !== tipo)
+                avisosFecha.push(`No se encuentra como ${tipo}; sale como ${clase}.`);
             const ultima = c.final.precios.get(isin);
             if (!s && enCartera && ultima)
                 // sin ninguna fuente, el precio de la última operación, dicho así
@@ -116,9 +156,11 @@ export const HERRAMIENTAS_V2 = [
             if (!s.puntos.length)
                 throw new Error(`${s.fuente} no tiene precios de ${isin} entre el ${d} y el ${h}.`);
             const { puntos, frecuencia } = muestrear(s.puntos);
+            const nombre = c.final.productos.get(isin) ?? c.ficha(isin)?.nombre ?? (await p.fichaMs(isin, clase, s.mercado).catch(() => null))?.nombre ?? null;
+            const esEtc = clase === "etc" || base.clase === "etc" || /\bETC\b/i.test(nombre ?? "");
             return res({
                 isin,
-                producto: c.final.productos.get(isin) ?? c.ficha(isin)?.nombre ?? null,
+                producto: nombre,
                 fuente: s.fuente,
                 oficial: s.oficial,
                 marca: s.marca,
@@ -129,38 +171,47 @@ export const HERRAMIENTAS_V2 = [
                 resumen: resumenSerie(s),
                 frecuencia,
                 puntos,
-            }, [fuenteWeb(s), ...(enCartera && c.fichero ? [c.fuenteExcel()] : [])], s.puntos[s.puntos.length - 1].fecha, [...s.avisos, AVISO_FUENTES]);
+            }, [fuenteWeb(s), ...(enCartera && c.fichero ? [c.fuenteExcel()] : [])], s.puntos[s.puntos.length - 1].fecha, [...avisosFecha, ...s.avisos, ...(esEtc ? ["Es el precio de una participación del ETC (cada una equivale a una cantidad fija del metal), no el de una onza."] : []), AVISO_FUENTES]);
         },
     },
     {
         nombre: "get_value_history",
         titulo: "Evolución del valor de la cartera",
-        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
+        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo (solo el valor más bajo), la caída máxima del TWR (el peor momento), la rentabilidad anual si el periodo dura un año o más y los movimientos. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo (redondeados uno a uno: con efectivo_eur y traspasos_en_curso_eur suman el valor final, salvo algún céntimo). Da esas cifras, no las calcules.",
         esquema: {
             desde: fecha.optional(),
             hasta: fecha.optional(),
             frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
             solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, valor de cada posición, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
             cuenta: z.string().optional().describe("Si pregunta por una sola cuenta o bróker: su nombre, tal como sale en nombres_de_cuenta de get_overview. Sin cuenta, toda la cartera."),
+            comparar_con: z
+                .string()
+                .optional()
+                .describe("Para compararla con un índice: «MSCI World», «S&P 500», «Euro Stoxx 50», «Nasdaq 100», «MSCI ACWI», «FTSE All-World» o «emergentes» (se mide con un ETF que lo replica), o el ISIN de un fondo o ETF. Da su rentabilidad en el mismo periodo y la diferencia con el TWR de la cartera."),
         },
         anotaciones: { readOnlyHint: true, openWorldHint: true },
         conDatos: true,
-        ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen }) => {
+        ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen, comparar_con }) => {
             const p = precios(ctx);
             // con cuenta, ejecutarV2 ya da la cartera de esa cuenta sola
             const c = ctx.cartera();
             const d = desde && desde > c.primera ? desde : c.primera;
+            const hoy = p.hoy();
+            // una fecha futura llega hasta hoy (con el último cierre de cada producto), siempre igual
+            const futura = hasta && hasta > hoy ? [`La fecha final pedida (${hasta}) es futura: llega hasta hoy, con el último cierre publicado de cada producto (precios_a_fecha).`] : [];
             // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
-            const h = hasta ?? (masDias(p.hoy(), -1) < d ? d : masDias(p.hoy(), -1));
+            const h = hasta ? (hasta > hoy ? hoy : hasta) : masDias(hoy, -1) < d ? d : masDias(hoy, -1);
             if (d > h)
                 throw new Error(`La fecha de inicio (${d}) es posterior a la de fin (${h}).`);
             const hi = await historia(c, p, d, h);
-            const { puntos, eventos, frecuencia: f, ...resumen } = valorHistorico(c, hi, frecuencia);
-            const datos = solo_resumen === true ? resumen : { ...resumen, frecuencia: f, puntos, eventos };
+            const { puntos, eventos, frecuencia: f, avisos: avisosSerie, ...resumen } = valorHistorico(c, hi, frecuencia);
+            const cmp = comparar_con ? await compararCon(c, p, comparar_con, d, h, resumen.resumen?.rentabilidad_twr_pct ?? null) : null;
+            const conCmp = cmp ? { ...resumen, comparacion: cmp.comparacion } : resumen;
+            const datos = solo_resumen === true ? conCmp : { ...conCmp, frecuencia: f, puntos, eventos };
             const soloCuenta = c.nombreCuenta
                 ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación, y un producto que también está en otra cuenta, si no tiene precio de mercado, se valora con el de su última operación en esta.`]
                 : [];
-            return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...soloCuenta, ...hi.avisos, AVISO_FUENTES]);
+            return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb), ...(cmp?.serie ? [fuenteWeb(cmp.serie)] : [])], h, [...soloCuenta, ...futura, ...avisosSerie, ...hi.avisos, AVISO_FUENTES]);
         },
     },
     {
@@ -185,10 +236,10 @@ export const HERRAMIENTAS_V2 = [
     },
     {
         nombre: "get_exposure",
-        titulo: "Exposición por país, grupo de países, divisa o clase de activo",
-        descripcion: "Cuánto del patrimonio está en cada país (por dentro de los fondos), en cada grupo de países (EE. UU., fuera de EE. UU., Unión Europea, zona euro, OTAN, G7, Asia-Pacífico, emergentes…), en cada divisa o en cada clase de activo (renta variable, renta fija, liquidez, otros), en euros y en % del patrimonio. Sale de la última cartera publicada de cada fondo en Morningstar; una acción cuenta en el país de su ISIN. Con el detalle por producto (países principales, clases, si está cubierto a euros) y el enlace a cada ficha.",
+        titulo: "Exposición por país, grupo de países, divisa, clase de activo o sector",
+        descripcion: "Cuánto del patrimonio está en cada país (por dentro de los fondos), en cada grupo de países (EE. UU., fuera de EE. UU., Unión Europea, zona euro, OTAN, G7, Asia-Pacífico, emergentes…), en cada divisa, en cada clase de activo (renta variable, renta fija, liquidez, otros) o en cada sector de su renta variable (tecnología, salud, servicios financieros…), en euros y en % del patrimonio. Sale de la última cartera publicada de cada fondo en Morningstar; una acción cuenta en el país de su ISIN. Con el detalle por producto (países o sectores principales, clases, si está cubierto a euros) y el enlace a cada ficha.",
         esquema: {
-            por: z.enum(["pais", "grupo", "divisa", "clase"]).default("pais"),
+            por: z.enum(["pais", "grupo", "divisa", "clase", "sector"]).default("pais"),
             fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
         },
         anotaciones: { readOnlyHint: true, openWorldHint: true },
@@ -210,7 +261,7 @@ export const HERRAMIENTAS_V2 = [
                     grupos.set(EFECTIVO, x.valor); // aparte del «sin país» de los fondos
                     continue;
                 }
-                const m = por === "clase" ? x.clases : por === "divisa" ? x.divisas : x.paises;
+                const m = por === "clase" ? x.clases : por === "divisa" ? x.divisas : por === "sector" ? x.sectores : x.paises;
                 for (const [g, fr] of m)
                     grupos.set(g, (grupos.get(g) ?? 0) + fr * x.valor);
             }
@@ -232,9 +283,23 @@ export const HERRAMIENTAS_V2 = [
                     .sort((x, y) => y[1] - x[1])
                     .map(([g, v]) => (por === "pais" && /^[A-Z]{3}$/.test(g) ? { grupo: nombrePais(g), iso3: g, valor_eur: eur(v), peso_pct: peso(v), ...pesoInv(v) } : { grupo: g, valor_eur: eur(v), peso_pct: peso(v), ...(g !== EFECTIVO ? pesoInv(v) : {}) }));
             reparto = reparto.filter((r) => Math.abs(r.valor_eur) >= 0.005);
+            const rfAprox = k.filas.filter((x) => x.divisaRf?.startsWith("aproximada")).map((x) => x.producto);
             const avisos = [
+                ...(k.faltan.length ? [`Reparto incompleto: faltan por consultar ${k.faltan.join("; ")} (van a «${SIN_DATOS}»). No des estas cifras como definitivas: vuelve a llamar.`] : []),
                 "La composición de cada fondo es la última publicada (fecha en por_producto), no la de la fecha de las posiciones.",
-                ...(por === "divisa" ? ["La divisa de cada parte sale del país de lo que hay dentro, no de la moneda en que cotiza o se emite (un bono en dólares de una empresa mexicana cuenta en pesos). Un fondo cubierto a euros cuenta entero en euros."] : []),
+                ...(por === "pais" || por === "grupo" ? ["Los países son los de Morningstar: cada empresa cuenta en el país de su domicilio (no en el del índice) y cada bono, en el de su emisor."] : []),
+                ...(por === "divisa"
+                    ? [
+                        "La renta variable cuenta en la divisa del país de cada empresa. La renta fija, en la moneda de sus bonos cuando se sabe (divisa_renta_fija en por_producto). La liquidez de cada fondo, en la divisa del fondo. Un fondo cubierto a euros cuenta entero en euros.",
+                        ...(rfAprox.length ? [`Aproximación: de ${rfAprox.join("; ")} no se sabe la moneda de sus bonos; su renta fija cuenta en la divisa del país del emisor, que puede no ser la del bono (un bono en dólares de México cuenta en pesos). Para la cifra exacta, su ficha.`] : []),
+                    ]
+                    : []),
+                ...(por === "sector"
+                    ? [
+                        "Sectores de Morningstar, solo de la renta variable de los fondos (ponderados por valor y por la parte de renta variable de cada uno); la renta fija, la liquidez y lo demás van por su clase. Fecha de cada cartera en por_producto.",
+                        ...(k.filas.some((x) => x.sectores.has(ACCIONES_SIN_SECTOR)) ? [`Las acciones sueltas van a «${ACCIONES_SIN_SECTOR}»: su sector no se consulta.`] : []),
+                    ]
+                    : []),
                 ...(por === "grupo" ? ["Los grupos se solapan (un país está en varios): sus % no suman 100. «Fuera de EE. UU.» es todo lo que tiene país y no es EE. UU. Cada grupo trae sus países con valor (iso3), para un mapa."] : []),
                 ...(efectivo > 0 ? [`El efectivo de las cuentas va en su propia fila («${EFECTIVO}»); peso_pct es sobre todo el patrimonio y peso_sobre_lo_invertido_pct, sin ese efectivo.`] : []),
                 ...k.avisos,
@@ -246,6 +311,8 @@ export const HERRAMIENTAS_V2 = [
                 fecha_posiciones: k.fecha,
                 patrimonio_eur: eur(total),
                 ...(efectivo > 0 ? { efectivo_eur: eur(efectivo), invertido_eur: eur(invertido) } : {}),
+                completo: k.faltan.length === 0,
+                ...(k.faltan.length ? { faltan_por_consultar: k.faltan } : {}),
                 reparto,
                 por_producto: k.filas
                     .filter((x) => x.isin)
@@ -262,6 +329,15 @@ export const HERRAMIENTAS_V2 = [
                         .sort((a, b) => b[1] - a[1])
                         .slice(0, 5)
                         .map(([g, fr]) => ({ pais: /^[A-Z]{3}$/.test(g) ? nombrePais(g) : g, iso3: /^[A-Z]{3}$/.test(g) ? g : null, peso_pct: pct(fr) })),
+                    ...(por === "divisa" && x.divisaRf && !x.cubierta ? { divisa_renta_fija: x.divisaRf } : {}),
+                    ...(por === "sector"
+                        ? {
+                            sectores: [...x.sectores]
+                                .sort((a, b) => b[1] - a[1])
+                                .slice(0, 5)
+                                .map(([g, fr]) => ({ sector: g, peso_pct: pct(fr) })),
+                        }
+                        : {}),
                     ...(x.sinDatos ? { sin_datos: x.sinDatos } : {}),
                 })),
             }, [c.fuenteExcel(), ...urls.map((u) => ({ fichero: `Morningstar (${u})` }))], k.fecha, avisos);
@@ -270,9 +346,9 @@ export const HERRAMIENTAS_V2 = [
     {
         nombre: "check_profile",
         titulo: "Perfil de riesgo frente a lo que tiene",
-        descripcion: "Compara la cartera con el perfil de riesgo del cliente (el de su test de idoneidad en los datos, o el que se pase) y con la cartera modelo que el banco publica para ese perfil en sus informes (documento y página): reparto real por clase de activo, el del modelo, la diferencia en puntos y el riesgo medio de lo que tiene (SRRI de 1 a 7, ponderado por valor). Devuelve también una lista de preguntas para revisar el perfil con el cliente. No es un consejo.",
+        descripcion: "Compara la cartera con el perfil de riesgo del cliente (el de su test de idoneidad en los datos, o el que se pase) y con la cartera modelo que el banco publica para ese perfil en sus informes (documento y página): reparto real por clase de activo, el del modelo, la diferencia en puntos y el riesgo medio de lo que tiene, ponderado por valor (sri_medio, con el SRI de 1 a 7 del documento de datos fundamentales o KID, el vigente; srri_medio, con el SRRI antiguo, aparte). Devuelve también una lista de preguntas para revisar el perfil con el cliente. No es un consejo.",
         esquema: {
-            perfil: z.string().optional().describe("conservador, moderado, equilibrado, dinámico o agresivo. Por defecto, el de los datos del cliente."),
+            perfil: z.string().optional().describe("conservador, moderado, equilibrado, dinámico o agresivo (uno parecido, como «prudente» o «muy conservador», se lleva al más cercano y se avisa). Por defecto, el de los datos del cliente."),
             fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
         },
         anotaciones: { readOnlyHint: true, openWorldHint: true },
@@ -281,15 +357,23 @@ export const HERRAMIENTAS_V2 = [
             const c = ctx.cartera();
             const avisos = [];
             let perfil = null;
+            const usado = (texto, p) => {
+                if (!p.exacto)
+                    avisos.push(`Se usa el perfil «${p.perfil}» para «${texto}»: el banco solo tiene conservador, moderado, equilibrado, dinámico y agresivo. Confírmalo con el cliente.`);
+                return p.perfil;
+            };
             if (dado) {
-                perfil = perfilDe(dado);
-                if (!perfil)
+                const p = perfilParecido(dado);
+                if (!p)
                     throw new Error(`«${dado}» no es un perfil conocido. Perfiles: conservador, moderado, equilibrado, dinámico, agresivo.`);
+                perfil = usado(dado, p);
             }
             else {
                 const t = c.campo("perfil");
-                perfil = perfilDe(t);
-                if (!perfil)
+                const p = perfilParecido(t);
+                if (p)
+                    perfil = usado(t, p);
+                else
                     avisos.push(t ? `El perfil de los datos («${t}») no es uno de los conocidos: pásalo con el argumento perfil.` : "Los datos no dicen el perfil de riesgo del cliente: pregúntaselo y pásalo con el argumento perfil.");
             }
             const modelo = carteraModelo(c);
@@ -304,6 +388,7 @@ export const HERRAMIENTAS_V2 = [
                     documento: modelo.documento,
                     titulo: modelo.titulo,
                     pagina: modelo.pagina,
+                    fecha: modelo.fecha,
                     columnas_originales: modelo.columnas_originales,
                     ...(fila
                         ? { perfil, valores_originales: fila.originales, ...redondo(fila.reparto) }
@@ -314,10 +399,13 @@ export const HERRAMIENTAS_V2 = [
             let desviacion = null;
             let srri_medio = null;
             let srri_cubre_pct = null;
+            let sri_medio = null;
+            let sri_cubre_pct = null;
             let indicadores = [];
             let sin_indicador = [];
             const fuentes = [];
             let a_fecha = null;
+            let k_faltan = [];
             if (!c.movs.length)
                 avisos.push("No hay posiciones cargadas: no se puede comparar el reparto real.");
             else if (!ctx.precios)
@@ -325,6 +413,7 @@ export const HERRAMIENTAS_V2 = [
             else {
                 const k = await composiciones(c, precios(ctx), f);
                 a_fecha = k.fecha;
+                k_faltan = k.faltan;
                 avisos.push(...k.avisos, "La composición de cada fondo es la última publicada en Morningstar, no la de la fecha de las posiciones.", ...c.avisoPrecios(c.estado(k.fecha), k.fecha));
                 fuentes.push(c.fuenteExcel(), ...[...new Set(k.filas.map((x) => x.fuente).filter((u) => !!u))].map((u) => ({ fichero: `Morningstar (${u})` })));
                 const total = k.patrimonio;
@@ -347,9 +436,23 @@ export const HERRAMIENTAS_V2 = [
                 const productos = k.filas.filter((x) => !!x.isin);
                 indicadores = productos.filter((x) => x.srri !== null).map((x) => ({ isin: x.isin, producto: x.producto, srri: x.srri, sri: x.sri, peso_pct: peso(x.valor) }));
                 sin_indicador = productos.filter((x) => x.srri === null).map((x) => ({ isin: x.isin, producto: x.producto, peso_pct: peso(x.valor) }));
-                // media ponderada por valor; el efectivo (positivo) cuenta como 1 si hay algún producto con SRRI
-                const con = productos.filter((x) => x.srri !== null).map((x) => [x.srri, x.valor]);
                 const efectivo = k.filas.find((x) => x.producto === "Efectivo" && !x.isin)?.valor ?? 0;
+                // SRI del KID: media ponderada por valor, el efectivo (positivo) como 1; sin ella si más de un 20 % no lo tiene
+                const conSri = productos.filter((x) => x.sri !== null).map((x) => [x.sri, x.valor]);
+                if (conSri.length && efectivo > 0)
+                    conSri.push([1, efectivo]);
+                const pesosSri = conSri.reduce((s, [, v]) => s + v, 0);
+                const sinSri = productos.filter((x) => x.sri === null);
+                if (pesosSri > 0 && total > 0 && sinSri.reduce((s, x) => s + x.valor, 0) / total <= 0.2) {
+                    sri_medio = Math.round((conSri.reduce((s, [r, v]) => s + r * v, 0) / pesosSri) * 10) / 10;
+                    sri_cubre_pct = peso(pesosSri);
+                    if (sinSri.length)
+                        avisos.push(`Sin SRI (fuera de sri_medio): ${sinSri.map((x) => x.producto).join("; ")}.`);
+                }
+                else if (pesosSri > 0)
+                    avisos.push(`No se da sri_medio: el ${peso(sinSri.reduce((s, x) => s + x.valor, 0))} % del patrimonio no tiene SRI.`);
+                // SRRI: igual
+                const con = productos.filter((x) => x.srri !== null).map((x) => [x.srri, x.valor]);
                 if (con.length && efectivo > 0)
                     con.push([1, efectivo]);
                 const pesos = con.reduce((s, [, v]) => s + v, 0);
@@ -365,14 +468,22 @@ export const HERRAMIENTAS_V2 = [
             }
             if (modelo)
                 fuentes.push({ fichero: modelo.fichero, documento: modelo.documento, pagina: modelo.pagina });
-            avisos.push("El SRRI va de 1 (menos riesgo) a 7 y sale de Morningstar; el SRI del documento de datos fundamentales (KID) se da aparte por producto.", "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.");
-            return res({ perfil, srri_medio, srri_cubre_pct, indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS }, fuentes, a_fecha, avisos);
+            // solo con una fecha pedida: la de los datos suele ser algo anterior al último informe
+            const fechaPedida = f ? (a_fecha ?? f) : null;
+            if (modelo?.fecha && fechaPedida && fechaPedida < modelo.fecha)
+                avisos.push(`La cartera modelo es del ${modelo.fecha.split("-").reverse().join("-")}, posterior a la fecha de las posiciones (${fechaPedida.split("-").reverse().join("-")}): entonces el banco podía recomendar otro reparto.`);
+            if (!a_fecha && f && c.primera && f < c.primera)
+                avisos.push(`El ${f.split("-").reverse().join("-")} la cartera aún no existía (empieza el ${c.primera.split("-").reverse().join("-")}).`);
+            if (k_faltan.length)
+                avisos.unshift(`Comparación incompleta: faltan por consultar ${k_faltan.join("; ")}. Vuelve a llamar antes de dar el reparto o el riesgo medio como definitivos.`);
+            avisos.push("Riesgo medio (1 = menos riesgo, 7 = más): la cifra principal es sri_medio, con el SRI del documento de datos fundamentales (KID PRIIPs), el indicador vigente; srri_medio usa el SRRI del antiguo KIID y se da aparte. Los dos salen de Morningstar, ponderados por valor, y el efectivo de las cuentas cuenta como 1.", "No es un consejo: la cartera modelo es la del banco para cada perfil; para decidir, el cliente debe hablar con su asesor.");
+            return res({ perfil, sri_medio, sri_cubre_pct, srri_medio, srri_cubre_pct, ...(k_faltan.length ? { completo: false, faltan_por_consultar: k_faltan } : {}), indicadores, sin_indicador, reparto_real, cartera_modelo, desviacion, preguntas: PREGUNTAS }, fuentes, a_fecha, avisos);
         },
     },
     {
         nombre: "get_fund_fees",
         titulo: "Gastos de los fondos",
-        descripcion: "Gastos corrientes de cada fondo y ETF (el % anual que el fondo descuenta de su valor liquidativo, también llamado TER) y su comisión de gestión, según su ficha en Morningstar. Sin isines, los de la cartera del cliente, con lo que le cuestan al año en euros con el valor de cada uno. Con isines, los de esos productos, estén o no en la cartera (por ejemplo, para comparar con otro fondo).",
+        descripcion: "Gastos corrientes de cada fondo y ETF (el % anual que el fondo descuenta de su valor liquidativo, también llamado TER) y su comisión de gestión, según su ficha en Morningstar (con enlace y día de consulta). Sin isines, los de la cartera del cliente, con lo que le cuestan al año en euros con el valor de cada uno y, aparte, las comisiones y gastos de la cuenta pagados en el último año (de los movimientos), con el total de las dos: para «¿cuánto pago de comisiones al año?». Con isines, los de esos productos, estén o no en la cartera (por ejemplo, para comparar con otro fondo).",
         esquema: {
             isines: z.array(z.string()).min(1).max(10).optional().describe("ISIN de fondos o ETF. Por defecto, los de la cartera."),
             fecha: fecha.optional().describe("Fecha de las posiciones (por defecto, la última de los datos)."),
@@ -386,18 +497,23 @@ export const HERRAMIENTAS_V2 = [
             const fila = (isin, producto, m, url, valor) => {
                 if (url)
                     urls.add(url);
+                const raro = m?.gastos != null && m.gestion != null && m.gastos < m.gestion;
+                if (raro)
+                    avisos.push(`${producto ?? isin}: Morningstar da unos gastos corrientes (${m.gastos} %) menores que su comisión de gestión (${m.gestion} %), lo que no puede ser: uno de los dos datos está desfasado. Di los dos y que se compruebe en el KID vigente (en su ficha).`);
                 return {
                     isin,
                     producto,
                     gastos_corrientes_pct: m?.gastos ?? null,
                     comision_gestion_pct: m?.gestion ?? null,
+                    ...(raro ? { revisar: "gastos corrientes menores que la comisión de gestión: comprobar en el KID" } : {}),
                     ...(valor !== undefined ? { valor_eur: eur(valor), coste_anual_eur: m?.gastos != null ? eur((valor * m.gastos) / 100) : null } : {}),
                     ficha: url,
+                    consultado_el: m?.consultado ?? null,
                 };
             };
             let productos = [];
             let a_fecha = null;
-            let coste = null;
+            let totales = {};
             if (isines) {
                 const pedido = { nuevos: 0, tope: [], errores: [] };
                 for (const i of isines) {
@@ -428,16 +544,29 @@ export const HERRAMIENTAS_V2 = [
                     avisos.push(`Las acciones no tienen gastos corrientes: ${acciones.join("; ")}.`);
                 productos = fondos.map((x) => ({ ...fila(x.isin, x.producto, x, x.fuente, x.valor), ...(x.gastos === null ? { sin_datos: x.sinDatos && !/no publica su cartera/.test(x.sinDatos) ? x.sinDatos : "Morningstar no trae los gastos" } : {}) }));
                 const con = fondos.filter((x) => x.gastos !== null);
-                coste = con.length ? eur(con.reduce((s, x) => s + (x.valor * x.gastos) / 100, 0)) : null;
-                if (con.length < fondos.length)
-                    avisos.push("El total no incluye los fondos sin gastos en esta consulta (mira «sin_datos»).");
-                avisos.push("El coste en euros es una estimación: el % de gastos de hoy por el valor de cada fondo a la fecha de las posiciones.");
+                const coste = con.length ? eur(con.reduce((s, x) => s + (x.valor * x.gastos) / 100, 0)) : null;
+                // comisiones de compra y venta, custodia y otros gastos de la cuenta en el último año, del libro de movimientos
+                const desde = masDias(k.fecha, -365);
+                const cuenta = eur(c.estado(k.fecha).comisiones - (desde < c.primera ? 0 : c.estado(desde).comisiones));
+                const completo = con.length === fondos.length;
+                totales = {
+                    ...(completo ? { coste_anual_fondos_eur: coste } : { coste_anual_fondos_parcial_eur: coste, sin_gastos: fondos.filter((x) => x.gastos === null).map((x) => x.producto) }),
+                    comisiones_cuenta_ultimo_anio: { desde: masDias(desde, 1), hasta: k.fecha, importe_eur: cuenta },
+                    ...(completo && coste !== null ? { total_anual_eur: eur(coste + cuenta) } : {}),
+                };
+                if (!completo)
+                    avisos.unshift(`Coste de los fondos parcial: no incluye ${fondos.filter((x) => x.gastos === null).map((x) => x.producto).join("; ")} (sin gastos: mira «sin_datos»), y no hay total. No lo des como el total.${k.faltan.length ? " Vuelve a llamar: faltan fondos por consultar y lo consultado se guarda." : ""}`);
+                avisos.push("El coste en euros de los fondos es una estimación: el % de gastos de hoy por el valor de cada fondo a la fecha de las posiciones.", "comisiones_cuenta_ultimo_anio son las comisiones de compra y venta y los gastos de la cuenta (custodia…) pagados en los 365 días hasta la fecha de las posiciones, según los movimientos. total_anual_eur suma las dos cifras: da las dos y el total, no sumes tú.");
+                if (c.primera > desde)
+                    avisos.push(`Los movimientos empiezan el ${c.primera.split("-").reverse().join("-")}: las comisiones de la cuenta cubren menos de un año.`);
             }
             const ceros = productos.filter((x) => x.gastos_corrientes_pct === 0);
             if (ceros.length)
                 avisos.push(`Morningstar da 0 % de gastos a ${ceros.map((x) => x.producto ?? x.isin).join("; ")}: puede cobrar de otra forma (por ejemplo, una custodia, como los ETC de oro); míralo en su documento de datos fundamentales.`);
-            avisos.push("Los gastos corrientes ya están descontados del valor liquidativo: no se cobran aparte.", "No incluye lo que cobre el banco o el bróker (custodia, compra y venta) ni las comisiones de suscripción o reembolso.");
-            return res({ productos, coste_anual_total_eur: coste }, [...urls].map((u) => ({ fichero: `Morningstar (${u})` })), a_fecha, avisos);
+            avisos.push("Los gastos corrientes ya están descontados del valor liquidativo: no se cobran aparte. Morningstar no fecha el dato: consultado_el es el día en que se pidió; la cifra oficial es la del KID vigente (enlace a la ficha en «ficha»).", isines
+                ? "No incluye lo que cobre el banco o el bróker (custodia, compra y venta) ni las comisiones de suscripción o reembolso."
+                : "No incluye las comisiones de suscripción o reembolso de los fondos.");
+            return res({ productos, ...totales }, [...urls].map((u) => ({ fichero: `Morningstar (${u})` })), a_fecha, avisos);
         },
     },
     {
@@ -463,9 +592,12 @@ export const HERRAMIENTAS_V2 = [
         anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
         conDatos: false,
         ejecutar: async (ctx, { rutas, reemplazar }) => {
-            const copiados = await espacio(ctx).cargarFicheros(rutas, reemplazar);
+            const esp = espacio(ctx);
+            const conEjemplo = esp.hayEjemplo?.() ?? false;
+            const copiados = await esp.cargarFicheros(rutas, reemplazar);
             const r = ejecutar(ctx.cartera(), "get_overview", {});
-            return { ...r, datos: { cargados: copiados, resumen: r.datos } };
+            const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
+            return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
         },
     },
     {
@@ -518,6 +650,8 @@ export const HERRAMIENTAS_V2 = [
             const total = a.total_eur;
             if (total === 0)
                 throw new Error("total_eur tiene que ser mayor que 0.");
+            if (a.fecha > p.hoy())
+                throw new Error(`La fecha de la captura (${a.fecha}) es posterior a hoy (${p.hoy()}): revisa la fecha.`);
             for (const x of a.posiciones) {
                 if (x.valor_eur === 0 || x.participaciones === 0)
                     throw new Error(`${x.nombre ?? x.isin}: el valor y las participaciones tienen que ser mayores que 0.`);
@@ -527,7 +661,7 @@ export const HERRAMIENTAS_V2 = [
                 if (!isin) {
                     if (!x.nombre)
                         throw new Error("Cada posición necesita su ISIN o su nombre.");
-                    const cands = await buscarPorNombre(p, x.nombre);
+                    const cands = await buscarPorNombre(p, x.nombre, c.cat);
                     if (cands.length !== 1)
                         throw new Error(cands.length
                             ? `«${x.nombre}» puede ser varios productos: ${cands.slice(0, 8).map((k) => `${k.nombre} (${k.isin})`).join("; ")}. Pide al cliente el ISIN.`
@@ -536,6 +670,8 @@ export const HERRAMIENTAS_V2 = [
                 }
                 if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin))
                     throw new Error(`«${isin}» no es un ISIN válido.`);
+                if (!isinValido(isin))
+                    avisos.push(avisoIsin(isin, nombre));
                 if (enExcel.has(isin))
                     throw new Error(`${isin} ya está en el Excel de movimientos: un producto no puede venir a la vez del Excel y de una captura.`);
                 if (deOtras.has(isin))
@@ -589,6 +725,7 @@ export const HERRAMIENTAS_V2 = [
                 return e.replace(/\B(?=(\d{3})+$)/g, ".") + (f ? `,${f}` : "");
             };
             const sinComprobar = [];
+            const avisosGuardados = [];
             const deMercado = await Promise.all(comprobar.map((k) => ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null)));
             comprobar.forEach((k, i) => {
                 const m = deMercado[i];
@@ -596,12 +733,17 @@ export const HERRAMIENTAS_V2 = [
                     return void sinComprobar.push(k.nombre);
                 const v = k.q * m.ult.precio_eur;
                 const dif = v / k.valor - 1;
-                if (Math.abs(dif) > 0.05)
-                    avisos.push(`${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha.split("-").reverse().join("-")} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
+                if (Math.abs(dif) > 0.05) {
+                    const aviso = `${k.nombre}: ${num(k.q, 6)} participaciones al precio del ${m.ult.fecha.split("-").reverse().join("-")} de ${m.fuente} (${num(m.ult.precio_eur, 4)} €) valen ${fmtEur(v)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${num(dif * 100, 1)} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`;
+                    avisos.push(aviso);
+                    // si no cuadran por mucho, el aviso se guarda con la captura y sale mientras siga guardada
+                    if (Math.abs(dif) > 0.5)
+                        avisosGuardados.push(aviso);
+                }
             });
             if (sinComprobar.length)
                 avisos.push(`No se han podido comparar con el precio de mercado del día de la captura (la fuente no lo dio o no dio tiempo a pedirlo) las participaciones de: ${sinComprobar.join(", ")}.`);
-            const captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null };
+            const captura = { cuenta, fecha: a.fecha, posiciones, efectivo_eur: efectivo ?? null, total_eur: total ?? null, ...(avisosGuardados.length ? { avisos: avisosGuardados } : {}) };
             const { comparada_con_efectivo, con_ganancia, ...totales } = totalesCaptura(captura);
             const d = totales.diferencia_con_impreso_eur;
             if (d)
@@ -632,15 +774,56 @@ export const HERRAMIENTAS_V2 = [
     {
         nombre: "clear_data",
         titulo: "Borrar los datos cargados",
-        descripcion: "Con el ejemplo cargado, lo quita y vuelve a los datos guardados del cliente. Si no, borra de la carpeta de trabajo lo que cargó el servidor (Excel, PDF y capturas). Pide confirmación al cliente antes.",
+        descripcion: "Con el ejemplo cargado, lo quita y vuelve a los datos guardados del cliente. Si no, borra de la carpeta de trabajo lo que cargó el servidor (Excel, PDF y capturas). Llama primero con confirmar: false para saber qué se borraría, díselo al cliente y, si lo confirma, llama con confirmar: true.",
         esquema: { confirmar: z.boolean().describe("true, tras confirmarlo con el cliente.") },
         anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
         conDatos: false,
         ejecutar: async (ctx, { confirmar }) => {
-            if (confirmar !== true)
-                throw new Error("Pide confirmación al cliente y vuelve a llamar con confirmar: true.");
+            if (confirmar !== true) {
+                const que = await espacio(ctx).queSeBorra?.();
+                if (que === undefined)
+                    throw new Error("Pide confirmación al cliente y vuelve a llamar con confirmar: true.");
+                return res({ hecho: "Nada todavía.", se_borraria: que }, [], null, ["No se ha borrado nada: cuéntale al cliente qué se borraría y, si lo confirma, llama con confirmar: true."]);
+            }
             const msg = await espacio(ctx).borrar();
             return res({ hecho: msg }, [], null, []);
+        },
+    },
+    {
+        nombre: SIMULAR_VENTA.nombre,
+        titulo: SIMULAR_VENTA.titulo,
+        descripcion: SIMULAR_VENTA.descripcion,
+        esquema: SIMULAR_VENTA.esquema,
+        anotaciones: { readOnlyHint: true, openWorldHint: true },
+        conDatos: true,
+        ejecutar: async (ctx, a) => {
+            const c = ctx.cartera();
+            // el último cierre de mercado de lo que se vende; sin red o sin fuente, el de la última operación (con aviso)
+            if (!ctx.precios)
+                return simularVentas(c, a, null, null);
+            const p = precios(ctx);
+            const ayer = masDias(p.hoy(), -1);
+            let isins = [];
+            if (esTodo(a.isin))
+                isins = [...c.final.lotes.keys()];
+            else if (a.precio === undefined) {
+                try {
+                    isins = [idProducto(c, a.isin)];
+                }
+                catch {
+                    // simularVentas da el error
+                }
+            }
+            const m = await mercado(c, p, isins, masDias(ayer, -20), ayer);
+            const cierres = new Map();
+            for (const isin of isins) {
+                const x = precioEn(m, isin, ayer);
+                const s = m.series.get(isin);
+                if (x && s)
+                    cierres.set(isin, { ...x, fuente: s.fuente, web: s.web, oficial: s.oficial });
+            }
+            const r = simularVentas(c, a, cierres, p.hoy());
+            return isins.length ? { ...r, avisos: [...r.avisos, AVISO_FUENTES] } : r;
         },
     },
 ];

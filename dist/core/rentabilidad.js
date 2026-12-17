@@ -1,4 +1,16 @@
 import { diasEntre, patrimonio, repasar } from "./ledger.js";
+/** El estado con cada producto a su cierre de mercado en `f` (si lo hay). */
+export function aMercado(e, f, m) {
+    if (!m)
+        return e;
+    const precios = new Map(e.precios);
+    for (const isin of e.lotes.keys()) {
+        const p = m.precio(isin, f);
+        if (p)
+            precios.set(isin, { precio: p.precio, fecha: p.fecha, fila: 0 });
+    }
+    return { ...e, precios };
+}
 /** Valor actual neto de flujos (importe, fecha) a la tasa r por cada `base` días. */
 function van(flujos, r, base) {
     const t0 = flujos[0][1];
@@ -40,7 +52,7 @@ function diaAnterior(f) {
  * Rentabilidad entre `desde` (exclusive: se toma el patrimonio al cierre del día anterior) y `hasta` (inclusive).
  * Sin `desde`, empieza antes del primer movimiento (patrimonio inicial 0).
  */
-export function rentabilidad(todos, desde, hasta) {
+export function rentabilidad(todos, desde, hasta, m) {
     const avisos = [];
     const movs = todos.filter((m) => m.divisa === "EUR");
     const primera = movs[0]?.fecha;
@@ -49,14 +61,13 @@ export function rentabilidad(todos, desde, hasta) {
     const inicio = desde && desde > primera ? desde : primera;
     if (desde && desde < primera)
         avisos.push(`La cartera empieza el ${primera}; se calcula desde esa fecha.`);
-    if (inicio >= hasta && !(inicio === hasta && !desde)) {
-        throw new Error(`La fecha inicial (${inicio}) debe ser anterior a la final (${hasta}).`);
-    }
+    if (inicio > hasta)
+        throw new Error(`La fecha inicial (${inicio}) es posterior a la final (${hasta}).`);
     const corteInicial = diaAnterior(inicio);
     // Antes del primer movimiento el patrimonio es 0, salvo que la hoja traiga un saldo inicial de efectivo.
-    const pIni = patrimonio(repasar(todos, corteInicial).estado).total;
+    const pIni = patrimonio(aMercado(repasar(todos, corteInicial).estado, corteInicial, m)).total;
     const fin = repasar(todos, hasta).estado;
-    const pFin = patrimonio(fin).total;
+    const pFin = patrimonio(aMercado(fin, hasta, m)).total;
     // Con patrimonio al empezar, el periodo arranca al cierre del día anterior (así un año natural son 365 días).
     // Sin patrimonio al empezar, desde el primer movimiento del periodo: los meses con la cuenta vacía no cuentan.
     const primeroEnPeriodo = movs.find((m) => m.fecha >= inicio && m.fecha <= hasta)?.fecha ?? inicio;
@@ -109,7 +120,9 @@ export function rentabilidad(todos, desde, hasta) {
         avisos.push(`El periodo es de ${dias} días (menos de un año): se da la rentabilidad del periodo, no la anualizada, para no exagerarla.`);
     }
     const metodo = "Ganancia = patrimonio final − patrimonio inicial − (aportaciones − retiradas) + retenciones (son impuesto adelantado, no pérdida). " +
-        "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. " +
+        (m
+            ? "Patrimonio = posiciones valoradas con el cierre de mercado de cada fecha (el último publicado en o antes de ella; si no hay, el precio de su última operación) + efectivo + traspasos en curso. "
+            : "Patrimonio = posiciones valoradas con el último precio de operación conocido + efectivo + traspasos en curso. ") +
         "Rentabilidad simple = ganancia / (patrimonio inicial + aportaciones); también sobre lo aportado neto de retiradas. " +
         "Los traspasos que llegan de otra entidad cuentan como aportación a su valor. " +
         "TIR = tasa interna de rentabilidad de los flujos del inversor (aportaciones, retiradas y valor final), base 365 días; pondera por el dinero y el tiempo que estuvo invertido.";

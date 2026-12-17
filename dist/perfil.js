@@ -9,6 +9,34 @@ export function perfilDe(texto) {
     const hallados = PERFILES.map((p) => [p, t.indexOf(p)]).filter(([, i]) => i >= 0);
     return hallados.sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
 }
+// palabras de perfiles parecidos (en minúsculas, sin tildes; se busca que el texto las contenga)
+const PARECIDOS = [
+    ["prudente", "conservador"],
+    ["cauto", "conservador"],
+    ["defensivo", "conservador"],
+    ["conservative", "conservador"],
+    ["moderad", "moderado"],
+    ["moderate", "moderado"],
+    ["equilibrad", "equilibrado"],
+    ["balanced", "equilibrado"],
+    ["dinamic", "dinamico"],
+    ["dynamic", "dinamico"],
+    ["growth", "dinamico"],
+    ["agresiv", "agresivo"],
+    ["aggressive", "agresivo"],
+    ["arriesgad", "agresivo"],
+];
+/** Perfil de lo que diga el cliente o los datos, aceptando los parecidos («muy conservador», «moderada», «balanced»); exacto: false si no es el nombre tal cual. */
+export function perfilParecido(texto) {
+    if (!texto)
+        return null;
+    const t = normalizar(texto.replace(/\(.*?\)/g, ""));
+    const p = perfilDe(t);
+    if (p)
+        return { perfil: p, exacto: t === p };
+    const k = PARECIDOS.find(([w]) => t.includes(w));
+    return k ? { perfil: k[1], exacto: false } : null;
+}
 // nombres de columna de varias palabras; el resto de palabras son columnas sueltas
 // en minúsculas y sin tildes, con la misma longitud (para los índices)
 const minus = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

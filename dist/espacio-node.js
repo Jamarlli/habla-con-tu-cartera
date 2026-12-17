@@ -101,7 +101,7 @@ export class EspacioCarpeta {
         const hojasNuevas = [];
         for (const n of nuevos) {
             if (esExcel(n.rel)) {
-                const l = leerExcel(n.buf, n.rel);
+                const l = leerExcel(n.buf, n.rel); // sus errores ya dicen qué fichero es
                 hojasNuevas.push(l.movimientos);
                 datos.cuenta ??= l.cuenta;
             }
@@ -190,6 +190,15 @@ export class EspacioCarpeta {
     async cargarEjemplo() {
         const dir = join(this.raiz, "data", "reto");
         this.ejemplo = new Cartera(await cargarCarpeta(dir), catalogoDe(this.raiz, dir));
+    }
+    hayEjemplo() {
+        return !!this.ejemplo;
+    }
+    async queSeBorra() {
+        if (this.ejemplo)
+            return "Se quitaría la cartera de ejemplo y volverías a tus datos; no se borra nada del disco.";
+        const copiados = await this.copiados();
+        return copiados.length ? `Se borrarían de ${this.dir}: ${copiados.join(", ")}. La caché de precios se conserva.` : "No hay nada cargado: no se borraría nada.";
     }
     async borrar() {
         if (this.ejemplo) {

@@ -2,7 +2,7 @@
  * Precios de mercado: para cada producto, una cadena de fuentes de la más oficial a la menos.
  * Cada serie se comprueba con los precios de las operaciones del Excel; se queda la primera que cuadra.
  */
-import { Red } from "./red.js";
+import { Red, SinRespuesta } from "./red.js";
 import { Cache } from "./cache.js";
 import * as F from "./fuentes.js";
 /** MIC → sufijo de Yahoo, prefijo de Boursorama y divisa. */
@@ -35,12 +35,23 @@ export function mercadoPorDefecto(i, divisaOps) {
     const mic = POR_PAIS[pais];
     return mic ? { mic, supuesto: true } : null;
 }
+/** No hay precios de un producto. `sinRespuesta`: alguna fuente no ha respondido (puede ir bien si se vuelve a intentar). */
+export class SinPrecios extends Error {
+    sinRespuesta;
+    constructor(mensaje, sinRespuesta) {
+        super(mensaje);
+        this.sinRespuesta = sinRespuesta;
+    }
+}
+const NOMBRE_CLASE = { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" };
 export class Precios {
     red;
     cache;
     ahora;
     fichasMs = new Map();
     sin;
+    /** Búsquedas en Morningstar que fallaron por la red (no porque no exista). */
+    msSinRespuesta = new Set();
     constructor(o) {
         this.red = new Red(o.fetch, { maxPeticiones: o.maxPeticiones, plazoMs: o.plazoMs });
         this.cache = o.cache ?? new Cache(o.almacen ?? null);
@@ -50,6 +61,17 @@ export class Precios {
     /** Hoy en Madrid, no en UTC. */
     hoy() {
         return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(this.ahora());
+    }
+    /**
+     * Si la sesión de hoy ya cerró (hora de Madrid, con 15 min de margen): Xetra, Euronext y las demás europeas a las 17:30,
+     * Londres a las 18:30 y EE. UU. a las 22:00. Los fondos van por valor liquidativo, que solo se publica cerrado.
+     */
+    cerradoHoy(clase, mic) {
+        if (clase === "fondo")
+            return true;
+        const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(this.ahora()).split(":").map(Number);
+        const cierre = !mic || mic === "XNAS" || mic === "XNYS" ? 22 * 60 + 15 : mic === "XLON" ? 18 * 60 + 45 : 17 * 60 + 45;
+        return h * 60 + m >= cierre;
     }
     /** Ficha de Morningstar (SecId, universo, ticker) de un ISIN, buscada una vez y guardada. */
     fichaMs(isin, clase, mic) {
@@ -66,8 +88,11 @@ export class Precios {
                 for (const u of universos) {
                     const filas = await F.morningstarBuscar(this.red, isin, u).catch(() => {
                         this.fichasMs.delete(k); // un fallo de red no se recuerda: se vuelve a buscar la próxima vez
+                        this.msSinRespuesta.add(k);
                         return [];
                     });
+                    if (filas.length)
+                        this.msSinRespuesta.delete(k);
                     const f = filas.find((x) => x.isin === isin);
                     if (f) {
                         await this.cache.guardarDato(`ms-ficha:${k}`, JSON.stringify(f));
@@ -171,13 +196,25 @@ export class Precios {
         const mic = mk?.mic ?? null;
         if (mk?.supuesto)
             avisos.push(`No consta en qué bolsa cotiza ${i.isin}: se ha supuesto ${MERCADOS[mic]?.nombre ?? mic}.`);
+        // el precio de hoy antes del cierre es intradía: no se mezcla con los cierres
+        const hoy = this.hoy();
+        const tope = this.cerradoHoy(i.clase, mic) ? hoy : masDias(hoy, -1);
+        if (hasta > tope) {
+            if (hasta >= hoy && tope < hoy)
+                avisos.push(`La sesión de hoy aún no ha cerrado: el último precio de ${i.isin} es un cierre anterior, no el de ahora.`);
+            hasta = tope;
+            if (desde > hasta)
+                desde = hasta;
+        }
         // tramo interno: lo pedido más las operaciones (−30 días, para mínimos y máximos)
         const fechasOps = ops.map((o) => o.fecha).sort();
         const d0 = fechasOps.length && masDias(fechasOps[0], -30) < desde ? masDias(fechasOps[0], -30) : desde;
-        const h0 = fechasOps.length && fechasOps[fechasOps.length - 1] > hasta ? fechasOps[fechasOps.length - 1] : hasta;
+        const hOps = fechasOps.length && fechasOps[fechasOps.length - 1] > hasta ? fechasOps[fechasOps.length - 1] : hasta;
+        const h0 = hOps > tope ? tope : hOps;
         const cadena = await this.cadena(i, mic);
         const probadas = [];
         const fallos = [];
+        let sinRespuesta = !cadena.length && this.msSinRespuesta.has(`${i.isin}:${i.clase}:${mic ?? ""}`);
         for (const c of cadena) {
             if (!this.red.quedaTiempo())
                 break;
@@ -192,11 +229,16 @@ export class Precios {
                     break;
             }
             catch (e) {
+                if (e instanceof SinRespuesta)
+                    sinRespuesta = true;
                 fallos.push(`${F.FUENTES[c.fuente].nombre}: ${e.message}`);
             }
         }
         if (!probadas.length) {
-            throw new Error(`No hay precios de mercado de ${i.isin}${fallos.length ? ` (${fallos.join("; ")})` : " (no se encuentra en ninguna fuente)"}.`);
+            const detalle = fallos.length ? ` (${fallos.join("; ")})` : "";
+            throw new SinPrecios(sinRespuesta
+                ? `No hay precios de mercado de ${i.isin}: las fuentes no han respondido${detalle}. Puede ser un fallo pasajero: vuelve a intentarlo en unos minutos.`
+                : `No hay precios de mercado de ${i.isin}: no se encuentra en ninguna fuente como ${NOMBRE_CLASE[i.clase]}${detalle}.`, sinRespuesta);
         }
         // la primera que cuadra; si ninguna, la de menor desviación
         const elegida = probadas.find((p) => p.comp.ok) ?? [...probadas].sort((a, b) => a.comp.peor - b.comp.peor)[0];
@@ -256,12 +298,23 @@ export class Precios {
             if (Math.abs(salto) > 0.4)
                 avisos.push(`Salto de ${Math.round(salto * 100)} % el ${puntos[k].fecha}: puede ser un desdoblamiento o un error de la fuente.`);
         }
+        // Morningstar da los cotizados ya en euros, con su propio cambio
+        const divisaMercado = mic ? MERCADOS[mic]?.divisa : undefined;
+        const divisaOrigen = elegida.divisa === "EUR" && elegida.c.fuente === "morningstar" && i.clase !== "fondo" && divisaMercado && divisaMercado !== "EUR" ? divisaMercado : elegida.divisa;
+        if (divisaOrigen !== elegida.divisa)
+            avisos.push(`Cotiza en ${divisaOrigen}; Morningstar da el precio ya pasado a euros con su propio cambio (no el del BCE).`);
+        else if (elegida.divisa !== "EUR")
+            avisos.push(`Cotiza en ${elegida.divisa}; pasado a euros con el cambio de referencia del BCE de cada día.`);
+        // solo en bolsas europeas, cuyos festivos comunes se conocen (los fondos y EE. UU. tienen otros)
+        const huecos = i.clase !== "fondo" && mic && divisaMercado === "EUR" ? huecosDeUnDia(puntos.map((p) => p.fecha)) : [];
+        if (huecos.length)
+            avisos.push(`${huecos.length === 1 ? "Falta el precio de un día laborable suelto que no es festivo común" : `Faltan los precios de ${huecos.length} días laborables sueltos que no son festivos comunes`} (${huecos.slice(0, 5).join(", ")}${huecos.length > 5 ? "…" : ""}): esos días se usa el precio anterior.`);
         const r4 = (x) => Math.round(x * 1e6) / 1e6;
         const previas = elegida.c === cadena[0] ? [] : [...fallos, ...probadas.filter((p) => p !== elegida && !p.comp.ok).map((p) => `${F.FUENTES[p.c.fuente].nombre}: no cuadra (${p.comp.detalle})`)];
         return {
             isin: i.isin,
             mercado: mic,
-            divisa_origen: elegida.divisa,
+            divisa_origen: divisaOrigen,
             fuente: meta.nombre,
             web: meta.web,
             oficial: tramos.every((t) => t.oficial),
@@ -277,6 +330,33 @@ export class Precios {
             avisos: [...avisos, ...(previas.length ? [`Fuentes que no respondieron o no cuadraron antes: ${previas.join("; ")}.`] : [])],
         };
     }
+}
+/** Domingo de Pascua (algoritmo de Meeus/Butcher). */
+function pascua(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+    return `${y}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+/** Festivos comunes de las bolsas europeas: 1-1, Viernes Santo, Lunes de Pascua, 1-5, 24, 25, 26 y 31-12. */
+function festivoComun(f) {
+    if (["01-01", "05-01", "12-24", "12-25", "12-26", "12-31"].includes(f.slice(5)))
+        return true;
+    const p = pascua(Number(f.slice(0, 4)));
+    return f === masDias(p, -2) || f === masDias(p, 1);
+}
+/** Días laborables sueltos (entre dos días con precio) que faltan en una serie diaria y no son festivos comunes. */
+export function huecosDeUnDia(fechas) {
+    const out = [];
+    for (let k = 1; k < fechas.length; k++) {
+        const entre = [];
+        for (let f = masDias(fechas[k - 1], 1); f < fechas[k] && entre.length < 3; f = masDias(f, 1))
+            if (new Date(f + "T00:00:00Z").getUTCDay() % 6)
+                entre.push(f);
+        if (entre.length === 1 && !festivoComun(entre[0]))
+            out.push(entre[0]);
+    }
+    return out;
 }
 export function ultimaHasta(fechas, f) {
     let lo = 0, hi = fechas.length - 1, r = null;
