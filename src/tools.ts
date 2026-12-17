@@ -2,9 +2,9 @@ import { z } from "zod";
 import { ExtractoEfectivo, aFecha, combinarDegiro, leerMovimientos, normalizar, redondear2, tipoDesdeTexto } from "./core/movimientos.js";
 import { DIAS_TRASPASO, EPS, MARGEN_TRASPASO, diasEntre, efectoEnEfectivo, patrimonio, posiciones, repasar, valorEnCurso, type Estado } from "./core/ledger.js";
 import { aMercado, rentabilidad, type AMercado } from "./core/rentabilidad.js";
-import { Biblioteca, ampliar, enIngles, tokens, type InfoDocumento, type Pasaje } from "./core/documentos.js";
+import { Biblioteca, ampliar, ausentes, enIngles, tokens, type InfoDocumento, type Pasaje } from "./core/documentos.js";
 import { coherencia, type Coherencia } from "./core/coherencia.js";
-import { parecido, tipoPorNombre, type Catalogo, type Ficha } from "./core/catalogo.js";
+import { parecido, tipoPorNombre, zonasDe, type Catalogo, type Ficha } from "./core/catalogo.js";
 import { movimientosDeCapturas, totalesCaptura, type Captura } from "./core/capturas.js";
 import { esCotizado, irpfAhorro, perdidaNoComputable, SUPUESTOS_IRPF } from "./core/fiscal.js";
 import { TIPOS, type Datos, type Fuente, type Movimiento, type Resultado } from "./core/types.js";
@@ -309,8 +309,8 @@ function resolver(c: Cartera, texto: string) {
   const candidatos = [...c.final.productos].map(([isin, nombre]) => {
     const f = c.ficha(isin);
     const abierta = c.final.lotes.has(isin);
-    const { puntuacion, no_coincide, otra_marca } = parecido(texto, isin, nombre, f);
-    return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null, no_coincide, otra_marca };
+    const { puntuacion, no_coincide, otra_marca, solo_marca } = parecido(texto, isin, nombre, f);
+    return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null, no_coincide, otra_marca, solo_marca: !!solo_marca };
   });
   return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
 }
@@ -346,7 +346,7 @@ export function idProducto(c: Cartera, texto: string): string {
   const t = texto.trim().toUpperCase();
   if (c.final.productos.has(t)) return t;
   const cands = resolver(c, texto).filter((x) => x.puntuacion >= 0.5);
-  if (!cands.length) throw new Error(`«${texto}» no es ningún producto que haya tenido esta cartera.`);
+  if (!cands.length) throw new Error(`«${texto}» no es ningún producto que haya tenido esta cartera. Si es otro producto, pasa su ISIN: get_price_history da el precio de cualquier ISIN.`);
   if (cands[0].no_coincide.length)
     throw new Error(`«${texto}» no coincide del todo con ${cands[0].nombre} (no tiene «${cands[0].no_coincide.join(" ")}»): puede ser otro producto. Si es ese, pasa su ISIN (${cands[0].isin}).`);
   const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
@@ -624,14 +624,16 @@ export const HERRAMIENTAS: Herramienta[] = [
       // hasta 3, y los empatados con el tercero («renta variable» puede ser cuatro fondos)
       const buenos = cands.filter((x) => x.puntuacion >= 0.5).filter((x, i, xs) => i < 3 || x.puntuacion === xs[2].puntuacion);
       const marcas = [...new Set(cands.flatMap((x) => x.otra_marca))].filter((m) => cands.every((x) => x.otra_marca.includes(m)));
-      const fuera = ({ no_coincide, otra_marca, ...x }: (typeof cands)[number]) => (no_coincide.length ? { ...x, no_coincide } : x);
+      const fuera = ({ no_coincide, otra_marca, solo_marca, ...x }: (typeof cands)[number]) => (no_coincide.length ? { ...x, no_coincide } : x);
       if (!buenos.length) {
-        const relacionados = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
+        const parecidos = cands.filter((x) => x.puntuacion >= 0.3).slice(0, 3);
+        // compartir solo la gestora no es compartir tema
+        const relacionados = parecidos.filter((x) => !x.solo_marca);
         const avisos = [`«${texto}» no coincide con ningún producto que haya tenido esta cartera.`];
         const tal = (m: string) => texto.match(new RegExp(`\\b${m}\\b`, "i"))?.[0] ?? m;
         if (marcas.length) avisos.push(`Ningún producto de la cartera es de ${marcas.map(tal).join(" ni de ")}: es otro producto.`);
-        for (const x of relacionados.filter((x) => x.no_coincide.length && !x.otra_marca.length))
-          avisos.push(`El nombre no coincide con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
+        for (const x of parecidos.filter((x) => x.no_coincide.length && !x.otra_marca.length))
+          avisos.push(`${x.solo_marca ? "Solo coincide la gestora con" : "El nombre no coincide con"} ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
         if (relacionados.length) {
           avisos.push(
             `No es el nombre de ningún producto, pero se relaciona por tema (región, sector…) con: ${relacionados.map((x) => x.nombre).join("; ")}. Para saber cuánto pesa en la cartera, usa get_allocation.`,
@@ -1063,6 +1065,12 @@ export const HERRAMIENTAS: Herramienta[] = [
       const pasajes = c.bib.buscar(consulta, { documentos: docs, max });
       if (enIngles(consulta)) avisos.push("Los informes están en castellano: repite la búsqueda con las palabras en castellano.");
       else if (!pasajes.length) avisos.push(avisoSinPasajes(c, consulta, documento));
+      else {
+        // lo que no sale en ninguna página de los informes buscados: los pasajes solo comparten otras palabras
+        const faltan = ausentes(consulta, docs.flatMap((d) => c.bib.textoDe(d)).map((texto) => ({ texto })));
+        if (faltan.length)
+          avisos.push(`Ninguna página de los informes contiene «${faltan.join("», «")}» (ni un sinónimo): estos pasajes salen por las otras palabras de la búsqueda. Si la pregunta es justo sobre eso, di que los informes no lo tratan; no lo completes con conocimiento propio.`);
+      }
       avisos.push(...avisoAntiguedad(c, pasajes));
       const info = new Map(c.bib.info.map((d) => [d.id, d]));
       return res(
@@ -1159,9 +1167,20 @@ export const HERRAMIENTAS: Herramienta[] = [
       // las frases donde el banco decide algo sobre su sector («Sale · Semiconductores… Recogemos beneficios»)
       const termino = sector;
       const decisiones = termino ? c.bib.decisiones(termino, docs) : [];
+      // y sobre su región o su índice («EE. UU. INFRAPONDERAR», «Entra · S&P 500 equiponderado»), sin las de otra clase de activo
+      const clase = producto ? normalizar(c.ficha(producto.isin)?.clase ?? (/\b(bonds?|bonos?|renta fija)\b/i.test(producto.nombre) ? "renta fija" : "")) : "";
+      const otraClase = clase.startsWith("renta variable")
+        ? /\b(tips|bonos?|deuda|renta fija|rf|treasury|bund|credito|duracion|gobiernos?)\b/
+        : clase.startsWith("renta fija")
+          ? /\b(rv|renta variable|bolsas?|acciones)\b/
+          : null;
+      const deZona = producto
+        ? [...new Map(zonasDe(c.ficha(producto.isin), producto.nombre).flatMap((z) => c.bib.decisiones(z, docs)).map((p) => [p.id, p])).values()]
+            .filter((p) => !decisiones.some((d) => d.id === p.id) && !(otraClase && otraClase.test(normalizar(p.texto.split("\n")[0]))))
+        : [];
       if (tema && enIngles(tema)) avisos.push("Los informes están en castellano: repite el tema en castellano.");
-      else if (!pasajes.length && !decisiones.length) avisos.push(avisoSinPasajes(c, consultas.join(", ")));
-      avisos.push(...avisoAntiguedad(c, [...pasajes, ...decisiones]));
+      else if (!pasajes.length && !decisiones.length && !deZona.length) avisos.push(avisoSinPasajes(c, consultas.join(", ")));
+      avisos.push(...avisoAntiguedad(c, [...pasajes, ...decisiones, ...deZona]));
       const info = new Map(c.bib.info.map((d) => [d.id, d]));
       let posicion = null;
       if (producto) {
@@ -1176,6 +1195,7 @@ export const HERRAMIENTAS: Herramienta[] = [
           busquedas: consultas,
           posicion_del_cliente: posicion,
           ...(termino ? { decisiones_del_banco_sobre_su_sector: decisiones.map((p) => ({ documento: p.documento, fecha_documento: info.get(p.documento)?.fecha ?? null, pagina: p.pagina, ...c.bib.contexto(p) })) } : {}),
+          ...(producto ? { decisiones_del_banco_sobre_su_region_o_indice: deZona.map((p) => ({ documento: p.documento, fecha_documento: info.get(p.documento)?.fecha ?? null, pagina: p.pagina, ...c.bib.contexto(p) })) } : {}),
           pasajes: pasajes.map((p) => ({
             documento: p.documento,
             titulo: info.get(p.documento)?.titulo,
@@ -1184,7 +1204,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             ...c.bib.contexto(p),
           })),
         },
-        [...pasajes, ...decisiones].map((p) => ({ fichero: info.get(p.documento)!.fichero, documento: p.documento, pagina: p.pagina })),
+        [...pasajes, ...decisiones, ...deZona].map((p) => ({ fichero: info.get(p.documento)!.fichero, documento: p.documento, pagina: p.pagina })),
         c.corte,
         avisos,
       );
