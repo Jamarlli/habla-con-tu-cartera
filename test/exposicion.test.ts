@@ -165,7 +165,9 @@ describe("get_exposure", () => {
   it("la composición se guarda: la segunda llamada no vuelve a pedir la ficha", async () => {
     const c = sintetica();
     const n = { n: 0 };
-    const p = new Precios({ fetch: redFalsa(n), ahora });
+    // solo las fichas: get_exposure también pide los cierres de mercado, que esta red falsa no tiene
+    const base = redFalsa();
+    const p = new Precios({ fetch: async (url: string) => (/security_details|screener/.test(url) && n.n++, base(url)), ahora });
     await llamar(ctx(c, p), "get_exposure", {});
     const antes = n.n;
     await llamar(ctx(c, p), "get_exposure", {});

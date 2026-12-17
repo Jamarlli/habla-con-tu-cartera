@@ -61,7 +61,7 @@ describe("valoración a precios de mercado (get_positions y get_performance)", (
     expect(llamar(c, "get_positions", { fecha: "2026-02-27" }).datos.posiciones.find((p: any) => p.isin === A)).toMatchObject({ precio: 10, precio_de: "ultima_operacion" });
     const vh = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-02-27", solo_resumen: true })).datos as any;
     expect(r.datos.totales.patrimonio_eur).toBe(vh.resumen.valor_final_eur);
-    expect(r.avisos.join(" ")).not.toMatch(/No hay cotizaciones actuales/);
+    expect(r.avisos.join(" ")).not.toMatch(/Sin precios de mercado:/);
   });
 
   it("get_performance entre fechas da la ganancia y el TWR de get_value_history", async () => {

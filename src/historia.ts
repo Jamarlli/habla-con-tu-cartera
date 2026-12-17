@@ -1,6 +1,7 @@
 /** Evolución diaria de la cartera con precios de mercado (F2) y qué pasó después de cada decisión (F3). */
 import { DIAS_TRASPASO, EPS, patrimonio, valorEnCurso, type Estado } from "./core/ledger.js";
 import { redondear2 } from "./core/movimientos.js";
+import { aMercado, type AMercado } from "./core/rentabilidad.js";
 import { SinPrecios, claseDe, ultimaHasta, type Clase, type Instrumento, type Operacion, type Precios, type Serie } from "./precios/index.js";
 import type { Cartera } from "./tools.js";
 
@@ -86,6 +87,27 @@ export function precioEn(m: Mercado, isin: string, f: string): { fecha: string; 
   if (!k) return null;
   const p = m.series.get(isin)!.puntos[fs.indexOf(k)];
   return { fecha: k, precio: p.precio_eur };
+}
+
+/** Los cierres de `m` como los usa el motor (get_positions, get_performance…). */
+export function cierres(m: Mercado, tope: string, twr?: number | null): AMercado {
+  return {
+    tope,
+    twr,
+    precio: (isin, f) => {
+      const p = precioEn(m, isin, f);
+      const s = m.series.get(isin);
+      return p && s ? { precio: p.precio, fecha: p.fecha, fuente: `${s.fuente} (${s.web})`, oficial: s.oficial } : null;
+    },
+    fuentes: [...m.series.values()].map((s) => ({ fichero: `${s.fuente} (${s.web})` })),
+  };
+}
+
+/** Los cierres con que se valoran las posiciones de `pedida`: el último en o antes de esa fecha (como mucho, ayer). Todas las herramientas usan este. */
+export async function cierresA(c: Cartera, p: Precios, pedida: string): Promise<AMercado> {
+  const tope = masDias(p.hoy(), -1);
+  const f = pedida > tope ? tope : pedida;
+  return cierres(await mercado(c, p, [...c.estado(pedida).lotes.keys()], masDias(f, -31), f), tope);
 }
 
 function resumenFuentes(c: Cartera, m: Mercado) {
@@ -281,19 +303,24 @@ export async function historia(c: Cartera, precios: Precios, desde: string, hast
   let aFechaDeLosDatos: Historia["aFechaDeLosDatos"];
   const ult = diarios.at(-1);
   if (c.corte && hasta > c.corte && ult) {
-    const valor = redondear2(patrimonio(c.final).total);
+    // con los mismos cierres que get_positions en esa fecha
+    const am = await cierresA(c, precios, c.corte).catch(() => undefined);
+    const sinCierre = [...c.final.lotes.keys()].filter((isin) => !am?.precio(isin, c.corte)).map((isin) => c.final.productos.get(isin) ?? isin);
+    const valor = redondear2(patrimonio(aMercado(c.final, c.corte, am)).total);
     const flujosDesde = redondear2(fin.entra - foto(c.final).entra);
     const cambio = redondear2(ult.valor_eur - valor - flujosDesde);
     aFechaDeLosDatos = {
       fecha: c.corte,
       valor_eur: valor,
-      precios: "los de la última operación de cada producto, como get_positions",
+      precios: `el cierre de mercado de cada producto en esa fecha o el último anterior${sinCierre.length ? ` (sin cierre, al precio de su última operación: ${sinCierre.join(", ")})` : ""}; es el patrimonio_eur de get_positions sin fecha`,
       flujos_desde_esa_fecha_eur: flujosDesde,
       cambio_hasta_el_final_eur: cambio,
       cambio_hasta_el_final_pct: valor ? Math.round((cambio / valor) * 10000) / 100 : null,
     };
     avisos.push(
-      "El cambio desde la fecha de los datos junta lo que se ha movido el mercado y el paso del precio de la última operación al de mercado." +
+      (sinCierre.length
+        ? `El cambio desde la fecha de los datos junta lo que se ha movido el mercado y, en ${sinCierre.join(", ")}, el paso del precio de su última operación al de mercado.`
+        : "El cambio desde la fecha de los datos es lo que se ha movido el mercado.") +
         (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""),
     );
   }
