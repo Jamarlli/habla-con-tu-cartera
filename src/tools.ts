@@ -313,10 +313,12 @@ function resolver(c: Cartera, texto: string) {
   const candidatos = [...c.final.productos].map(([isin, nombre]) => {
     const f = c.ficha(isin);
     const abierta = c.final.lotes.has(isin);
-    const { puntuacion, no_coincide, otra_marca, solo_marca } = parecido(texto, isin, nombre, f);
-    return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo: c.tipo(isin), clase: f?.clase ?? null, no_coincide, otra_marca, solo_marca: !!solo_marca };
+    const tipo = c.tipo(isin);
+    const { puntuacion, no_coincide, otra_marca, solo_marca, encaja } = parecido(texto, isin, nombre, f, tipo);
+    return { isin, nombre, abierta, puntuacion: Math.round(puntuacion * 100) / 100, tipo, clase: f?.clase ?? null, ...(encaja ? { encaja } : {}), no_coincide, otra_marca, solo_marca };
   });
-  return candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
+  // a igual puntuación, primero lo que sigue en la cartera
+  return candidatos.sort((a, b) => b.puntuacion - a.puntuacion || +b.abierta - +a.abierta);
 }
 
 /** Por qué una búsqueda en los informes no da nada: no hay informes del banco, el único es de otro cliente, o lo dice otro documento. */
@@ -355,7 +357,7 @@ export function idProducto(c: Cartera, texto: string): string {
     throw new Error(`«${texto}» no coincide del todo con ${cands[0].nombre} (no tiene «${cands[0].no_coincide.join(" ")}»): puede ser otro producto. Si es ese, pasa su ISIN (${cands[0].isin}).`);
   const empatados = cands.filter((x) => x.puntuacion === cands[0].puntuacion);
   if (empatados.length > 1) {
-    throw new Error(`«${texto}» puede ser varios productos: ${empatados.map((x) => `${x.nombre} (${x.isin})`).join("; ")}. Pregunta al cliente cuál, o pasa el ISIN.`);
+    throw new Error(`«${texto}» puede ser varios productos: ${empatados.map((x) => `${x.nombre} (${x.isin}${x.abierta ? "" : ", ya cerrado"})`).join("; ")}. Pregunta al cliente cuál, o pasa el ISIN.`);
   }
   return cands[0].isin;
 }
@@ -720,7 +722,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     nombre: "resolve_instrument",
     titulo: "Identificar un producto",
     descripcion:
-      "Convierte cómo nombra el cliente un producto («el de semiconductores», «el oro», «el S&P», un ISIN) en el ISIN de su cartera. Devuelve hasta 3 candidatos con puntuación (0-1) y si la posición está abierta o cerrada. Si nada se parece, devuelve no_encontrado: entonces di que ese producto no está en su cartera.",
+      "Convierte cómo nombra el cliente un producto («el de semiconductores», «el oro», «el S&P», un ISIN) en el ISIN de su cartera. Devuelve hasta 3 candidatos con puntuación (0-1) y si la posición está abierta o cerrada; si lo nombra por su clase o región («el de bolsa mundial»), encaja dice qué cumple cada uno. Si nada se parece, devuelve no_encontrado: entonces di que ese producto no está en su cartera.",
     esquema: { texto: z.string().min(1).describe("Cómo lo ha dicho el cliente") },
     ejecutar: (c, { texto }) => {
       const cands = resolver(c, texto);
@@ -736,7 +738,7 @@ export const HERRAMIENTAS: Herramienta[] = [
         const tal = (m: string) => texto.match(new RegExp(`\\b${m}\\b`, "i"))?.[0] ?? m;
         if (marcas.length) avisos.push(`Ningún producto de la cartera es de ${marcas.map(tal).join(" ni de ")}: es otro producto.`);
         for (const x of parecidos.filter((x) => x.no_coincide.length && !x.otra_marca.length))
-          avisos.push(`${x.solo_marca ? "Solo coincide la gestora con" : "El nombre no coincide con"} ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
+          avisos.push(`${x.solo_marca ? `Solo coincide ${x.solo_marca} con` : "El nombre no coincide con"} ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto.`);
         if (relacionados.length) {
           avisos.push(
             `No es el nombre de ningún producto, pero se relaciona por tema (región, sector…) con: ${relacionados.map((x) => x.nombre).join("; ")}. Para saber cuánto pesa en la cartera, usa get_allocation.`,
@@ -754,9 +756,14 @@ export const HERRAMIENTAS: Herramienta[] = [
           avisos,
         );
       }
-      const avisos = buenos.some((x) => !x.abierta)
-        ? ["Las posiciones con abierta=false ya no están en la cartera: su resultado (venta o traspaso) está en get_realized_gains."]
-        : [];
+      const avisos: string[] = [];
+      const empate = buenos.filter((x) => x.puntuacion === buenos[0].puntuacion);
+      if (empate.length > 1)
+        avisos.push(
+          `«${texto}» encaja igual con ${empate.length} productos (${empate.map((x) => x.nombre).join("; ")}): si habla de uno, pregúntale cuál antes de dar cifras${empate[0].encaja ? "; si habla de todos juntos, el total está en get_allocation o get_exposure" : ""}.`,
+        );
+      for (const x of buenos.filter((x) => !x.abierta))
+        avisos.push(`${x.nombre} ya no está en la cartera (abierta=false: se vendió o se traspasó entero); su resultado está en get_realized_gains.`);
       for (const x of buenos.filter((x) => x.no_coincide.length))
         avisos.push(`El nombre no coincide del todo con ${x.nombre} (no tiene «${x.no_coincide.join(" ")}»): puede ser otro producto. Pregunta al cliente antes de darlo por ese.`);
       return res({ candidatos: buenos.map(fuera) }, [c.fuenteExcel()], c.corte, avisos);
