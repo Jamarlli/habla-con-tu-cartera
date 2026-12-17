@@ -1,7 +1,7 @@
 /** Las herramientas que usan la red (precios de mercado) o cambian los datos cargados. */
 import { z } from "zod";
 import { Cartera, avisosValor, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
-import { cierresDelReparto, ejecutarValorada } from "./valoracion.js";
+import { cierresDelReparto, deducirTipos, ejecutarValorada } from "./valoracion.js";
 import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, recortarATamano, valorHistorico } from "./historia.js";
 import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
 import { mercado, precioEn } from "./historia.js";
@@ -875,7 +875,8 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
           // simularVentas da el error
         }
       }
-      const m = await mercado(c, p, isins, masDias(ayer, -20), ayer);
+      // y el tipo de lo ya vendido que cambia la regla de recompra (la del IRPF orientativo)
+      const [m] = await Promise.all([mercado(c, p, isins, masDias(ayer, -20), ayer), deducirTipos(c, p)]);
       const cierres = new Map<string, { precio: number; fecha: string; fuente: string; web: string; oficial: boolean }>();
       for (const isin of isins) {
         const x = precioEn(m, isin, ayer);

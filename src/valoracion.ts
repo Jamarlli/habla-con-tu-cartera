@@ -1,16 +1,30 @@
 /** get_positions y get_performance a precios de mercado: los mismos cierres que get_value_history. */
 import { z } from "zod";
-import { cierres, cierresA, historia } from "./historia.js";
+import { cierres, cierresA, historia, mercado } from "./historia.js";
 import type { AMercado } from "./core/rentabilidad.js";
 import type { Resultado } from "./core/types.js";
-import { HERRAMIENTAS, ejecutar, finPeriodo } from "./tools.js";
+import { HERRAMIENTAS, ejecutar, finPeriodo, tiposQueFaltan, type Cartera } from "./tools.js";
+import type { Precios } from "./precios/index.js";
 import type { Contexto } from "./tools-v2.js";
 
 const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const masDias = (f: string, n: number) => dia(Date.parse(f) + n * 86400_000);
 
-/** Las herramientas de tools.ts que valoran con precios de mercado cuando el servidor los tiene. */
-export const VALORADAS = new Set(["get_positions", "get_performance", "get_overview", "get_allocation"]);
+/** Las herramientas de tools.ts que piden precios de mercado cuando el servidor los tiene (get_realized_gains, solo para saber el tipo). */
+export const VALORADAS = new Set(["get_positions", "get_performance", "get_overview", "get_allocation", "get_realized_gains"]);
+
+/**
+ * El tipo de los productos fuera del catálogo que cambia la regla de recompra lo da la fuente de precios (como en
+ * get_positions): así el resultado fiscal no depende de lo que se haya preguntado antes. Si no responde, sigue sin tipo.
+ */
+export async function deducirTipos(c: Cartera, p: Precios) {
+  await Promise.all(
+    tiposQueFaltan(c).map((isin) => {
+      const f = c.final.ventas.filter((v) => v.isin === isin).at(-1)!.fecha;
+      return mercado(c, p, [isin], masDias(f, -10), f);
+    }),
+  );
+}
 
 /** Los cierres de la fecha de los datos (o de `fecha`, si es anterior), para las herramientas que reparten el patrimonio; sin precios, el aviso. */
 export async function cierresDelReparto(ctx: Contexto, fecha?: string): Promise<{ m?: AMercado; avisos: string[] }> {
@@ -31,6 +45,10 @@ export async function ejecutarValorada(ctx: Contexto, nombre: string, args: unkn
   const a = z.object(h.esquema).parse(args ?? {}) as { fecha?: string; desde?: string; hasta?: string };
   const p = ctx.precios;
   p.red.reiniciar();
+  if (nombre === "get_realized_gains") {
+    await deducirTipos(c, p);
+    return ejecutar(c, nombre, args);
+  }
   const tope = masDias(p.hoy(), -1);
   // un periodo imposible da su error antes de pedir precios
   const fin = nombre === "get_performance" ? finPeriodo(c, a.desde, a.hasta, tope).h : null;
