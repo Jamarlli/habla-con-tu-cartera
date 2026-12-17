@@ -1,18 +1,20 @@
 // Lectura de un Excel, CSV o PDF desde sus bytes, sin nada de Node: la usan el servidor local y la página de subida (en el navegador).
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
-import { FILA, FILA_JUNTA, columnasDe, esCabecera, leerCuenta, normalizar } from "./core/movimientos.js";
+import { FILA, FILA_JUNTA, columnasDe, esCabecera, leerCuenta, normalizar, pareceDegiro } from "./core/movimientos.js";
 import type { Datos, DocumentoPdf } from "./core/types.js";
 
 /** Las hojas de movimientos: las que tengan cabeceras con «fecha» y «tipo» (puede haber una por año). */
-function hojasMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: number }[] {
+function hojasMovimientos(wb: XLSX.WorkBook, csv = false): { nombre: string; filaCabecera: number }[] {
   const out: { nombre: string; filaCabecera: number }[] = [];
+  let degiro = false;
   for (const nombre of wb.SheetNames) {
     const ws = wb.Sheets[nombre];
     const filas = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true });
     // las filas cuentan desde el principio del rango de la hoja, que no siempre es la fila 1
     const inicio = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
     for (let i = 0; i < Math.min(filas.length, 10); i++) {
+      degiro ||= pareceDegiro(Array.from(filas[i] ?? [], (c) => String(c ?? "")));
       if (esCabecera(filas[i] ?? [])) {
         out.push({ nombre, filaCabecera: inicio + i + 1 });
         break;
@@ -20,6 +22,8 @@ function hojasMovimientos(wb: XLSX.WorkBook): { nombre: string; filaCabecera: nu
     }
   }
   if (out.length) return out;
+  if (degiro) throw new Error("parece un fichero de transacciones de DEGIRO con un formato que no reconozco: no encuentro la columna del valor de cada operación. Pide al cliente que lo descargue de nuevo desde DEGIRO (Actividad → Transacciones → Exportar CSV) o que cargue el «Estado de cuenta» (Account.csv).");
+  if (csv) throw new Error("no tiene cabeceras de movimientos (Fecha, Tipo, Importe…) en sus primeras filas.");
   throw new Error(`Ninguna hoja del Excel tiene cabeceras de movimientos (Fecha, Tipo…). Hojas: ${wb.SheetNames.join(", ")}`);
 }
 
@@ -101,8 +105,14 @@ function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable
     // un «.xls» que es una tabla HTML (Inversis, MyInvestor…): las celdas como texto, para que las fechas no cambien de día
     wb = XLSX.read(decodificar(buf), { type: "string", raw: true });
     wb = deInversis(wb) ?? wb;
-  } else wb = XLSX.read(buf, { type: "buffer" });
-  const hojas = hojasMovimientos(wb);
+  } else {
+    try {
+      wb = XLSX.read(buf, { type: "buffer" });
+    } catch {
+      throw new Error("no es un Excel válido: está dañado, protegido con contraseña o es de otro tipo. Pide al cliente que lo abra y lo vuelva a guardar como .xlsx (sin contraseña) o que lo exporte como CSV.");
+    }
+  }
+  const hojas = hojasMovimientos(wb, /\.csv$/i.test(fichero));
   const { nombre, filaCabecera } = hojas[0];
   const leer = (h: (typeof hojas)[0], desde: number) => {
     const filas = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[h.nombre], { raw: true, range: h.filaCabecera - 1, defval: null });
@@ -111,7 +121,7 @@ function leerLibro(buf: Uint8Array, fichero: string): { movimientos: NonNullable
     return filas;
   };
   const filas = leer(hojas[0], 0);
-  if (!filas.length && hojas.length === 1) throw new Error(`solo tiene la cabecera (hoja «${nombre}»), sin ningún movimiento.`);
+  if (!filas.length && hojas.length === 1) throw new Error(`solo tiene la cabecera${/\.csv$/i.test(fichero) ? "" : ` (hoja «${nombre}»)`}, sin ningún movimiento.`);
   // Más hojas de movimientos (una por año…): con las mismas columnas se leen como la misma cuenta, una detrás de otra
   const avisos: string[] = [];
   const columnas = (fs: Record<string, unknown>[]) => [...new Set(fs.flatMap((f) => Object.keys(f)).filter((k) => k !== FILA && !k.startsWith("__EMPTY")))].map(normalizar).sort().join("|");

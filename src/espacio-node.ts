@@ -89,9 +89,26 @@ export class EspacioCarpeta implements Espacio {
   }
 
   async cargarFicheros(rutas: string[], reemplazar: boolean): Promise<string[]> {
+    // Cada fichero se lee antes de tocar nada; si alguno falla no se carga ninguno, pero se dicen todos los que fallan y cuáles valen.
+    const fallos: string[] = [];
+    const leidos = new Map<string, Awaited<ReturnType<typeof leerPdf>> | ReturnType<typeof leerExcel>>();
     for (const r of rutas) {
-      if (!esExcel(r) && !esPdf(r)) throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
-      if (!existsSync(r)) throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
+      try {
+        if (!esExcel(r) && !esPdf(r)) throw new Error(`${basename(r)}: solo se cargan Excel (.xlsx, .xls), CSV de movimientos y PDF.`);
+        if (!existsSync(r)) throw new Error(`No existe ${r}. Pide al cliente la ruta completa del fichero en este ordenador.`);
+        const buf = readFileSync(r);
+        leidos.set(r, esExcel(r) ? leerExcel(buf, basename(r)) : await leerPdf(buf, basename(r))); // sus errores ya dicen qué fichero es
+      } catch (e) {
+        fallos.push((e as Error).message);
+      }
+    }
+    if (fallos.length) {
+      if (rutas.length === 1) throw new Error(fallos[0]);
+      const buenos = rutas.filter((r) => leidos.has(r));
+      throw new Error(
+        `No se ha cargado ningún fichero porque ${fallos.length === 1 ? "uno no se puede leer" : `${fallos.length} no se pueden leer`}:\n${fallos.map((f) => `- ${f}`).join("\n")}\n` +
+          (buenos.length ? `Los demás se pueden cargar: vuelve a llamar solo con ${buenos.map((r) => `«${r}»`).join(", ")} y pide al cliente que revise los que fallan.` : "Ninguno se puede cargar: pide al cliente que revise los ficheros."),
+      );
     }
     // Windows y macOS no distinguen mayúsculas en los nombres: se comparan en minúsculas
     const mismo = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -100,7 +117,7 @@ export class EspacioCarpeta implements Espacio {
     const copiados = await this.copiados();
 
     // Se construye la cartera nueva antes de tocar la carpeta: si algo falla, no cambia nada.
-    const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r), buf: readFileSync(r) }));
+    const nuevos = rutas.map((r) => ({ origen: r, rel: basename(r) }));
     if (new Set(nuevos.map((n) => n.rel.toLowerCase())).size < nuevos.length) throw new Error("Hay dos ficheros con el mismo nombre: cambia el nombre de uno.");
     for (const n of nuevos)
       if (existsSync(join(this.dir, n.rel)) && !copiados.some((f) => mismo(f, n.rel)))
@@ -111,10 +128,10 @@ export class EspacioCarpeta implements Espacio {
     const hojasNuevas: Hoja[] = [];
     for (const n of nuevos) {
       if (esExcel(n.rel)) {
-        const l = leerExcel(n.buf, n.rel); // sus errores ya dicen qué fichero es
+        const l = leidos.get(n.origen) as ReturnType<typeof leerExcel>;
         hojasNuevas.push(l.movimientos);
         datos.cuenta ??= l.cuenta;
-      } else datos.documentos.push(await leerPdf(n.buf, n.rel));
+      } else datos.documentos.push(leidos.get(n.origen) as Awaited<ReturnType<typeof leerPdf>>);
     }
     const montar = () => {
       // en el mismo orden que al leer la carpeta: por nombre
@@ -187,7 +204,10 @@ export class EspacioCarpeta implements Espacio {
 
   async cargarEjemplo(): Promise<void> {
     const dir = join(this.raiz, "data", "reto");
-    this.ejemplo = new Cartera(await cargarCarpeta(dir), catalogoDe(this.raiz, dir));
+    const datos = await cargarCarpeta(dir);
+    // el aviso va con los datos: get_overview lo repite mientras el ejemplo esté puesto
+    datos.avisos = ["Es la cartera de ejemplo (una clienta ficticia), no la del cliente: clear_data vuelve a sus datos.", ...(datos.avisos ?? [])];
+    this.ejemplo = new Cartera(datos, catalogoDe(this.raiz, dir));
   }
 
   hayEjemplo(): boolean {
