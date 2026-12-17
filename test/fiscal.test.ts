@@ -266,3 +266,71 @@ describe("retenciones en fila aparte (tipo «Retención», como en Degiro)", () 
     expect(f).toMatchObject({ anio: 2025, dividendos_eur: 100, cuota_irpf_orientativa_eur: 19, retenciones_eur: 19, diferencia_a_pagar_en_la_renta_eur: 0 });
   });
 });
+
+describe("lo que queda por compensar, año a año y al final", () => {
+  // −1000 en 2024, 400 de dividendos en 2025 y +2000 en 2026: bases 0, 300 y 1100
+  const div = (f: string, x: number) => [f, "Dividendo", ETF, "VanEck", "", "", "EUR", x, 0, 0];
+  const c = () =>
+    cartera(
+      excel([
+        ing("2024-01-02", 20000),
+        compra("2024-01-10", FONDO, 100, 100),
+        venta("2024-06-01", FONDO, 100, 90),
+        compra("2025-01-10", ETF, 100, 100),
+        div("2025-03-01", 400),
+        venta("2026-03-01", ETF, 100, 120),
+      ]),
+    );
+
+  it("cada nota dice a qué año se refiere y al final no queda nada", () => {
+    const r = llamar(c(), "get_realized_gains", {});
+    expect(r.datos.fiscal_por_anio.map((f: any) => f.base_del_ahorro_eur)).toEqual([0, 300, 1100]);
+    const av = r.avisos.join(" ");
+    expect(av).toMatch(/Al acabar 2024 quedaban 1000,00 € de pérdidas patrimoniales de 2024 por compensar hasta 2028/);
+    expect(av).toMatch(/Al acabar 2025 quedaban 900,00 € de pérdidas patrimoniales de 2024/);
+    expect(av).not.toMatch(/(^|\. )Quedan/);
+    expect(r.datos.pendiente_de_compensar_al_final).toEqual({ con_los_datos_hasta: "2026-03-01", total_eur: 0, por_anio_de_origen: [] });
+    expect(av).toMatch(/Con los datos hasta el 01-03-2026 no queda nada por compensar/);
+  });
+
+  it("con un año, lo que queda al final de los datos también", () => {
+    const r = llamar(c(), "get_realized_gains", { anio: 2025 });
+    expect(r.datos.fiscal_por_anio[0].pendiente_de_compensar).toEqual([{ anio: 2024, de: "pérdidas patrimoniales", importe_eur: -900, hasta_anio: 2028 }]);
+    expect(r.datos.pendiente_de_compensar_al_final.total_eur).toBe(0);
+  });
+
+  it("si queda algo, cuánto, de qué año y hasta cuándo", () => {
+    const d = cartera(excel([ing("2024-01-02", 20000), compra("2024-01-10", FONDO, 100, 100), venta("2024-06-01", FONDO, 100, 90), div("2025-03-01", 400)]));
+    const r = llamar(d, "get_realized_gains", {});
+    expect(r.datos.pendiente_de_compensar_al_final).toEqual({
+      con_los_datos_hasta: "2025-03-01",
+      total_eur: -900,
+      por_anio_de_origen: [{ anio: 2024, de: "pérdidas patrimoniales", importe_eur: -900, hasta_anio: 2028 }],
+    });
+    expect(r.avisos.join(" ")).toMatch(/Con los datos hasta el 01-03-2025 quedan 900,00 € de pérdidas patrimoniales de 2024 por compensar hasta 2028/);
+    expect(r.avisos.join(" ")).not.toMatch(/no queda nada/);
+    // preguntando por 2024, lo de 2024 y lo que queda al final
+    const av = llamar(d, "get_realized_gains", { anio: 2024 }).avisos.join(" ");
+    expect(av).toMatch(/Al acabar 2024 quedaban 1000,00 € .* Con los datos hasta el 01-03-2025 quedan 900,00 € de pérdidas patrimoniales de 2024 por compensar hasta 2028 \(pendiente_de_compensar_al_final\)/);
+  });
+});
+
+describe("robustez del bloque fiscal", () => {
+  it("una venta con pérdida que la regla de recompra no ha visto no rompe", () => {
+    const c = cartera(excel([ing("2025-01-02", 5000), compra("2025-01-10", ETF, 10, 100), venta("2025-02-10", ETF, 5, 80), compra("2025-02-20", ETF, 5, 80)]));
+    llamar(c, "get_realized_gains", {});
+    // una venta de 0 participaciones (con comisión): asignarRecompras se la salta
+    c.final.ventas.push({ ...c.final.ventas[0], fila: 99, participaciones: 0, lotes: [] });
+    const r = llamar(c, "get_realized_gains", {});
+    expect(r.datos.ventas.at(-1).perdida_no_computable_eur).toBe(0);
+  });
+
+  it("un dividendo en otra divisa sin tipo de cambio: el bloque fiscal dice que no entra", () => {
+    const c = cartera(
+      excel([ing("2026-01-02", 5000), compra("2026-01-05", ETF, 10, 100), ["2026-02-15", "Dividendo", ETF, "VanEck", "", "", "USD", 100, 0, 15], ing("2026-03-01", 1)]),
+    );
+    const r = llamar(c, "get_realized_gains", {});
+    expect(r.datos.fiscal_por_anio[0]).toMatchObject({ dividendos_eur: 0, fuera_del_calculo_por_divisa: [{ fila: 4, fecha: "2026-02-15", tipo: "Dividendo", importe: 100, retencion: 15, divisa: "USD" }] });
+    expect(r.avisos.join(" ")).toMatch(/En 2026 no entran en la base ni en las retenciones: dividendo de 100 USD \(retención 15 USD\) del 15-02-2026 \(fila 4\)/);
+  });
+});

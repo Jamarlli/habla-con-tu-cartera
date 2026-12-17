@@ -372,22 +372,56 @@ export interface PrecioVenta {
 
 type VentaHecha = Estado["ventas"][number];
 
-/** Regla de recompra sobre las ventas de los datos, calculada una vez por cartera. */
-const recomprasCache = new WeakMap<Cartera, Map<VentaHecha, Recompra>>();
+/**
+ * Regla de recompra sobre las ventas de los datos. Se recalcula si cambia el tipo de algún producto: fuera del
+ * catálogo lo da la fuente de precios cuando alguna herramienta pide cotizaciones.
+ */
+const recomprasCache = new WeakMap<Cartera, { clave: string; r: Map<VentaHecha, Recompra> }>();
 function recomprasDe(c: Cartera) {
-  let r = recomprasCache.get(c);
-  if (!r) recomprasCache.set(c, (r = asignarRecompras(c.final.ventas, c.final.lotes, (isin) => esCotizado(c.tipo(isin)))));
+  const cot = (isin: string) => esCotizado(c.tipo(isin));
+  const clave = [...new Set(c.final.ventas.map((v) => v.isin))].map((i) => `${i}:${cot(i)}`).join();
+  const x = recomprasCache.get(c);
+  if (x?.clave === clave) return x.r;
+  const r = asignarRecompras(c.final.ventas, c.final.lotes, cot);
+  recomprasCache.set(c, { clave, r });
   return r;
+}
+
+/** La regla de recompra suponiendo, en los productos sin tipo conocido, que cotizan o que son fondos. */
+function recomprasSi(c: Cartera, cotiza: boolean) {
+  return asignarRecompras(c.final.ventas, c.final.lotes, (isin) => esCotizado(c.tipo(isin)) ?? cotiza);
+}
+
+/** Productos sin tipo conocido en los que el tipo cambia la regla de recompra (con la de 1 año hay homogéneas). */
+export function tiposQueFaltan(c: Cartera): string[] {
+  const out = new Set<string>();
+  for (const [v, r] of recomprasSi(c, false)) if (esCotizado(c.tipo(v.isin)) === null && r.integraciones.length) out.add(v.isin);
+  return [...out];
 }
 
 const qTxt = (x: number) => String(q6(x)).replace(".", ",");
 
+type SegunTipo = () => { si_cotiza: Map<VentaHecha, Recompra>; si_es_fondo: Map<VentaHecha, Recompra> };
+
 /** Parte de la pérdida de una venta de los datos que no computa por recompra y cuándo se integra (art. 33.5 f y g LIRPF). */
-function recompraHecha(c: Cartera, v: VentaHecha) {
-  if (v.ganancia >= 0) return { no_computable: 0, nota: null as string | null };
+function recompraHecha(c: Cartera, v: VentaHecha, segunTipo: SegunTipo): { no_computable: number; nota: string | null; segun_el_tipo?: { si_cotiza_eur: number; si_es_fondo_eur: number } } {
+  const nada = { no_computable: 0, nota: null };
+  if (v.ganancia >= 0) return nada;
   const cot = esCotizado(c.tipo(v.isin));
-  if (cot === null) return { no_computable: 0, nota: `${v.producto}: no se sabe si cotiza (ETF, acción) o es un fondo, así que no se ha aplicado la regla de recompra de valores homogéneos (art. 33.5 f y g LIRPF).` };
-  const r = recomprasDe(c).get(v)!;
+  if (cot === null) {
+    // sin tipo: la pérdida computa entera; si el tipo la cambiaría, se dice con las dos cifras
+    const st = segunTipo();
+    const [a, b] = [st.si_cotiza.get(v)?.no_computable ?? 0, st.si_es_fondo.get(v)?.no_computable ?? 0];
+    if (a > -0.005 && b > -0.005) return nada;
+    const parte = (x: number, plazo: string) => (x > -0.005 ? `computa entera (no hay recompras en ${plazo} antes o después)` : `no computarían ${fmtEur(-x)} € (hay recompras en ${plazo} antes o después)`);
+    return {
+      ...nada,
+      segun_el_tipo: { si_cotiza_eur: eur(a), si_es_fondo_eur: eur(b) },
+      nota: `${v.producto}: no se sabe si cotiza (ETF, acción) o es un fondo, y eso cambia la regla de recompra de valores homogéneos (art. 33.5 f y g LIRPF): de la pérdida del ${fmt(v.fecha)}, si cotiza, ${parte(a, "los 2 meses")}; si es un fondo, ${parte(b, "el año")}. Aquí se cuenta entera, también en fiscal_por_anio; con la otra hipótesis la base y la cuota cambiarían: no las recalcules tú. Pregunta al cliente qué es y da la cifra de perdida_no_computable_segun_el_tipo que toque.`,
+    };
+  }
+  const r = recomprasDe(c).get(v);
+  if (!r) return nada;
   const ley = `${r.ventana.plazo} antes o después, art. 33.5.${cot ? "f" : "g"} LIRPF`;
   const entre = `compradas entre el ${fmt(r.ventana.desde)} y el ${fmt(r.ventana.hasta)} (${ley})`;
   const partes: string[] = [];
@@ -466,7 +500,15 @@ function fiscalDelAño(c: Cartera, año: string, simulada?: { ganancia: number; 
     notas.push(`En ${año}, ${fmtEur(k.compensado_en_el_año)} € de ${gp < 0 ? "pérdidas patrimoniales se compensan con los dividendos" : "rendimientos negativos se compensan con las ganancias"} del año (hasta el 25 %, art. 49 LIRPF).`);
   for (const p of k.compensado) notas.push(`En ${año} se compensan ${fmtEur(p.compensado)} € de ${clase(p.tipo)} de ${p.anio} que quedaban pendientes (art. 49 LIRPF).`);
   for (const p of k.caducadas) notas.push(`De ${p.anio} quedaron ${fmtEur(-p.importe)} € de ${clase(p.tipo)} sin compensar: el plazo de 4 años acabó en ${p.anio + 4}.`);
-  for (const p of k.pendientes) notas.push(`Quedan ${fmtEur(-p.importe)} € de ${clase(p.tipo)} de ${p.anio} por compensar hasta ${p.anio + 4} (art. 49 LIRPF).`);
+  // cada nota dice a qué momento se refiere: el final de un año pasado, la fecha de los datos o la venta simulada
+  const cuando = simulada ? "Con esta venta quedarían" : año < c.corte.slice(0, 4) ? `Al acabar ${año} quedaban` : `Con los datos hasta el ${fmt(c.corte)} quedan`;
+  for (const p of k.pendientes) notas.push(`${cuando} ${fmtEur(-p.importe)} € de ${clase(p.tipo)} de ${p.anio} por compensar hasta ${p.anio + 4} (art. 49 LIRPF).`);
+  // lo que está en otra divisa sin tipo de cambio no entra en la cuenta
+  const fuera = c.movs.filter((m) => m.divisa !== "EUR" && m.fecha.startsWith(año) && m.fecha <= c.corte && (m.tipo === "Dividendo" || m.tipo === "Venta" || m.tipo === "Retención"));
+  if (fuera.length)
+    notas.push(
+      `En ${año} no entran en la base ni en las retenciones: ${fuera.map((m) => `${m.tipo.toLowerCase()} de ${m.importe} ${m.divisa}${m.retencion ? ` (retención ${m.retencion} ${m.divisa})` : ""} del ${fmt(m.fecha)} (fila ${m.fila})`).join("; ")}, en otra divisa sin tipo de cambio. La cuota real será otra; para incluirlos, el fichero necesita el tipo de cambio o el importe en euros.`,
+    );
   if (`${año}-12-31` > c.corte) notas.push(`Los datos llegan hasta el ${fmt(c.corte)}; no se conocen movimientos posteriores: si en ${año} hay más ventas o dividendos, la cuota cambia.`);
   const cuota = eur(cuotaAhorro(k.base));
   const ret = eur(r.ret + (simulada?.retencion ?? 0));
@@ -485,6 +527,7 @@ function fiscalDelAño(c: Cartera, año: string, simulada?: { ganancia: number; 
     retenciones_eur: ret,
     diferencia_a_pagar_en_la_renta_eur: eur(cuota - ret),
     ...(k.pendientes.length ? { pendiente_de_compensar: k.pendientes.map((p) => ({ anio: p.anio, de: clase(p.tipo), importe_eur: eur(p.importe), hasta_anio: p.anio + 4 })) } : {}),
+    ...(fuera.length ? { fuera_del_calculo_por_divisa: fuera.map((m) => ({ fila: m.fila, fecha: m.fecha, tipo: m.tipo, importe: m.importe, retencion: m.retencion, divisa: m.divisa })) } : {}),
     notas,
   };
 }
@@ -963,7 +1006,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     nombre: "get_realized_gains",
     titulo: "Ganancias y pérdidas realizadas",
     descripcion:
-      "Resultado de las ventas (coste fiscal FIFO, ganancia o pérdida, retención aplicada, y la pérdida que no computa por recompra de valores homogéneos) y, aparte, de los traspasos entre fondos, que no tributan y conservan el coste (plusvalía diferida). No sumes las dos cosas. Por año (fiscal_por_anio): base del ahorro computable (ventas y dividendos, con las pérdidas que se integran por recompra y las de años anteriores de los datos compensadas, art. 49 LIRPF), cuota de IRPF orientativa, retenciones y lo que quedaría por pagar o devolver en la renta, con sus supuestos. Opcionalmente, de un año concreto.",
+      "Resultado de las ventas (coste fiscal FIFO, ganancia o pérdida, retención aplicada, y la pérdida que no computa por recompra de valores homogéneos) y, aparte, de los traspasos entre fondos, que no tributan y conservan el coste (plusvalía diferida). No sumes las dos cosas. Por año (fiscal_por_anio): base del ahorro computable (ventas y dividendos, con las pérdidas que se integran por recompra y las de años anteriores de los datos compensadas, art. 49 LIRPF), cuota de IRPF orientativa, retenciones y lo que quedaría por pagar o devolver en la renta, con sus supuestos. pendiente_de_compensar_al_final: las pérdidas que quedan por compensar con los datos hasta su fecha, por año de origen y hasta cuándo. Opcionalmente, de un año concreto.",
     esquema: {
       anio: z.coerce.number().int().min(1990).max(2100).optional().describe("Año, p. ej. 2026"),
       isin: z.string().optional().describe("ISIN o nombre de un producto, para ver solo sus ventas y traspasos"),
@@ -978,13 +1021,23 @@ export const HERRAMIENTAS: Herramienta[] = [
       const sinDatos = !!año && (String(año) > c.corte.slice(0, 4) || String(año) < c.primera.slice(0, 4));
       if (!ventas.length && !traspasos.length) avisos.push(año ? (sinDatos ? `No hay ventas ni traspasos de ${año} en los datos.` : `No hubo ventas ni traspasos en ${año}.`) : "No hay ventas ni traspasos.");
       const fiscal = c.campo("fiscal", "impuesto");
-      const recompras = new Map(ventas.map((v) => [v, recompraHecha(c, v)]));
+      let st: ReturnType<SegunTipo> | undefined;
+      const segunTipo = () => (st ??= { si_cotiza: recomprasSi(c, true), si_es_fondo: recomprasSi(c, false) });
+      const recompras = new Map(ventas.map((v) => [v, recompraHecha(c, v, segunTipo)]));
       for (const r of recompras.values()) if (r.nota) avisos.push(r.nota);
       const nc = [...recompras.values()].reduce((s, r) => s + r.no_computable, 0);
       if (año && String(año) < c.primera.slice(0, 4)) avisos.push(`Los datos empiezan el ${fmt(c.primera)}; no se conocen movimientos anteriores.`);
       const años = id || sinDatos ? [] : año ? [String(año)] : añosFiscales(c);
       const fiscalPorAño = años.map((a) => fiscalDelAño(c, a));
       for (const f of fiscalPorAño) avisos.push(...f.notas);
+      // lo que queda por compensar tras el último año de los datos, aunque se pregunte por otro
+      const alFinal = id ? null : (fiscalDelAño(c, c.corte.slice(0, 4)).pendiente_de_compensar ?? []);
+      // (si el último año está en la respuesta, su nota ya lo dice)
+      if (alFinal?.length) {
+        if (!años.includes(c.corte.slice(0, 4)))
+          for (const p of alFinal) avisos.push(`Con los datos hasta el ${fmt(c.corte)} quedan ${fmtEur(-p.importe_eur)} € de ${p.de} de ${p.anio} por compensar hasta ${p.hasta_anio} (pendiente_de_compensar_al_final).`);
+      } else if (alFinal && añosFiscales(c).some((a) => fiscalDelAño(c, a).pendiente_de_compensar))
+        avisos.push(`Con los datos hasta el ${fmt(c.corte)} no queda nada por compensar (pendiente_de_compensar_al_final).`);
       if (año && `${año}-12-31` > c.corte && !fiscalPorAño.length) avisos.push(`Los datos llegan hasta el ${fmt(c.corte)}; no se conocen movimientos posteriores.`);
       return res(
         {
@@ -1002,6 +1055,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             ganancia_pct: v.coste > 0 ? pct(v.ganancia / v.coste) : null,
             retencion_eur: eur(v.retencion),
             perdida_no_computable_eur: eur(recompras.get(v)!.no_computable),
+            ...(recompras.get(v)!.segun_el_tipo ? { perdida_no_computable_segun_el_tipo: recompras.get(v)!.segun_el_tipo } : {}),
             lotes_consumidos: v.lotes.map((l) => ({ fecha_compra: l.fechaCompra, participaciones: q6(l.participaciones), coste_eur: eur(l.coste) })),
           })),
           traspasos: traspasos.map((t) => ({
@@ -1032,6 +1086,7 @@ export const HERRAMIENTAS: Herramienta[] = [
             traspasos_plusvalia_diferida_eur: eur(traspasos.reduce((s, t) => s + t.plusvaliaDiferida, 0)),
           },
           fiscal_por_anio: id ? null : fiscalPorAño.map(({ notas, ...f }) => f),
+          ...(alFinal ? { pendiente_de_compensar_al_final: { con_los_datos_hasta: c.corte, total_eur: eur(alFinal.reduce((s, p) => s + p.importe_eur, 0)), por_anio_de_origen: alFinal } } : {}),
           ...(id ? { nota_fiscal_por_anio: "Con un solo producto no se da la cuota del año: pide get_realized_gains sin isin." } : fiscalPorAño.length ? { supuestos_irpf: SUPUESTOS_IRPF } : {}),
           nota_fiscal: fiscal
             ? `Según la cuenta: ${fiscal} Las ventas generan ganancia o pérdida patrimonial; los traspasos no. Para la declaración, que lo confirme su asesor.`
