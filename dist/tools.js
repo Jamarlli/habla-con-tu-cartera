@@ -25,6 +25,7 @@ Si el cliente tiene un certificado o extracto de posiciones (ISIN, participacion
 Para saber en qué países, zonas (UE, zona euro, OTAN, emergentes…) o divisas está invertido, get_exposure; para comparar su cartera con su perfil de riesgo y con la cartera modelo del banco, y para las preguntas que conviene hacerle, check_profile. Para lo que cobra cada fondo (gastos corrientes), get_fund_fees.
 Para la evolución en el tiempo, una sola llamada a get_value_history; para el precio de un producto en cualquier fecha, get_price_history; para saber si una compra, venta o traspaso salió bien, evaluate_decisions.
 Si preguntan cuánto vale la cartera ahora, da la cifra de get_positions (a la fecha de los datos) y, aparte, la de mercado de get_value_history con solo_resumen: true, diciendo la fecha de cada una. Si dices cuánto ha cambiado entre las dos, da resumen.a_fecha_de_los_datos.cambio_hasta_el_final_eur; no restes tú.
+Si pregunta por una sola cuenta o bróker, get_value_history con cuenta (los nombres están en nombres_de_cuenta de get_overview).
 Para un producto que el cliente nombra de forma coloquial («el de semiconductores», «el oro») usa resolve_instrument.
 ${REGLAS}
 Responde en el idioma del cliente, claro y breve, con las cifras redondeadas como las da la herramienta y diciendo de dónde salen.`;
@@ -49,6 +50,9 @@ export class Cartera {
     /** Qué productos vienen de una captura, con su ganancia anterior. */
     avisosCapturas = [];
     final;
+    /** Con soloCuenta: el nombre de la cuenta elegida. */
+    nombreCuenta;
+    datos;
     productosVistos;
     _coherencias = null;
     /** Se calculan la primera vez que hacen falta: en el Worker cada petición tiene poco tiempo de CPU. */
@@ -60,11 +64,15 @@ export class Cartera {
     get avisosCarga() {
         return [...this.avisosDatos, ...this.coherencias.filter((c) => c.veredicto !== "coherente").map((c) => c.explicacion)];
     }
-    constructor(datos, cat) {
+    /** comoSecundario: la hoja principal se trata como un fichero de los «otros» (sin saldo por fila y con su nombre en los avisos). */
+    constructor(datos, cat, opciones = {}) {
+        this.datos = datos;
         let lectura = { movimientos: [], avisos: [] };
         try {
             if (datos.movimientos)
                 lectura = leerMovimientos(datos.movimientos.filas, datos.movimientos.filaCabecera, datos.movimientos.formato);
+            if (opciones.comoSecundario)
+                lectura.movimientos = lectura.movimientos.map((m) => ({ ...m, saldoHoja: null }));
         }
         catch (e) {
             if (e instanceof ExtractoEfectivo)
@@ -75,7 +83,7 @@ export class Cartera {
             throw new Error("La hoja de movimientos no tiene ningún movimiento válido.");
         // Los demás ficheros de movimientos: sus filas van a partir de FILA_OTRO × k, y cada uno lleva su efectivo.
         this.otros = (datos.otrosMovimientos ?? []).map((h) => h.fichero);
-        if (this.otros.length)
+        if (this.otros.length || opciones.comoSecundario)
             lectura.avisos = lectura.avisos.map((a) => `${datos.movimientos.fichero}: ${a}`);
         (datos.otrosMovimientos ?? []).forEach((h, i) => {
             let l;
@@ -111,9 +119,53 @@ export class Cartera {
         this.corte = this.movs[this.movs.length - 1]?.fecha ?? "";
         const r = repasar(this.movs);
         this.final = r.estado;
-        this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => this.citarFilas(a)), ...this.traspasosEntreFicheros()])];
+        this.avisosDatos = [...new Set([...lectura.avisos, ...r.avisos.map((a) => (opciones.comoSecundario ? `${this.fichero}: ${a}` : this.citarFilas(a))), ...this.traspasosEntreFicheros()])];
         this.bib = new Biblioteca(datos.documentos, datos.manifiesto);
         this.productosVistos = [...this.final.productos].map(([isin, nombre]) => ({ isin, nombre }));
+    }
+    /** Las capturas guardadas, tal como se cargaron. */
+    capturas() {
+        return this.datos.capturas ?? [];
+    }
+    /** Los nombres que valen para elegir una cuenta: el de cada captura y el de cada fichero de movimientos (sin carpeta, con extensión). */
+    nombresDeCuenta() {
+        return this.partes().map((p) => p.nombre);
+    }
+    partes() {
+        const d = this.datos;
+        const sinCarpeta = (f) => f.split(/[\\/]/).pop();
+        const solo = { otrosMovimientos: [], capturas: [], documentos: [], manifiesto: undefined };
+        return [
+            ...(d.capturas ?? []).map((k) => ({ nombre: k.cuenta, fichero: false, datos: { ...d, ...solo, movimientos: undefined, cuenta: null, capturas: [k] } })),
+            ...(d.movimientos ? [{ nombre: sinCarpeta(d.movimientos.fichero), fichero: true, datos: { ...d, ...solo } }] : []),
+            ...(d.otrosMovimientos ?? []).map((h) => ({ nombre: sinCarpeta(h.fichero), fichero: true, secundario: true, datos: { ...d, ...solo, movimientos: h, cuenta: null } })),
+        ];
+    }
+    /**
+     * La misma cartera con solo una cuenta (una captura o un fichero de movimientos) y sin documentos.
+     * Se busca por niveles y manda el primero con alguna coincidencia: el nombre entero; el de un fichero sin extensión; sin espacios ni signos.
+     */
+    soloCuenta(nombre) {
+        const partes = this.partes();
+        const sinExt = (f) => f.replace(/\.[^.]+$/, "");
+        const junto = (x) => normalizar(x).replace(/ /g, "");
+        const n = normalizar(nombre);
+        const niveles = [
+            (p) => normalizar(p.nombre) === n,
+            (p) => p.fichero && normalizar(sinExt(p.nombre)) === n,
+            (p) => junto(p.nombre) === junto(nombre) || (p.fichero && junto(sinExt(p.nombre)) === junto(nombre)),
+        ];
+        for (const nivel of niveles) {
+            const ps = partes.filter(nivel);
+            if (ps.length > 1)
+                throw new Error(`«${nombre}» puede ser varias cuentas: ${ps.map((p) => p.nombre).join(", ")}. Usa el nombre exacto.`);
+            if (ps.length === 1) {
+                const c = new Cartera(ps[0].datos, this.cat, { comoSecundario: ps[0].secundario });
+                c.nombreCuenta = ps[0].nombre;
+                return c;
+            }
+        }
+        throw new Error(`No hay ninguna cuenta «${nombre}». Las que hay: ${partes.map((p) => p.nombre).join(", ")}.`);
     }
     ficha(isin) {
         return this.cat[isin] ?? null;
@@ -350,6 +402,7 @@ export const HERRAMIENTAS = [
                 fecha_corte: c.corte,
                 movimientos: c.movs.length,
                 ...(c.otros.length ? { ficheros_de_movimientos: [c.fichero, ...c.otros] } : {}),
+                nombres_de_cuenta: c.nombresDeCuenta(),
                 patrimonio_a_fecha_corte_eur: eur(pat.total),
                 totales_desde_el_inicio: {
                     aportaciones_eur: eur(c.final.aportaciones),

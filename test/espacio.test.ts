@@ -152,6 +152,52 @@ describe("carpeta de trabajo", () => {
   });
 });
 
+describe("valor de una sola cuenta (get_value_history con cuenta)", () => {
+  const CSV = "Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Comisión;Retención IRPF\n2026-10-01;Ingreso;;Ingreso;;;EUR;500;0;0\n2026-10-02;Compra;US0378331005;Apple;2;200;EUR;400;1;0\n2026-10-04;Dividendo;US0378331005;Apple;;;USD;3;0;0\n";
+  const valor = async (args: Record<string, unknown>) => (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-12-16", solo_resumen: true, ...args })) as any;
+
+  it("con dos capturas, cada una da lo suyo y la parte no trae fuentes ni avisos de la otra", async () => {
+    await ejecutarV2(ctx, "load_positions", captura("MyInvestor"));
+    await ejecutarV2(ctx, "load_positions", { ...captura("Banco X", "IE00BYX5NX33"), posiciones: [{ isin: "IE00BYX5NX33", nombre: "Fondo X", participaciones: 10, valor_eur: 300 }], efectivo_eur: 20, total_eur: 320 });
+    const todo = await valor({});
+    const mi = await valor({ cuenta: "my investor" });
+    expect(mi.datos.resumen.valor_final_eur).toBe(1150);
+    expect(todo.datos.resumen.valor_final_eur).toBe(1470);
+    expect(mi.fuentes.map((f: any) => f.fichero)).not.toContain("capturas/Banco X.json");
+    expect(mi.fuentes.map((f: any) => f.fichero)).toContain("capturas/MyInvestor.json");
+    expect(mi.avisos.join(" ")).not.toMatch(/Fondo X|IE00BYX5NX33/);
+    expect(mi.avisos[0]).toMatch(/^Solo la cuenta MyInvestor, con datos hasta el 30-11-2026/);
+    await expect(valor({ cuenta: "BBVA" })).rejects.toThrow(/No hay ninguna cuenta «BBVA». Las que hay: MyInvestor, Banco X/);
+    expect((ejecutar(ctx.cartera(), "get_overview", {}).datos as any).nombres_de_cuenta).toEqual(["MyInvestor", "Banco X"]);
+  });
+
+  it("con un Excel y un CSV de otro bróker, cada cuenta da lo suyo y las dos suman el total", async () => {
+    const otro = join(dir, "otro-broker.csv");
+    writeFileSync(otro, CSV);
+    await ejecutarV2(ctx, "load_files", { rutas: [EXCEL, otro] });
+    const total = (await valor({})).datos.resumen.valor_final_eur;
+    const excel = await valor({ cuenta: "Movimientos de la cartera" });
+    const csv = await valor({ cuenta: "otro-broker.csv" });
+    expect(Math.abs(excel.datos.resumen.valor_final_eur + csv.datos.resumen.valor_final_eur - total)).toBeLessThanOrEqual(0.02);
+    expect(csv.fuentes.map((f: any) => f.fichero)).toEqual(expect.arrayContaining(["otro-broker.csv"]));
+    expect(csv.fuentes.map((f: any) => f.fichero)).not.toContain("Movimientos de la cartera.xlsx");
+    const deFilas = csv.avisos.filter((a: string) => /fila/i.test(a));
+    for (const a of deFilas) expect(a.startsWith("otro-broker.csv: ")).toBe(true);
+    expect(excel.datos.resumen.a_fecha_de_los_datos.fecha).toBe("2026-10-30");
+    expect(csv.datos.resumen.a_fecha_de_los_datos.fecha).toBe("2026-10-04");
+  });
+
+  it("una captura y un fichero que se llaman igual se eligen por su nombre exacto", async () => {
+    const otro = join(dir, "MyInvestor.csv");
+    writeFileSync(otro, CSV);
+    await ejecutarV2(ctx, "load_files", { rutas: [otro] });
+    await ejecutarV2(ctx, "load_positions", captura("MyInvestor"));
+    expect((ejecutar(ctx.cartera(), "get_overview", {}).datos as any).nombres_de_cuenta).toEqual(["MyInvestor", "MyInvestor.csv"]);
+    expect((await valor({ cuenta: "myinvestor" })).datos.resumen.valor_final_eur).toBe(1150);
+    expect((await valor({ cuenta: "myinvestor.csv" })).fuentes.map((f: any) => f.fichero)).toContain("MyInvestor.csv");
+  });
+});
+
 describe("capturas (load_positions)", () => {
   it("cada posición entra a su valor del día y cuenta como aportación", async () => {
     const r = (await ejecutarV2(ctx, "load_positions", captura("MyInvestor"))) as any;

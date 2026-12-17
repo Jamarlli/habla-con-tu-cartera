@@ -189,11 +189,13 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       hasta: fecha.optional(),
       frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
       solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
+      cuenta: z.string().optional().describe("Si pregunta por una sola cuenta o bróker: su nombre, tal como sale en nombres_de_cuenta de get_overview. Sin cuenta, toda la cartera."),
     },
     anotaciones: { readOnlyHint: true, openWorldHint: true },
     conDatos: true,
     ejecutar: async (ctx, { desde, hasta, frecuencia, solo_resumen }) => {
       const p = precios(ctx);
+      // con cuenta, ejecutarV2 ya da la cartera de esa cuenta sola
       const c = ctx.cartera();
       const d = desde && desde > c.primera ? desde : c.primera;
       // una cartera que empieza hoy (una captura de hoy) llega hasta hoy
@@ -202,7 +204,10 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       const hi = await historia(c, p, d, h);
       const { puntos, eventos, frecuencia: f, ...resumen } = valorHistorico(c, hi, frecuencia);
       const datos = solo_resumen === true ? resumen : { ...resumen, frecuencia: f, puntos, eventos };
-      return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...hi.avisos, AVISO_FUENTES]);
+      const soloCuenta = c.nombreCuenta
+        ? [`Solo la cuenta ${c.nombreCuenta}, con datos hasta el ${c.corte.split("-").reverse().join("-")}. Un traspaso desde o hacia otra cuenta sale aquí como retirada o aportación.`]
+        : [];
+      return res(datos, [c.fuenteExcel(), ...[...hi.mercado.series.values()].map(fuenteWeb)], h, [...soloCuenta, ...hi.avisos, AVISO_FUENTES]);
     },
   },
   {
@@ -649,8 +654,10 @@ export async function ejecutarV2(ctx: Contexto, nombre: string, args: unknown): 
   const parsed = z.object(h.esquema).parse(args ?? {});
   const c = ctx.cartera();
   if (h.conDatos) exigirMovimientos(c, nombre, parsed);
-  const r = await h.ejecutar(ctx, parsed);
-  return conAvisos(ctx.cartera(), nombre, r);
+  // una sola cuenta: la herramienta y los avisos ven solo esa parte (fuentes y avisos de las otras no entran)
+  const cuenta = nombre === "get_value_history" && typeof parsed.cuenta === "string" ? c.soloCuenta(parsed.cuenta) : null;
+  const r = await h.ejecutar(cuenta ? Object.create(ctx, { cartera: { value: () => cuenta } }) : ctx, parsed);
+  return conAvisos(cuenta ?? ctx.cartera(), nombre, r);
 }
 
 export { FUENTES };
