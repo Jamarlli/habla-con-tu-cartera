@@ -3,10 +3,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { cargarCarpeta } from "./carga-node.js";
-import { Cartera } from "./tools.js";
 import { crearServidor } from "./servidor.js";
-import { EspacioCarpeta, catalogoDe, espacioFijo } from "./espacio-node.js";
+import { EspacioCarpeta, abrirFija } from "./espacio-node.js";
 import { Precios } from "./precios/index.js";
 import { almacenCarpeta } from "./precios/carpeta-node.js";
 import type { Contexto } from "./tools-v2.js";
@@ -36,8 +34,7 @@ async function main() {
   let dir: string;
   if (fija) {
     dir = resolve(fija);
-    const cartera = new Cartera(await cargarCarpeta(dir), catalogoDe(RAIZ, dir));
-    ctx = { cartera: () => cartera, precios, espacio: espacioFijo("El servidor se arrancó con datos fijos (--datos o --ejemplo): no se puede cargar ni borrar nada.") };
+    ctx = { ...(await abrirFija(dir, RAIZ, "El servidor se arrancó con datos fijos (--datos o --ejemplo): no se puede cargar ni borrar nada.")), precios };
   } else {
     dir = resolve(process.env.HABLA_CARTERA_DIR || join(CASA, "datos"));
     const espacio = await EspacioCarpeta.abrir(dir, RAIZ);

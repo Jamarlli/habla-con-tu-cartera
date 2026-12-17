@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
 import { HERRAMIENTAS_V2, ejecutarV2, esquemaDe, type Contexto } from "./tools-v2.js";
 import { VALORADAS, ejecutarValorada } from "./valoracion.js";
+import { corregirFechas } from "./core/movimientos.js";
 import type { Resultado } from "./core/types.js";
 
 export const NOMBRE = "habla-con-tu-cartera";
@@ -22,6 +23,13 @@ export function instruccionesWeb(subir: string, ejemplo: boolean): string {
     .map((l) => (l.startsWith("Si no hay datos,") ? sinDatosWeb(subir, ejemplo) : l))
     .join("\n");
 }
+
+/** En la web no hay load_files: unas fechas leídas al revés se arreglan subiendo otra vez los ficheros con el orden elegido. */
+export const fechasWeb = (t: string, subir: string) =>
+  (["dia/mes", "mes/dia"] as const).reduce(
+    (x, o) => x.replaceAll(corregirFechas(o), `hay que volver a subir los ficheros en ${subir} eligiendo «${o === "mes/dia" ? "mes/día" : "día/mes"}» en «Orden de las fechas» junto a ese fichero, y conectar el enlace nuevo.`),
+    t,
+  );
 
 const AVISO_EJEMPLO = (subir: string) =>
   `Es la cartera de ejemplo del servidor público (una clienta ficticia), no la del cliente. Para la suya, que cree su enlace personal en ${subir} y lo añada como conector.`;
@@ -44,7 +52,7 @@ export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
   const server = new McpServer({ name: NOMBRE, version: VERSION }, { instructions: web ? instruccionesWeb(web, ejemplo) : INSTRUCCIONES });
   // lo que se dice sin datos manda a load_files y find_files, que en la web no están
   const sinDatos = web ? `Que suba sus ficheros en ${web} y conecte el enlace nuevo, o dale una captura de sus posiciones y cárgala con load_positions; no calcules valores por tu cuenta.` : "";
-  const adaptar = web ? (t: string) => t.replaceAll(SIN_DATOS, sinDatos) : (t: string) => t;
+  const adaptar = web ? (t: string) => fechasWeb(t.replaceAll(SIN_DATOS, sinDatos), web) : (t: string) => t;
   for (const h of HERRAMIENTAS)
     server.registerTool(
       h.nombre,

@@ -11,7 +11,7 @@ import { SinPrecios, type Clase, type Precios, type Serie } from "./precios/inde
 import { ficheroCaptura, totalesCaptura, type Captura } from "./core/capturas.js";
 import { avisoIsin, isinValido, normalizar } from "./core/movimientos.js";
 import type { Catalogo } from "./core/catalogo.js";
-import type { Fuente, Resultado } from "./core/types.js";
+import type { Fuente, OrdenFechas, Resultado } from "./core/types.js";
 import { GRUPOS, SIN_DATOS, nombrePais } from "./core/paises.js";
 import { PREGUNTAS, carteraModelo, perfilParecido, type Perfil, type Reparto } from "./perfil.js";
 import { ACCIONES_SIN_SECTOR, composiciones, fichaFondo, type Pedido } from "./exposicion.js";
@@ -20,7 +20,8 @@ import { ACCIONES_SIN_SECTOR, composiciones, fichaFondo, type Pedido } from "./e
 export interface Espacio {
   /** Por qué no se puede cargar nada aquí, o null. */
   soloLectura: string | null;
-  cargarFicheros(rutas: string[], reemplazar: boolean): Promise<string[]>;
+  /** `fechas`: el orden de día y mes de las fechas ambiguas de los ficheros de movimientos, si lo da el cliente. */
+  cargarFicheros(rutas: string[], reemplazar: boolean, fechas?: OrdenFechas): Promise<string[]>;
   buscarFicheros(dias: number): Promise<{ ruta: string; kb: number; modificado: string }[]>;
   guardarCaptura(c: Captura): Promise<boolean>;
   cargarEjemplo(): Promise<void>;
@@ -665,15 +666,22 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
     esquema: {
       rutas: z.array(z.string()).min(1).describe("Rutas completas de los ficheros."),
       reemplazar: z.boolean().default(false).describe("true para sustituir el extracto anterior del mismo bróker."),
+      fechas: z
+        .enum(["dia/mes", "mes/dia"])
+        .optional()
+        .describe("Solo si un aviso dice que las fechas del fichero son ambiguas (03/02/2026) y el cliente dice que van al revés de como se han leído: el orden de día y mes. Vale para los ficheros de esta llamada; sin él se leen día/mes (mes/día si la hora va con AM/PM)."),
     },
     anotaciones: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
     conDatos: false,
-    ejecutar: async (ctx, { rutas, reemplazar }) => {
-      const esp = espacio(ctx);
+    ejecutar: async (ctx, { rutas, reemplazar, fechas }) => {
+      // con datos fijos solo se puede cambiar el orden de las fechas, en memoria
+      const fijo = !!fechas && !!ctx.espacio?.soloLectura;
+      const esp = fijo ? ctx.espacio! : espacio(ctx);
       const conEjemplo = esp.hayEjemplo?.() ?? false;
-      const copiados = await esp.cargarFicheros(rutas, reemplazar);
+      const copiados = await esp.cargarFicheros(rutas, reemplazar, fechas);
       const r = await ejecutarValorada(ctx, "get_overview", {});
       const avisos = conEjemplo ? ["Estaba puesta la cartera de ejemplo: se ha quitado y ahora se ven los datos del cliente."] : [];
+      if (fijo) avisos.push("El servidor tiene datos fijos: no se ha copiado nada y este orden de las fechas vale hasta que se cierre el servidor.");
       return { ...r, datos: { cargados: copiados, resumen: r.datos }, avisos: [...avisos, ...r.avisos] };
     },
   },

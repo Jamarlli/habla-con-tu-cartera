@@ -108,13 +108,14 @@ describe("avisos de carga", () => {
     expect(todos).toMatch(/las 5 que faltan se cuentan como aportación no en efectivo de 524,60 €/);
   });
 
-  it("fechas ambiguas: con cabeceras en inglés se leen mes/día y se avisa; en castellano, día/mes y se avisa", () => {
+  // las cabeceras en inglés no deciden: los brókers europeos (eToro, Lightyear, Trading 212…) las usan y escriben día/mes
+  it("fechas ambiguas: también con cabeceras en inglés se leen día/mes y se avisa con un ejemplo", () => {
     const en = cartera(datos(csv("Date,Type,Symbol,Description,Quantity,Price,Currency,Amount\n03/02/2026,Deposit,,Cash,,,EUR,1000.00\n04/10/2026,Buy,IE00B4L5Y983,iShares,5,100.00,EUR,-500.00\n", "ibkr.csv")));
-    expect(en.movs.map((m) => m.fecha)).toEqual(["2026-03-02", "2026-04-10"]);
-    expect(avisos(en)).toMatch(/fechas de la hoja son ambiguas.*cabeceras están en inglés, se leen como mes\/día\/año \(«03\/02\/2026» es el 2 de marzo\)/);
+    expect(en.movs.map((m) => m.fecha)).toEqual(["2026-02-03", "2026-10-04"]);
+    expect(avisos(en)).toMatch(/fechas de la hoja son ambiguas.*Se leen como día\/mes\/año: «03\/02\/2026» es el 3 de febrero \(al revés sería el 2 de marzo\)/);
     const es = cartera(datos(csv("Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Importe\n03/02/2026;Ingreso;;;;;1000\n04/10/2026;Compra;IE00B4L5Y983;iShares;5;100;500\n")));
     expect(es.movs.map((m) => m.fecha)).toEqual(["2026-02-03", "2026-10-04"]);
-    expect(avisos(es)).toMatch(/Se leen como día\/mes\/año \(«03\/02\/2026» es el 3 de febrero\)/);
+    expect(avisos(es)).toMatch(/Se leen como día\/mes\/año: «03\/02\/2026» es el 3 de febrero/);
   });
 });
 

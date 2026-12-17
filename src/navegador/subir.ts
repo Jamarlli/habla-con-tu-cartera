@@ -1,14 +1,27 @@
 // La página /subir: lee en el navegador los ficheros del cliente (Excel, CSV y PDF) y manda al servidor lo leído.
 // El servidor lo guarda cifrado y devuelve un enlace de conector personal. Se empaqueta en public/subir.js (scripts/navegador.ts).
 import { leerExcel, leerPdf } from "../carga.js";
-import type { Datos, Hoja } from "../core/types.js";
+import type { Datos, Hoja, OrdenFechas } from "../core/types.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const elegidos: File[] = [];
+// el orden de las fechas que elige el cliente para cada Excel o CSV ("": automático); cada bróker puede escribirlas a su manera
+const ordenes = new Map<string, OrdenFechas | "">();
+const ORDENES =
+  '<option value="">Orden de las fechas: automático (día/mes si hay duda)</option><option value="dia/mes">día/mes (03/02 es el 3 de febrero)</option><option value="mes/dia">mes/día (03/02 es el 2 de marzo)</option>';
+const esPdf = (f: File) => /\.pdf$/i.test(f.name);
 
 function pintarLista() {
-  $("lista").innerHTML = elegidos.map((f) => `<li>${esc(f.name)} <span class="gris">(${Math.ceil(f.size / 1024)} KB)</span></li>`).join("");
+  $("lista").innerHTML = elegidos
+    .map((f, i) => `<li>${esc(f.name)} <span class="gris">(${Math.ceil(f.size / 1024)} KB)</span>${esPdf(f) ? "" : ` <select id="fechas-${i}" aria-label="Orden de las fechas de ${esc(f.name)}">${ORDENES}</select>`}</li>`)
+    .join("");
+  elegidos.forEach((f, i) => {
+    if (esPdf(f)) return;
+    const s = $<HTMLSelectElement>(`fechas-${i}`);
+    s.value = ordenes.get(f.name) ?? "";
+    s.onchange = () => ordenes.set(f.name, s.value as OrdenFechas | "");
+  });
   // sin ficheros también: con solo una captura, se crea el enlace vacío y la captura se le da al chat
   $("enviar").textContent = elegidos.length ? "Leer y crear mi enlace" : "Crear mi enlace sin ficheros";
 }
@@ -41,10 +54,11 @@ async function enviar() {
       estado(`Leyendo ${f.name}…`);
       const buf = new Uint8Array(await f.arrayBuffer());
       try {
-        if (/\.pdf$/i.test(f.name)) datos.documentos.push(await leerPdf(buf, f.name));
+        if (esPdf(f)) datos.documentos.push(await leerPdf(buf, f.name));
         else {
           const l = leerExcel(buf, f.name);
-          hojas.push(l.movimientos);
+          const fechas = ordenes.get(f.name);
+          hojas.push(fechas ? { ...l.movimientos, fechas } : l.movimientos);
           datos.cuenta ??= l.cuenta;
         }
       } catch (e) {
