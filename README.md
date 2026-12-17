@@ -62,7 +62,7 @@ El modelo no tiene que hacer cuentas. Cada cifra sale de una herramienta determi
 | `get_bank_view` | Qué dice el banco de un producto o tema, y la posición del cliente en él |
 | `simulate_sale` | Qué pasaría al vender un producto o toda la cartera: lotes FIFO, ganancia y retención estimadas al último precio o a uno supuesto |
 | `get_price_history` | Precios de cierre de un producto (de la cartera o cualquier ISIN) entre dos fechas, con su fuente |
-| `get_value_history` | El valor de la cartera, o de una sola cuenta, en el tiempo con precios de mercado (por días, semanas o meses, o solo el resumen), lo aportado, la ganancia explicada y un índice de rentabilidad que no se mueve con las aportaciones |
+| `get_value_history` | El valor de la cartera, o de una sola cuenta, en el tiempo con precios de mercado (por días, semanas o meses, o solo el resumen), lo aportado, la ganancia explicada y un índice de rentabilidad que no se mueve con las aportaciones; en el resumen, lo que vale cada posición al final, con su precio y la fecha del precio |
 | `evaluate_decisions` | Qué pasó después de cada compra, venta, traspaso o retirada: cuánto valdría hoy y qué hizo el precio a 1, 3, 6 y 12 meses |
 | `get_exposure` | Cuánto hay en cada país, grupo de países (EE. UU., zona euro, OTAN, emergentes…), divisa o clase de activo, por dentro de los fondos |
 | `check_profile` | El perfil de riesgo frente a lo que tiene y frente a la cartera modelo del banco, con el riesgo medio (SRRI) y preguntas para revisarlo |
@@ -110,7 +110,7 @@ Cada respuesta dice de qué fuente sale cada precio, si es oficial y si cuadra c
 
 Con `load_positions`, cada posición de una captura entra como si se hubiera aportado ese día a su valor: la rentabilidad se cuenta desde la captura y la ganancia anterior se guarda aparte. Su coste es su valor en la captura, no el coste fiscal real, y las herramientas lo dicen. Un producto no puede estar a la vez en el Excel y en una captura.
 
-La herramienta devuelve los totales ya sumados: posiciones, efectivo, total impreso y ganancia previa. El total se copia del documento, no se suma: si las posiciones no cuadran con él por más de 1 €, da error; si es de 1 € o menos, avisa de que es probablemente redondeo del documento y pide dar el total impreso. Con varias cuentas cargadas, `get_value_history` con `cuenta` da el valor de una sola.
+La herramienta devuelve los totales ya sumados: posiciones, efectivo, total impreso y ganancia previa. El total se copia del documento, no se suma: si las posiciones no cuadran con él por más de 1 €, da error; si es de 1 € o menos, avisa de que es probablemente redondeo del documento y pide dar el total impreso. Con varias cuentas cargadas, `get_value_history` con `cuenta` da el valor de una sola. Si la captura trae participaciones, se comparan con el precio de mercado y avisa si no cuadran por más de un 5 %.
 
 ### Los informes
 
@@ -134,7 +134,7 @@ Los productos del reto tienen una ficha en `data/catalogo.json` (clase, región,
 
 ## Cómo está comprobado
 
-- `npm test`: 352 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
+- `npm test`: 356 tests. Las cifras del reto se comparan con un cálculo independiente en Python con `Decimal` (`test/oraculo.py`); además hay Excel sintéticos con los casos raros, y los precios se prueban sin red, con respuestas de la forma de las reales.
 - `scripts/humo.ts`: conecta con el cliente MCP oficial, por stdio o por HTTP, y llama a las 22 herramientas. Sin carpeta, arranca vacío sobre una carpeta temporal y prueba la carga y el borrado.
 - `scripts/precios-vivo.ts`: pide a las fuentes de verdad los precios de las operaciones del reto y de otros valores conocidos, y comprueba que cuadran.
 - `evals/`: preguntas de cliente pasadas a Claude conectado solo a este servidor. Comprueban las cifras esperadas, que ninguna cifra salga de la nada y que las citas existan. Las de `reservadas.yaml` las escribió alguien que no vio el código y se usan solo para medir. `v2.yaml` (precios de mercado, con fechas pasadas fijas) depende de la red, y `vacio.yaml` arranca el servidor vacío con una carpeta nueva por pregunta. El corrector (`evals/corrector.ts`) tiene sus propios tests con respuestas inventadas, buenas y malas, y `evals/puntuar.ts` vuelve a puntuar un resultado guardado sin llamar al modelo.
