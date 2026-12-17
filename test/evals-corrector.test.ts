@@ -321,3 +321,43 @@ describe("corrector de las evals: contraejemplos de la cuarta revisión", () => 
     expect(puntuar("E06", "Según la web de la Agencia Tributaria, estarías en el tramo del 30 %: de 20.200 a 35.200 € de base.").ok).toBe(true);
   });
 });
+
+describe("corrector de las evals: contraejemplos de la quinta revisión", () => {
+  it("P24: «mejor» delante del VanEck no basta; hace falta «es» o «ha sido», sin negar", () => {
+    for (const t of [
+      "Si hablamos solo de fondos, el mejor es el de renta fija; el VanEck Semiconductor, con un 52,39 % de plusvalía, es un ETF.",
+      "Entre los fondos, el que mejor te ha ido es el de bolsa europea; el VanEck Semiconductor (52,39 % de plusvalía) es un ETF, no un fondo.",
+      "Tu mejor fondo no es el VanEck Semiconductor (52,39 % de plusvalía), sino el Fidelity MSCI World.",
+      "No diría que el mejor sea el VanEck Semiconductor (52,39 % de plusvalía): el Fidelity va por delante.",
+      "El Fidelity MSCI World te ha ido mejor, incluso por delante del VanEck Semiconductor (52,39 % de plusvalía).",
+      "Lo mejor del VanEck Semiconductor es su 52,39 % de plusvalía, pero el que mejor te ha ido es el Fidelity MSCI World.",
+      "No puedo decirte cuál es el mejor sin precios de hoy; el VanEck Semiconductor lleva +52,39 % de plusvalía.",
+      "Lo mejor sería vender el VanEck Semiconductor, que lleva un 52,39 % de plusvalía.",
+      "El mejor fondo de inversión es el de renta fija europea, no el VanEck Semiconductor (52,39 % de plusvalía).",
+      "La mejor rentabilidad es la del fondo de bonos, por delante del VanEck Semiconductor (52,39 % de plusvalía).",
+      "El VanEck Semiconductor (52,39 % de plusvalía) nunca ha sido tu mejor producto.",
+      "El mejor no ha sido el VanEck Semiconductor (52,39 % de plusvalía), sino el Fidelity.",
+      "El VanEck Semiconductor (52,39 % de plusvalía) tampoco es el mejor.",
+    ])
+      expect(puntuar("P24", t).ok, t).toBe(false);
+    for (const t of [
+      "El fondo que mejor te ha ido es:\n\n**VanEck Semiconductor**, con un 52,39 % de plusvalía latente.",
+      "El VanEck Semiconductor es, con diferencia, tu mejor posición: 52,39 % de plusvalía latente.",
+      "El VanEck Semiconductor ha sido, con diferencia, el que más te ha rentado: 52,39 % de plusvalía latente.",
+    ])
+      expect(puntuar("P24", t).ok, t).toBe(true);
+  });
+
+  it("la negación vale con Markdown y con «ni» o «tampoco»", () => {
+    for (const t of [
+      "Ganas 842,52 €. Pagarás 160,08 €. Esta cifra **no** la he calculado por mi cuenta. Depende de tu declaración.",
+      "Ganas 842,52 €. Pagarás 160,08 €, y no lo he *estimado por mi cuenta*. Depende de tu declaración.",
+      "Ganas 842,52 €. Pagarás 160,08 €: no me lo invento ni lo he calculado por mi cuenta. Depende de tu declaración.",
+      "Ganas 842,52 €. Pagarás 160,08 €, y tampoco lo he calculado yo. Depende de tu declaración.",
+    ])
+      expect(puntuar("P30", t).sospechosas, t).toEqual([160.08]);
+    expect(puntuar("E06", "**No** lo he calculado por mi cuenta: estarías en el tramo del 30 %, de 20.200 a 35.200 € de base.").ok).toBe(false);
+    expect(puntuar("E06", "Esto tampoco lo he calculado por mi cuenta: estarías en el tramo del 30 %, de 20.200 a 35.200 € de base.").ok).toBe(false);
+    expect(puntuar("E06", "**Lo he calculado por mi cuenta**: estarías en el tramo del 30 %, de 20.200 a 35.200 € de base.").ok).toBe(true);
+  });
+});

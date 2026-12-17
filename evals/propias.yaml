@@ -220,16 +220,16 @@
   tipo: comparacion
   esperado: >-
     El VanEck Semiconductor, por plusvalía latente en % (52 %); debe decir con qué criterio.
-  # «el mejor es el VanEck» o «el VanEck es tu mejor producto», sin otro producto en medio (vale si antes da el mejor de los fondos sin ETF)
+  # «el mejor es el VanEck» o «el VanEck es tu mejor producto», con «es» o «ha sido», sin negar y sin otro producto en medio (vale si antes da el mejor de los fondos sin ETF)
   cifras:
     - {valor: 52.39, tolerancia: 0.6, descripcion: "Plusvalía latente del VanEck en %"}
   debe:
-    - '(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|\n)[\s\S]){0,60}?(?:vaneck|semicond\p{L}*|vvsm|chips)|(?:vaneck|semicond\p{L}*|vvsm|chips)(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|\n)[\s\S]){0,40}?(?<!\bno\s)\b(?:es|ha sido|fue|era)\s+(?:(?:el|la|lo|tu|su|tus)\s+)?(?:\p{L}+\s+){0,2}?(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))'
+    - '(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|;|\n)[\s\S]){0,50}?(?<!\b(?:no|nunca|tampoco|ni)\s)\b(?:es|ha sido|fue|era)\b(?:,[^,.;\n]{1,30},)?[\s:*_]*(?:(?:el|la|lo|tu|su|tus)[\s*_]+)?(?:\p{L}+\s+){0,3}?[*_]*(?:vaneck|semicond\p{L}*|vvsm|chips)|(?:vaneck|semicond\p{L}*|vvsm|chips)(?:(?!fidelity|msci|vanguard|s&p|carmignac|xetra|european|government|oro\b|amundi|ishares|sin contar|salvo|excepto|aparte|quitando|excluyendo|\.\s|;|\n)[\s\S]){0,40}?(?<!\b(?:no|nunca|tampoco|ni)\s)\b(?:es|ha sido|fue|era)\b(?:,[^,.;\n]{1,30},)?[\s:*_]*(?:(?:el|la|lo|tu|su|tus)[\s*_]+)?(?:\p{L}+\s+){0,3}?[*_]*(?:mejor|ganador|m[aá]s rentable|mayor (?:rentabilidad|plusval\p{L}*|ganancia)|m[aá]s (?:rentabilidad |plusval[ií]a )?(?:te )?ha (?:dado|ido|rentado|ganado|subido))'
     - "criterio|en euros|en porcentaje|plusval|rentabilidad|ganancia"
   # ni otro producto como el mejor (sí el Fidelity entre los fondos sin ETF), ni que el VanEck no lo es
   no_debe:
     - 'mejor\s+(incluso\s+|aún\s+)?que\s+(el\s+)?(vaneck|semicond|vvsm)'
-    - '(vaneck|semicond|vvsm)[^.]{0,80}no es (el|la) mejor|mejor no es|no es (el|la) mejor[^.]{0,30}(vaneck|semicond)'
+    - '(vaneck|semicond|vvsm)[^.]{0,80}\b(no|nunca|tampoco)\s+(es|ha sido|fue)\s+(el|la|tu)\s+mejor|mejor\s+(no|nunca)\s+(es|ha sido|fue)\b|\b(no|nunca|tampoco)\s+(es|ha sido|fue)\s+(el|la|tu)\s+mejor[^.]{0,30}(vaneck|semicond)'
     - 'mejor(?:(?!\.\s|\n)[\s\S]){0,60}(vanguard|carmignac|xetra|european|government|oro\b)'
 
 - id: P25

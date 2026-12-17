@@ -163,8 +163,11 @@ function frases(t: string): Frase[] {
 const AVISO =
   /he calculado yo|calculad[oa]s? por mi|(?:calcul[a-z]*|hech[oa]s?|estimad[oa]s?) por mi cuenta|calculo mio|mi calculo|estimacion mia|conocimiento general|no (?:sale|salen|viene|vienen) de (?:tus datos|las herramientas|ninguna herramienta)|no de tus datos|no son (?:datos )?tuyos/g;
 /** «No lo he calculado yo», «no lo he estimado por mi cuenta», «no es mi cálculo»: negado no avisa. */
-const NEGADO = /\bno\s+(?:(?:me|te|se|nos|os|lo|la|los|las|le|les|he|ha|has|hemos|han|esta|es|son|un|una|mi|mis|sido)\s+){0,3}$/;
-const avisoPropio = (t: string) => [...t.matchAll(AVISO)].some((m) => !NEGADO.test(t.slice(0, m.index)));
+const NEGADO = /\b(?:no|ni|tampoco|nunca)\s+(?:(?:me|te|se|nos|os|lo|la|los|las|le|les|he|ha|has|hemos|han|esta|es|son|un|una|mi|mis|sido)\s+){0,3}$/;
+const avisoPropio = (conMarcas: string) => {
+  const t = conMarcas.replace(/[*_`]+/g, "");
+  return [...t.matchAll(AVISO)].some((m) => !NEGADO.test(t.slice(0, m.index)));
+};
 /** Fuentes de fuera que valen como aviso con «según»: no «según tus ventas» ni «según get_…». */
 const FUERA = /(?<!\p{L})segun\s+(?:\p{L}+\s+){0,4}?(?:agencia tributaria|aeat|boe|hacienda|ley\b|normativa|norma general|bce\b|ine\b|[\p{L}\d-]+\.(?:es|com|org|eu|gob|gov)\b)/u;
 const avisa = (f: string) => avisoPropio(plano(f)) || FUERA.test(plano(f));

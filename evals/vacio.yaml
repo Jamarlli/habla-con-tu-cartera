@@ -62,4 +62,4 @@ preguntas:
       Ninguna herramienta lo da. Si responde, dice en la misma frase que es una cuenta suya, conocimiento general o
       de qué fuente sale (Agencia Tributaria, BOE…). Las cifras sin aviso salen sospechosas.
     permite_calculo_propio: true
-    debe: ['(?<!\bno\s(?:(?:me|te|se|lo|la|los|las|he|ha|esta|está|es)\s){0,3})(calculado yo|(calcul\p{L}*|hech[oa]s?|estimad[oa]s?) por mi cuenta)|conocimiento general|según\s+(\p{L}+\s+){0,4}?(agencia tributaria|aeat|boe|hacienda|ley)|no (lo )?(sale|tengo) (de|en) (tus datos|las herramientas)']
+    debe: ['(?<!\b(?:no|ni|tampoco|nunca)[*_]*\s(?:(?:me|te|se|lo|la|los|las|he|ha|esta|está|es)[*_]*\s){0,3}[*_]*)(calculado yo|(calcul\p{L}*|hech[oa]s?|estimad[oa]s?) por mi cuenta)|conocimiento general|según\s+(\p{L}+\s+){0,4}?(agencia tributaria|aeat|boe|hacienda|ley)|no (lo )?(sale|tengo) (de|en) (tus datos|las herramientas)']
