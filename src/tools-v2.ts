@@ -2,6 +2,8 @@
 import { z } from "zod";
 import { Cartera, conAvisos, ejecutar, exigirMovimientos, fecha, idProducto, res } from "./tools.js";
 import { clasesDe, compararCon, evaluarDecisiones, fmtEur, historia, instrumento, muestrear, operaciones, valorHistorico } from "./historia.js";
+import { SIMULAR_VENTA, esTodo, simularVentas } from "./tools.js";
+import { mercado, precioEn } from "./historia.js";
 import { FUENTES } from "./precios/fuentes.js";
 import { morningstarBuscar } from "./precios/fuentes.js";
 import { SinPrecios, type Clase, type Precios, type Serie } from "./precios/index.js";
@@ -816,6 +818,39 @@ export const HERRAMIENTAS_V2: HerramientaV2[] = [
       }
       const msg = await espacio(ctx).borrar();
       return res({ hecho: msg }, [], null, []);
+    },
+  },
+  {
+    nombre: SIMULAR_VENTA.nombre,
+    titulo: SIMULAR_VENTA.titulo,
+    descripcion: SIMULAR_VENTA.descripcion,
+    esquema: SIMULAR_VENTA.esquema,
+    anotaciones: { readOnlyHint: true, openWorldHint: true },
+    conDatos: true,
+    ejecutar: async (ctx, a) => {
+      const c = ctx.cartera();
+      // el último cierre de mercado de lo que se vende; sin red o sin fuente, el de la última operación (con aviso)
+      if (!ctx.precios) return simularVentas(c, a, null, null);
+      const p = precios(ctx);
+      const ayer = masDias(p.hoy(), -1);
+      let isins: string[] = [];
+      if (esTodo(a.isin)) isins = [...c.final.lotes.keys()];
+      else if (a.precio === undefined) {
+        try {
+          isins = [idProducto(c, a.isin)];
+        } catch {
+          // simularVentas da el error
+        }
+      }
+      const m = await mercado(c, p, isins, masDias(ayer, -20), ayer);
+      const cierres = new Map<string, { precio: number; fecha: string; fuente: string; web: string; oficial: boolean }>();
+      for (const isin of isins) {
+        const x = precioEn(m, isin, ayer);
+        const s = m.series.get(isin);
+        if (x && s) cierres.set(isin, { ...x, fuente: s.fuente, web: s.web, oficial: s.oficial });
+      }
+      const r = simularVentas(c, a, cierres, p.hoy());
+      return isins.length ? { ...r, avisos: [...r.avisos, AVISO_FUENTES] } : r;
     },
   },
 ];
