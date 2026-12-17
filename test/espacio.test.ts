@@ -364,4 +364,21 @@ describe("totales de una captura (load_positions y get_positions)", () => {
     expect(r2.datos.totales.ganancia_previa_eur).toBe(-3.45);
     expect(r2.avisos).toContain("La ganancia previa es la de 2 de 6 posiciones: las demás no la traen.");
   });
+
+  it("el coste previo de una posición que trae coste y no ganancia no se desvía un céntimo", async () => {
+    const dos = { ...certificado, efectivo_eur: undefined, total_eur: undefined, posiciones: [
+      { isin: "ES0000000000", nombre: "Fondo 0", participaciones: 10, valor_eur: 1000.333, coste_eur: 950 },
+      { isin: "ES0000000001", nombre: "Fondo 1", participaciones: 10, valor_eur: 3000.004, ganancia_eur: 120.5 },
+    ] };
+    const r = (await ejecutarV2(ctx, "load_positions", dos)) as any;
+    expect(r.datos.totales.coste_previo_eur).toBe(3829.5);
+  });
+
+  it("dos cuentas que solo se distinguen por un guion se piden con su nombre", async () => {
+    await ejecutarV2(ctx, "load_positions", certificado);
+    await ejecutarV2(ctx, "load_positions", { ...certificado, cuenta: "Banco-Y", posiciones: certificado.posiciones.map((x, i) => ({ ...x, isin: `ES00000000${i}9` })), total_eur: undefined });
+    expect(ctx.cartera().soloCuenta("Banco-Y").nombreCuenta).toBe("Banco-Y");
+    expect(ctx.cartera().soloCuenta("Banco Y").nombreCuenta).toBe("Banco Y");
+    expect(() => ctx.cartera().soloCuenta("banco y")).toThrow(/puede ser varias cuentas/);
+  });
 });

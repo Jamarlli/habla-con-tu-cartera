@@ -82,8 +82,22 @@ const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "te
 const SENALES_ESTRATEGIA = ["estrategia", "perspectivas", "comite de inversiones"];
 // certificado de posiciones, extracto de cuenta, ficha de un fondo del cliente, x-ray…
 const SENALES_CLIENTE = ["certificado", "extracto", "titular", "saldo", "valor liquidativo", "participaciones", "x-ray"];
-// IBAN impreso en grupos de 4 («ES12 3456 …») o seguido; un ISIN (12 caracteres seguidos) no lo cumple
-const IBAN = /\b[a-z]{2}\d{2}(?: \d{4}){4,7}(?: \d{1,3})?\b|\b[a-z]{2}\d{15,32}\b/;
+// IBAN impreso en grupos de 4 («ES12 3456 …», también con espacio duro o fino) o seguido, aunque lleve una palabra pegada detrás; un ISIN (12 caracteres seguidos) no lo cumple
+const IBAN = /\b[a-z]{2}\d{2}(?:[ \u00a0\u2009\u202f]\d{4}){3,7}(?:[ \u00a0\u2009\u202f]\d{1,3})?(?!\d)|\b[a-z]{2}\d{13,32}(?!\d)/g;
+/** Dígito de control del IBAN (módulo 97): «UE27 2023 2024 2025 2026» o un ISIN pegado a un importe no lo cumplen. */
+function ibanValido(s: string): boolean {
+  const t = s.toUpperCase();
+  const numeros = (t.slice(4) + t.slice(0, 4)).replace(/[A-Z]/g, (l) => String(l.charCodeAt(0) - 55));
+  return [...numeros].reduce((r, d) => (r * 10 + Number(d)) % 97, 0) === 1;
+}
+/** Algún IBAN válido en el texto; de un grupo de más al final («… 9012 2026») se prueba sin él. */
+function tieneIban(t: string): boolean {
+  return [...t.matchAll(IBAN)].some((m) => {
+    const grupos = m[0].split(/[ \u00a0\u2009\u202f]/);
+    if (grupos.length === 1) return ibanValido(m[0]);
+    return grupos.some((_, i) => i >= 4 && ibanValido(grupos.slice(0, i + 1).join("")));
+  });
+}
 
 export function clasificar(doc: DocumentoPdf, manifiesto?: Datos["manifiesto"]): ClaseDocumento {
   if (manifiesto?.informeCartera?.includes(doc.fichero)) return "informe_cartera";
@@ -92,7 +106,7 @@ export function clasificar(doc: DocumentoPdf, manifiesto?: Datos["manifiesto"]):
   if (SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2) return "informe_cartera";
   // una palabra suelta no basta: «Estrategia Moderada» puede ser el nombre del fondo de un certificado, y «saldo» salir en un informe de mercado
   // un IBAN vale por dos: es de una cuenta concreta, no sale en un informe de mercado
-  const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length + (IBAN.test(inicio) ? 2 : 0);
+  const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length + (tieneIban(inicio) ? 2 : 0);
   const estrategia = SENALES_ESTRATEGIA.filter((s) => inicio.includes(s)).length;
   return cliente >= 2 && cliente > estrategia ? "cliente" : "estrategia";
 }

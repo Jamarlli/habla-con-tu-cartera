@@ -561,7 +561,8 @@ export const HERRAMIENTAS_V2 = [
                     precio,
                     fecha_precio: fechaPrecio,
                     valor_eur: x.valor_eur,
-                    ganancia_previa_eur: x.ganancia_eur ?? (x.coste_eur !== undefined ? Math.round((x.valor_eur - x.coste_eur) * 100) / 100 : null),
+                    // con la precisión de lo leído (no a céntimos): el coste previo de los totales es valor − ganancia
+                    ganancia_previa_eur: x.ganancia_eur ?? (x.coste_eur !== undefined ? Number((x.valor_eur - x.coste_eur).toFixed(6)) : null),
                     participaciones_estimadas: !x.participaciones,
                     ...(clase ? { tipo: clase } : {}),
                     ...(x.mercado ? { mercado: x.mercado.toUpperCase() } : {}),

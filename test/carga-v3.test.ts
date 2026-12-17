@@ -186,13 +186,22 @@ describe("tipo de cada PDF", () => {
     expect(clasificar(doc("Estrategia de inversión: perspectivas 2027"))).toBe("estrategia");
     expect(clasificar(doc("Comentario semanal de mercados"))).toBe("estrategia");
   });
+  // ES91 2100 0418 4502 0005 1332 es el IBAN de ejemplo de la documentación (dígito de control válido)
   it("un extracto de cuenta con IBAN es del cliente, aunque solo diga «saldo»", () => {
     const extracto =
-      "16 Dic 2026\nFecha Concepto Más datos Importe Saldo\nSin operaciones a extractar de los 2 últimos años\nSaldo disponible\nES00 0000 0000 0000 0000 0000\n+ 1.234,56 €";
+      "16 Dic 2026\nFecha Concepto Más datos Importe Saldo\nSin operaciones a extractar de los 2 últimos años\nSaldo disponible\nES91 2100 0418 4502 0005 1332\n+ 1.234,56 €";
     expect(clasificar(doc(extracto))).toBe("cliente");
     expect(fechaPortada(extracto)).toBe("2026-12-16");
-    expect(clasificar(doc("Movimientos ES12 3456 7890 1234 5678 9012"))).toBe("cliente");
-    expect(clasificar(doc("Movimientos de la cuenta ES1234567890123456789012"))).toBe("cliente");
+    expect(clasificar(doc("Movimientos ES91 2100 0418 4502 0005 1332 2026"))).toBe("cliente");
+    expect(clasificar(doc("Movimientos ES91\u00a02100\u00a00418\u00a04502\u00a00005\u00a01332"))).toBe("cliente");
+    expect(clasificar(doc("Movimientos de la cuenta ES9121000418450200051332"))).toBe("cliente");
+    expect(clasificar(doc("Movimientos ES91 2100 0418 4502 0005 1332Titular"))).toBe("cliente");
+  });
+  it("lo que parece un IBAN y no cumple el dígito de control no cuenta", () => {
+    expect(clasificar(doc("Movimientos ES00 0000 0000 0000 0000 0000"))).toBe("estrategia");
+    expect(clasificar(doc("Crecimiento del PIB\nUE27 2023 2024 2025 2026"))).toBe("estrategia");
+    expect(clasificar(doc("Previsiones\nFY25 2024 2025 2026 2027"))).toBe("estrategia");
+    expect(clasificar(doc("Saldo LU099618256312345"))).toBe("estrategia");
   });
   it("los ISIN de un informe de mercado no cuentan como IBAN", () => {
     expect(clasificar(doc("Estrategia: IE0032620787 LU0996182563 MSCI ACWI"))).toBe("estrategia");

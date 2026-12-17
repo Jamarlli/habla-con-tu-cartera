@@ -144,7 +144,7 @@ export class Cartera {
     }
     /**
      * La misma cartera con solo una cuenta (una captura o un fichero de movimientos) y sin documentos.
-     * Se busca por niveles y manda el primero con alguna coincidencia: el nombre entero; el de un fichero sin extensión; sin espacios ni signos.
+     * Se busca por niveles y manda el primero con alguna coincidencia: el nombre tal cual; sin tildes ni mayúsculas; el de un fichero sin extensión; sin espacios ni signos.
      */
     soloCuenta(nombre) {
         const partes = this.partes();
@@ -152,6 +152,7 @@ export class Cartera {
         const junto = (x) => normalizar(x).replace(/ /g, "");
         const n = normalizar(nombre);
         const niveles = [
+            (p) => p.nombre === nombre.trim(), // «Banco X» y «Banco-X» son dos cuentas
             (p) => normalizar(p.nombre) === n,
             (p) => p.fichero && normalizar(sinExt(p.nombre)) === n,
             (p) => junto(p.nombre) === junto(nombre) || (p.fichero && junto(sinExt(p.nombre)) === junto(nombre)),
