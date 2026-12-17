@@ -9,8 +9,8 @@ import { EspacioCarpeta } from "../src/espacio-node.js";
 import { ejecutarV2, type Contexto } from "../src/tools-v2.js";
 import { ejecutar } from "../src/tools.js";
 import { Precios } from "../src/precios/index.js";
-import { CAB, cartera } from "./ayuda.js";
-import { clasificar } from "../src/core/documentos.js";
+import { CAB, cartera, datosReto } from "./ayuda.js";
+import { Biblioteca, clasificar, fechaPortada } from "../src/core/documentos.js";
 
 const RAIZ = resolve(".");
 const PDF = join(RAIZ, "data", "reto", "Informes de estrategia", "04_Orvenza_Comite_Inversiones_18nov2026.pdf");
@@ -185,6 +185,38 @@ describe("tipo de cada PDF", () => {
     expect(clasificar(doc("Informe mensual de mercados: el saldo comercial de EE. UU. empeora"))).toBe("estrategia");
     expect(clasificar(doc("Estrategia de inversión: perspectivas 2027"))).toBe("estrategia");
     expect(clasificar(doc("Comentario semanal de mercados"))).toBe("estrategia");
+  });
+  it("un extracto de cuenta con IBAN es del cliente, aunque solo diga «saldo»", () => {
+    const extracto =
+      "16 Dic 2026\nFecha Concepto Más datos Importe Saldo\nSin operaciones a extractar de los 2 últimos años\nSaldo disponible\nES00 0000 0000 0000 0000 0000\n+ 1.234,56 €";
+    expect(clasificar(doc(extracto))).toBe("cliente");
+    expect(fechaPortada(extracto)).toBe("2026-12-16");
+    expect(clasificar(doc("Movimientos ES12 3456 7890 1234 5678 9012"))).toBe("cliente");
+    expect(clasificar(doc("Movimientos de la cuenta ES1234567890123456789012"))).toBe("cliente");
+  });
+  it("los ISIN de un informe de mercado no cuentan como IBAN", () => {
+    expect(clasificar(doc("Estrategia: IE0032620787 LU0996182563 MSCI ACWI"))).toBe("estrategia");
+    expect(clasificar(doc("Estrategia. LU0996182563 2024 2025 2026"))).toBe("estrategia");
+  });
+  it("fecha de portada: manda la primera, y el mes corto tiene que acabar ahí", () => {
+    expect(fechaPortada("16 dic. 2026")).toBe("2026-12-16");
+    expect(fechaPortada("Madrid, 16-dic-2026. Datos a 27/10/2026")).toBe("2026-12-16");
+    expect(fechaPortada("Datos a 27/10/2026, informe del 18 de noviembre de 2026")).toBe("2026-10-27");
+    expect(fechaPortada("16 mart 2026")).toBeNull();
+  });
+  it("los PDF del reto no cambian de tipo ni de fecha", async () => {
+    const d = await datosReto();
+    const b = new Biblioteca(d.documentos, d.manifiesto);
+    // sacado con el código de antes de añadir el IBAN y el mes corto
+    expect(Object.fromEntries(b.info.map((i) => [i.id, [i.clase, i.fecha]]))).toEqual({
+      "Informe de la cartera": ["informe_cartera", "2026-10-27"],
+      "01_Orvenza_Perspectivas_2027": ["estrategia", "2026-11-18"],
+      "02_Orvenza_Coordenadas_noviembre_2026": ["estrategia", "2026-11-18"],
+      "03_Orvenza_Nota_Renta_Fija_noviembre_2026": ["estrategia", "2026-11-18"],
+      "04_Orvenza_Comite_Inversiones_18nov2026": ["estrategia", "2026-11-18"],
+      "05_Orvenza_Pulso_Semanal_18nov2026": ["estrategia", "2026-11-18"],
+      "06_Orvenza_Calendario_eventos_y_riesgos": ["estrategia", "2026-11-18"],
+    });
   });
 });
 

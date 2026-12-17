@@ -35,20 +35,30 @@ const MESES = {
     enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06",
     julio: "07", agosto: "08", septiembre: "09", setiembre: "09", octubre: "10", noviembre: "11", diciembre: "12",
 };
+const MES_CORTO = {
+    ene: "01", feb: "02", mar: "03", abr: "04", may: "05", jun: "06", jul: "07", ago: "08", sep: "09", sept: "09", set: "09", oct: "10", nov: "11", dic: "12",
+};
+/** La primera fecha del texto: «18 de noviembre de 2026», «27/10/2026» o «16 Dic 2026» (también «16 dic. 2026» y «16-dic-2026»). */
 export function fechaPortada(texto) {
     const t = texto.slice(0, 3000);
+    const fechas = [];
     const m1 = t.match(/(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre) de (\d{4})/i);
     if (m1)
-        return `${m1[3]}-${MESES[m1[2].toLowerCase()]}-${m1[1].padStart(2, "0")}`;
+        fechas.push({ i: m1.index, f: `${m1[3]}-${MESES[m1[2].toLowerCase()]}-${m1[1].padStart(2, "0")}` });
     const m2 = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
     if (m2)
-        return `${m2[3]}-${m2[2]}-${m2[1]}`;
-    return null;
+        fechas.push({ i: m2.index, f: `${m2[3]}-${m2[2]}-${m2[1]}` });
+    const m3 = t.match(/\b(\d{1,2})[ -](ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)(?![a-záéíóú])\.?[ -](\d{4})\b/i);
+    if (m3)
+        fechas.push({ i: m3.index, f: `${m3[3]}-${MES_CORTO[m3[2].toLowerCase()]}-${m3[1].padStart(2, "0")}` });
+    return fechas.sort((a, b) => a.i - b.i)[0]?.f ?? null;
 }
 const SENALES_INFORME = ["informe de seguimiento", "posicion de la cartera", "test de idoneidad", "detalle de contratos", "rentabilidad de la cartera"];
 const SENALES_ESTRATEGIA = ["estrategia", "perspectivas", "comite de inversiones"];
 // certificado de posiciones, extracto de cuenta, ficha de un fondo del cliente, x-ray…
 const SENALES_CLIENTE = ["certificado", "extracto", "titular", "saldo", "valor liquidativo", "participaciones", "x-ray"];
+// IBAN impreso en grupos de 4 («ES12 3456 …») o seguido; un ISIN (12 caracteres seguidos) no lo cumple
+const IBAN = /\b[a-z]{2}\d{2}(?: \d{4}){4,7}(?: \d{1,3})?\b|\b[a-z]{2}\d{15,32}\b/;
 export function clasificar(doc, manifiesto) {
     if (manifiesto?.informeCartera?.includes(doc.fichero))
         return "informe_cartera";
@@ -58,7 +68,8 @@ export function clasificar(doc, manifiesto) {
     if (SENALES_INFORME.filter((s) => inicio.includes(s)).length >= 2)
         return "informe_cartera";
     // una palabra suelta no basta: «Estrategia Moderada» puede ser el nombre del fondo de un certificado, y «saldo» salir en un informe de mercado
-    const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length;
+    // un IBAN vale por dos: es de una cuenta concreta, no sale en un informe de mercado
+    const cliente = SENALES_CLIENTE.filter((s) => inicio.includes(s)).length + (IBAN.test(inicio) ? 2 : 0);
     const estrategia = SENALES_ESTRATEGIA.filter((s) => inicio.includes(s)).length;
     return cliente >= 2 && cliente > estrategia ? "cliente" : "estrategia";
 }
