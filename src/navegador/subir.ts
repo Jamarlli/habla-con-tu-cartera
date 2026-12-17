@@ -9,13 +9,14 @@ const elegidos: File[] = [];
 
 function pintarLista() {
   $("lista").innerHTML = elegidos.map((f) => `<li>${esc(f.name)} <span class="gris">(${Math.ceil(f.size / 1024)} KB)</span></li>`).join("");
-  $<HTMLButtonElement>("enviar").disabled = !elegidos.length;
+  // sin ficheros también: con solo una captura, se crea el enlace vacío y la captura se le da al chat
+  $("enviar").textContent = elegidos.length ? "Leer y crear mi enlace" : "Crear mi enlace sin ficheros";
 }
 
 function anadir(fs: FileList | null) {
   for (const f of Array.from(fs ?? [])) {
     if (!/\.(xlsx|xls|csv|pdf)$/i.test(f.name)) {
-      estado(`${f.name}: solo se leen Excel (.xlsx, .xls), CSV y PDF. Una captura de pantalla se la das al chat directamente.`, true);
+      estado(`${f.name}: aquí solo se leen Excel (.xlsx, .xls), CSV y PDF. Una captura de pantalla no se sube: crea tu enlace (vale sin ficheros), conéctalo a tu asistente y dale la captura en el chat.`, true);
       continue;
     }
     const i = elegidos.findIndex((x) => x.name === f.name);
@@ -50,8 +51,7 @@ async function enviar() {
         throw new Error(`${f.name}: ${(e as Error).message}`);
       }
     }
-    if (!hojas.length) throw new Error("Falta el fichero de movimientos (Excel o CSV). Con solo PDF o capturas, dáselos al chat.");
-    datos.movimientos = hojas[0];
+    if (hojas.length) datos.movimientos = hojas[0];
     if (hojas.length > 1) datos.otrosMovimientos = hojas.slice(1);
     estado("Comprobando y guardando…");
     const r = await fetch("/api/subir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
@@ -77,8 +77,11 @@ function mostrar(j: Respuesta) {
   const fechas = r.primer_movimiento && r.fecha_corte ? ` del ${r.primer_movimiento} al ${r.fecha_corte}` : "";
   const abiertos = r.productos_abiertos?.length ?? 0;
   $("resultado").hidden = false;
+  const pdf = r.documentos?.length ?? 0;
   $("leido").innerHTML =
-    `<p>He leído <b>${r.movimientos ?? 0} movimientos</b>${fechas}, <b>${abiertos} productos</b> en cartera y <b>${r.documentos?.length ?? 0} PDF</b>.</p>` +
+    (r.movimientos
+      ? `<p>He leído <b>${r.movimientos} movimientos</b>${fechas}, <b>${abiertos} productos</b> en cartera y <b>${pdf} PDF</b>.</p>`
+      : `<p>Sin movimientos${pdf ? ` (con <b>${pdf} PDF</b>)` : ""}: conecta el enlace y dale a tu asistente una captura de tus posiciones; la guardará en este enlace.</p>`) +
     (j.avisos.length ? `<details><summary>${j.avisos.length} avisos</summary><ul>${j.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></details>` : "");
   $<HTMLInputElement>("enlace").value = j.enlace;
   $<HTMLButtonElement>("borrar").onclick = async () => {

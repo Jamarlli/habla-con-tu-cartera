@@ -1,7 +1,8 @@
 /**
  * Los datos que sube un usuario a la versión web: cifrados con una clave que solo está en su enlace.
  * En el almacén (KV) se guarda, bajo el hash del enlace, el contenido cifrado con AES-GCM; sin el enlace no se puede leer.
- * Se borran solos a los 7 días.
+ * Cada captura va en su propia clave: dos guardadas a la vez no se pisan (el almacén no tiene bloqueos).
+ * Se borran solos a los 7 días sin usarlos: cada día de uso vuelve a contar el plazo.
  */
 import type { Datos } from "./core/types.js";
 import type { Captura } from "./core/capturas.js";
@@ -11,6 +12,7 @@ export interface KV {
   get(k: string): Promise<string | null>;
   put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void>;
   delete(k: string): Promise<void>;
+  list(o: { prefix: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
 }
 
 export const DIAS = 7;
@@ -46,11 +48,44 @@ async function claves(token: string): Promise<{ id: string; clave: CryptoKey }> 
   return { id, clave: await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]) };
 }
 
+const TTL = { expirationTtl: DIAS * 86400 };
+/** Lo guardado en una clave: el contenido cifrado, su iv (la versión) y cuándo se escribió o renovó por última vez. */
+interface Guardado {
+  iv: string;
+  datos: string;
+  t?: number;
+}
+
+async function cifrar(clave: CryptoKey, x: unknown): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, clave, await pasar(new TextEncoder().encode(JSON.stringify(x)), new CompressionStream("gzip"))));
+  return JSON.stringify({ iv: b64(iv), datos: b64(cifrado), t: Date.now() } satisfies Guardado);
+}
+async function descifrar<T>(clave: CryptoKey, g: Guardado): Promise<T> {
+  const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(g.iv) }, clave, deB64(g.datos));
+  return JSON.parse(new TextDecoder().decode(await pasar(new Uint8Array(claro), new DecompressionStream("gzip")))) as T;
+}
+
+/** La clave de la captura de una cuenta: con el enlace dentro, para que el nombre de la cuenta no se pueda adivinar. */
+async function claveCaptura(id: string, token: string, cuenta: string): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${token}\0${cuenta.toLowerCase()}`)));
+  return `${id}:captura:${[...h].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+async function clavesCapturas(kv: KV, id: string): Promise<string[]> {
+  const out: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await kv.list({ prefix: `${id}:captura:`, cursor });
+    out.push(...r.keys.map((k) => k.name));
+    cursor = r.list_complete ? undefined : r.cursor;
+  } while (cursor);
+  return out;
+}
+
 async function escribir(kv: KV, token: string, datos: Datos): Promise<void> {
   const { id, clave } = await claves(token);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, clave, await pasar(new TextEncoder().encode(JSON.stringify(datos)), new CompressionStream("gzip"))));
-  await kv.put(id, JSON.stringify({ iv: b64(iv), datos: b64(cifrado) }), { expirationTtl: DIAS * 86400 });
+  await kv.put(id, await cifrar(clave, datos), TTL);
 }
 
 /** Guarda unos datos nuevos y devuelve su enlace (el secreto). */
@@ -66,12 +101,25 @@ export async function guardar(kv: KV, datos: Datos): Promise<string> {
  */
 export async function leerVersion(kv: KV, token: string, conocida?: string): Promise<{ version: string; datos: Datos | null } | null> {
   const { id, clave } = await claves(token);
-  const t = await kv.get(id);
+  const [t, ks] = await Promise.all([kv.get(id), clavesCapturas(kv, id)]);
   if (!t) return null;
-  const { iv, datos } = JSON.parse(t) as { iv: string; datos: string };
-  if (iv === conocida) return { version: iv, datos: null };
-  const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(iv) }, clave, deB64(datos));
-  return { version: iv, datos: JSON.parse(new TextDecoder().decode(await pasar(new Uint8Array(claro), new DecompressionStream("gzip")))) as Datos };
+  const principal = JSON.parse(t) as Guardado;
+  const capturas = (await Promise.all(ks.map(async (k) => [k, await kv.get(k)] as const))).flatMap(([k, v]) => (v ? [[k, JSON.parse(v) as Guardado] as const] : []));
+  // el plazo de 7 días vuelve a contar con el uso: como mucho, una escritura al día por clave
+  const viejo = (g: Guardado) => !g.t || Date.now() - g.t > 86400_000;
+  await Promise.all(
+    [[id, principal] as const, ...capturas].filter(([, g]) => viejo(g)).map(([k, g]) => kv.put(k, JSON.stringify({ ...g, t: Date.now() }), TTL)),
+  );
+  const version = [principal.iv, ...capturas.map(([, g]) => g.iv)].join(".");
+  if (version === conocida) return { version, datos: null };
+  const datos = await descifrar<Datos>(clave, principal);
+  const propias = await Promise.all(capturas.map(([, g]) => descifrar<Captura>(clave, g)));
+  if (propias.length) {
+    // las de antes de guardar cada captura aparte van dentro de los datos; las de su propia clave mandan
+    const nombres = new Set(propias.map((c) => c.cuenta.toLowerCase()));
+    datos.capturas = [...(datos.capturas ?? []).filter((c) => !nombres.has(c.cuenta.toLowerCase())), ...propias].sort((a, b) => (a.cuenta < b.cuenta ? -1 : 1));
+  }
+  return { version, datos };
 }
 
 export async function leer(kv: KV, token: string): Promise<Datos | null> {
@@ -81,10 +129,15 @@ export async function leer(kv: KV, token: string): Promise<Datos | null> {
 /** Borra los datos de un enlace; false si no había nada (así un enlace inventado no gasta escrituras del almacén). */
 export async function borrar(kv: KV, token: string): Promise<boolean> {
   const { id } = await claves(token);
-  if ((await kv.get(id)) === null) return false;
-  await kv.delete(id);
+  const [t, ks] = await Promise.all([kv.get(id), clavesCapturas(kv, id)]);
+  if (t === null && !ks.length) return false;
+  await Promise.all([...(t === null ? [] : [id]), ...ks].map((k) => kv.delete(k)));
   return true;
 }
+
+/** Lo que se dice cuando un enlace ya no tiene datos. */
+export const caducado = (subir: string) =>
+  `Los datos de este enlace ya no están en el servidor: se borran a los ${DIAS} días sin usarlos, o los borró el cliente. Que vuelva a subirlos en ${subir} (con sus ficheros, o sin ninguno si solo tiene una captura) y conecte el enlace nuevo.`;
 
 /** La carpeta de trabajo de un enlace: se pueden guardar capturas y borrarlo todo; los ficheros se suben en la página. */
 export class EspacioRemoto implements Espacio {
@@ -105,12 +158,13 @@ export class EspacioRemoto implements Espacio {
   }
   async guardarCaptura(c: Captura): Promise<boolean> {
     const datos = await leer(this.kv, this.token);
-    if (!datos) throw new Error(`Los datos de este enlace ya no existen (se borran a los ${DIAS} días): vuelve a subirlos en ${this.subir}.`);
+    if (!datos) throw new Error(caducado(this.subir));
     const otras = (datos.capturas ?? []).filter((x) => x.cuenta.toLowerCase() !== c.cuenta.toLowerCase());
     const sustituye = otras.length < (datos.capturas ?? []).length;
-    const nuevos = { ...datos, capturas: [...otras, c] };
-    this.alCambiar(nuevos); // rehace la cartera: si la captura no vale, falla antes de guardar
-    await escribir(this.kv, this.token, nuevos);
+    this.alCambiar({ ...datos, capturas: [...otras, c] }); // rehace la cartera: si la captura no vale, falla antes de guardar
+    // solo se escribe la clave de esta captura: otra que se guarde a la vez va en la suya
+    const { id, clave } = await claves(this.token);
+    await this.kv.put(await claveCaptura(id, this.token, c.cuenta), await cifrar(clave, c), TTL);
     return sustituye;
   }
   async cargarEjemplo(): Promise<void> {

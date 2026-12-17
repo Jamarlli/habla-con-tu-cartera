@@ -1,31 +1,63 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { HERRAMIENTAS, INSTRUCCIONES, ejecutar } from "./tools.js";
+import { HERRAMIENTAS, INSTRUCCIONES, SIN_DATOS, ejecutar } from "./tools.js";
 import { HERRAMIENTAS_V2, ejecutarV2, type Contexto } from "./tools-v2.js";
 import type { Resultado } from "./core/types.js";
 
 export const NOMBRE = "habla-con-tu-cartera";
 export const VERSION = "0.2.0";
 
-async function responder(f: () => Resultado<unknown> | Promise<Resultado<unknown>>) {
+/** En la versión web el servidor no ve el ordenador del cliente ni tiene el ejemplo aparte: estas no se ofrecen. */
+export const SOLO_LOCAL = new Set(["find_files", "load_files", "load_example"]);
+
+/** Qué hacer sin datos, en la versión web: el enlace personal se crea en la página de subida. */
+const sinDatosWeb = (subir: string, ejemplo: boolean) =>
+  ejemplo
+    ? `Este conector tiene la cartera de ejemplo del servidor (una clienta ficticia), no la del cliente: dilo así. Para usar la suya, que cree su enlace personal en ${subir} (con su Excel o CSV de movimientos y sus PDF, o sin ficheros si solo tiene una captura de sus posiciones) y lo añada como conector. Un fichero adjunto al chat no llega al servidor.`
+    : `Si no hay datos, pide al cliente una captura de sus posiciones (léela, enséñale lo que has leído y, cuando lo confirme, llama a load_positions) o que suba sus ficheros (Excel o CSV de movimientos y PDF del banco) en ${subir} y conecte el enlace nuevo que le da. Un fichero adjunto al chat no llega al servidor, y el servidor no ve su ordenador.`;
+
+/** Las instrucciones de la versión web: las mismas, con la línea de qué hacer sin datos cambiada. */
+export function instruccionesWeb(subir: string, ejemplo: boolean): string {
+  return INSTRUCCIONES.split("\n")
+    .map((l) => (l.startsWith("Si no hay datos,") ? sinDatosWeb(subir, ejemplo) : l))
+    .join("\n");
+}
+
+const AVISO_EJEMPLO = (subir: string) =>
+  `Es la cartera de ejemplo del servidor público (una clienta ficticia), no la del cliente. Para la suya, que cree su enlace personal en ${subir} y lo añada como conector.`;
+
+async function responder(f: () => Resultado<unknown> | Promise<Resultado<unknown>>, adaptar: (t: string) => string) {
   try {
-    return { content: [{ type: "text" as const, text: JSON.stringify(await f(), null, 1) }] };
+    return { content: [{ type: "text" as const, text: adaptar(JSON.stringify(await f(), null, 1)) }] };
   } catch (err) {
-    return { isError: true, content: [{ type: "text" as const, text: `Error: ${(err as Error).message}` }] };
+    return { isError: true, content: [{ type: "text" as const, text: adaptar(`Error: ${(err as Error).message}`) }] };
   }
 }
 
-/** Un servidor MCP con las 18 herramientas. La cartera se pide en cada llamada: las de carga la cambian. */
-export function crearServidor(ctx: Contexto): McpServer {
-  const server = new McpServer({ name: NOMBRE, version: VERSION }, { instructions: INSTRUCCIONES });
+/**
+ * Un servidor MCP con las herramientas. La cartera se pide en cada llamada: las de carga la cambian.
+ * Con `ctx.subir` es la versión web; `ejemplo`, el conector general (la cartera de ejemplo).
+ */
+export function crearServidor(ctx: Contexto, ejemplo = false): McpServer {
+  const web = ctx.subir;
+  const server = new McpServer({ name: NOMBRE, version: VERSION }, { instructions: web ? instruccionesWeb(web, ejemplo) : INSTRUCCIONES });
+  // lo que se dice sin datos manda a load_files y find_files, que en la web no están
+  const sinDatos = web ? `Que suba sus ficheros en ${web} y conecte el enlace nuevo, o dale una captura de sus posiciones y cárgala con load_positions; no calcules valores por tu cuenta.` : "";
+  const adaptar = web ? (t: string) => t.replaceAll(SIN_DATOS, sinDatos) : (t: string) => t;
   for (const h of HERRAMIENTAS)
     server.registerTool(
       h.nombre,
       { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: { readOnlyHint: true, openWorldHint: false } },
-      (args: unknown) => responder(() => ejecutar(ctx.cartera(), h.nombre, args)),
+      (args: unknown) =>
+        responder(() => {
+          const r = ejecutar(ctx.cartera(), h.nombre, args);
+          return ejemplo && web && h.nombre === "get_overview" ? { ...r, avisos: [AVISO_EJEMPLO(web), ...r.avisos] } : r;
+        }, adaptar),
     );
-  for (const h of HERRAMIENTAS_V2)
+  for (const h of HERRAMIENTAS_V2) {
+    if (web && SOLO_LOCAL.has(h.nombre)) continue;
     server.registerTool(h.nombre, { title: h.titulo, description: h.descripcion, inputSchema: h.esquema, annotations: h.anotaciones }, (args: unknown) =>
-      responder(() => ejecutarV2(ctx, h.nombre, args)),
+      responder(() => ejecutarV2(ctx, h.nombre, args), adaptar),
     );
+  }
   return server;
 }

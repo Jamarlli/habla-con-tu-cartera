@@ -9,7 +9,7 @@ import catalogo from "../data/catalogo.json" with { type: "json" };
 import type { Datos } from "./core/types.js";
 import type { Catalogo } from "./core/catalogo.js";
 import { pagina } from "./pagina.js";
-import { EspacioRemoto, borrar, esEnlace, guardar, leerVersion, type KV as Almacen } from "./remoto.js";
+import { EspacioRemoto, borrar, caducado, esEnlace, guardar, leerVersion, type KV as Almacen } from "./remoto.js";
 import { ejecutar } from "./tools.js";
 
 // Se construye al cargar el módulo (unos 40 ms), no dentro de una petición: el plan gratuito da ~10 ms de CPU por petición.
@@ -45,32 +45,55 @@ function recordar(token: string, x: Personal | null) {
 }
 const montar = (d: Datos) => new Cartera(d, catalogo as Catalogo);
 
-async function contextoPersonal(env: Env, token: string, origen: string): Promise<Contexto | null> {
+/** Si la petición llama a una herramienta (initialize, tools/list y los avisos no necesitan los datos). */
+async function esLlamada(request: Request): Promise<boolean> {
+  if (request.method !== "POST") return false;
+  try {
+    const j = JSON.parse(await request.clone().text()) as unknown;
+    return (Array.isArray(j) ? j : [j]).some((m) => (m as { method?: unknown } | null)?.method === "tools/call");
+  } catch {
+    return true;
+  }
+}
+
+/** Sin datos (caducados o borrados): el servidor sigue hablando MCP y cada herramienta dice qué ha pasado. */
+const sinDatos = (subir: string): Contexto => ({
+  cartera: () => {
+    throw new Error(caducado(subir));
+  },
+  precios: null,
+  espacio: null,
+  subir,
+});
+
+async function contextoPersonal(env: Env, token: string, origen: string, llamada: boolean): Promise<Contexto> {
   const kv = env.PRECIOS!;
+  const subir = `${origen}/subir`;
+  if (!llamada) return sinDatos(subir);
   // se guarda antes de esperar: otra petición de esta instancia puede cambiar `personales` entre medias
   let p = personales.get(token);
   const r = await leerVersion(kv, token, p?.version);
   if (!r) {
     recordar(token, null);
-    return null;
+    return sinDatos(subir);
   }
   if (r.datos || !p) recordar(token, (p = { version: r.version, datos: r.datos! }));
   const mio = p;
   // la cartera se monta solo si una herramienta la pide (initialize o tools/list no la necesitan)
   let actual: Cartera | null = null;
   // tras guardar una captura, la cartera nueva vale para esta petición; la próxima la vuelve a leer con su versión
-  const espacio = new EspacioRemoto(kv, token, `${origen}/subir`, (d) => {
+  const espacio = new EspacioRemoto(kv, token, subir, (d) => {
     actual = d ? montar(d) : montar({ cuenta: null, documentos: [] });
     recordar(token, null);
   });
-  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env), espacio, subir: `${origen}/subir` };
+  return { cartera: () => (actual ??= mio.cartera ??= montar(mio.datos)), precios: precios(env), espacio, subir };
 }
 
-async function mcp(request: Request, ctx: Contexto): Promise<Response> {
+async function mcp(request: Request, ctx: Contexto, ejemplo = false): Promise<Response> {
   if (request.method !== "POST") {
     return conCors(new Response("Este servidor MCP no tiene sesiones: usa POST.", { status: 405, headers: { Allow: "POST, OPTIONS" } }));
   }
-  const server = crearServidor(ctx);
+  const server = crearServidor(ctx, ejemplo);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {
@@ -145,7 +168,6 @@ async function subir(request: Request, env: Env, origen: string): Promise<Respon
       (d.movimientos === undefined || esHoja(d.movimientos)) && (d.otrosMovimientos === undefined || (Array.isArray(d.otrosMovimientos) && d.otrosMovimientos.every(esHoja))) &&
       (cuenta === undefined || cuenta === null || (typeof cuenta === "object" && !Array.isArray(cuenta) && Object.values(cuenta).every(esTexto)));
     if (!bien) throw new Error("Los datos no tienen la forma esperada.");
-    if (!d.movimientos) throw new Error("Hace falta al menos un Excel o CSV de movimientos.");
     datos = { movimientos: d.movimientos, otrosMovimientos: d.otrosMovimientos, documentos: d.documentos, cuenta: cuenta ?? null };
     // antes de guardar: si algo falla, no queda nada en el almacén
     resumen = ejecutar(new Cartera(datos, catalogo as Catalogo), "get_overview", {});
@@ -173,7 +195,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === "/mcp") return mcp(request, { cartera: () => cartera, precios: precios(env), espacio: null, subir: `${url.origin}/subir` });
+    if (url.pathname === "/mcp") return mcp(request, { cartera: () => cartera, precios: precios(env), espacio: null, subir: `${url.origin}/subir` }, true);
     if (url.pathname === "/api/subir" && request.method === "POST") return subir(request, env, url.origin);
     const personal = url.pathname.match(/^\/c\/([^/]+)\/(mcp|borrar)$/);
     if (personal && esEnlace(personal[1]) && env.PRECIOS) {
@@ -184,9 +206,7 @@ export default {
         recordar(token, null);
         return Response.json({ borrado: habia }, { status: habia ? 200 : 404 });
       }
-      const ctx = await contextoPersonal(env, token, url.origin);
-      if (!ctx) return conCors(new Response(`Este enlace ya no tiene datos (se borran a los 7 días). Vuelve a subirlos en ${url.origin}/subir.`, { status: 404 }));
-      return mcp(request, ctx);
+      return mcp(request, await contextoPersonal(env, token, url.origin, await esLlamada(request)));
     }
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return new Response(pagina(url.origin, [...HERRAMIENTAS, ...HERRAMIENTAS_V2], cartera), { headers: { "Content-Type": "text/html; charset=utf-8" } });

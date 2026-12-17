@@ -26,8 +26,9 @@
   <b>Arrastra aquí tus ficheros</b> o pulsa para elegirlos<br>
   <span class="gris">Los movimientos en Excel o CSV (uno por banco o bróker) y, si quieres, los PDF del banco</span>
 </label>
+<p class="gris">¿Solo tienes una captura de tus posiciones? Crea el enlace sin ficheros, conéctalo y dale la captura a tu asistente: la guarda en tu enlace.</p>
 <ul id="lista"></ul>
-<p><button id="enviar" disabled>Leer y crear mi enlace</button> <span id="estado" class="gris"></span></p>
+<p><button id="enviar">Crear mi enlace sin ficheros</button> <span id="estado" class="gris"></span></p>
 
 <section id="resultado" hidden>
   <h2>Tu enlace</h2>
@@ -49,7 +50,7 @@
 <ul>
   <li>Los ficheros se leen <b>en tu navegador</b>. Al servidor solo llega lo leído (las filas de movimientos y el texto de los PDF).</li>
   <li>Se guarda <b>cifrado con una clave que solo está en tu enlace</b>: en el servidor queda el hash del enlace, no la clave. El servidor los descifra para responder a tu asistente y puede tenerlos un rato en memoria para ir más rápido, pero no los guarda sin cifrar.</li>
-  <li>Se borra solo a los <b>7 días</b>, o cuando pulses «Borrar mis datos ya».</li>
+  <li>Se borra solo a los <b>7 días sin usarlo</b> (cada día que lo usas vuelve a contar), o cuando pulses «Borrar mis datos ya».</li>
   <li>Las cifras que le pidas al asistente sí pasan por él, como cualquier cosa que le escribas. Si no quieres que vea tu nombre, borra esa hoja del Excel antes de subirlo.</li>
 </ul>
 <p class="gris"><a href="/">Volver</a></p>
