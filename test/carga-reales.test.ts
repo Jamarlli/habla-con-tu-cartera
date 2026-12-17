@@ -63,6 +63,45 @@ describe("splits y contrasplits", () => {
     );
     expect(avisos(c)).toMatch(/las de Apple \(US0378331005\) pueden estar mal: no te fíes de su valor ni de su rentabilidad/);
   });
+
+  const enDosFilas = (a: string, b: string) => `Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Importe
+01/02/2026;Ingreso;;;;;6.000,00
+02/02/2026;Compra;DE0007164600;SAP SE;10;400,00;4.000,00
+01/06/2026;Split;DE0007164600;SAP SE;${a};;0,00
+01/06/2026;Split;DE0007164600;SAP SE;${b};;0,00`;
+  it.each([
+    ["−10 y luego +40", "-10", "40"],
+    ["+40 y luego −10", "40", "-10"],
+  ])("un split en dos filas (%s) es uno solo, de 40 nuevas por 10 viejas", (_, a, b) => {
+    const c = cartera(datos(csv(enDosFilas(a, b))));
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 40, coste_fifo_eur: 4000, precio: 100 });
+    expect(avisos(c)).toMatch(/Filas 4 y 5: «Split» de SAP SE \(DE0007164600\): desdoblamiento \(una fila quita las 10 participaciones viejas y otra pone 40 nuevas\); las 10 participaciones que había pasan a 40/);
+    expect(avisos(c)).not.toMatch(/no se sabe la proporción/);
+  });
+
+  it("un contrasplit en dos filas (−100 y +10) deja 10", () => {
+    const c = cartera(datos(csv(enDosFilas("-100", "10").replace(";10;400,00;4.000,00", ";100;40,00;4.000,00"))));
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 10, coste_fifo_eur: 4000, precio: 400 });
+    expect(avisos(c)).toMatch(/Filas 4 y 5: «Split».*contrasplit.*las 100 participaciones que había pasan a 10/);
+  });
+
+  it("con la hoja de lo más reciente a lo más antiguo, los splits se aplican en orden de fechas", () => {
+    const c = cartera(
+      datos(
+        csv(`Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Importe
+01/09/2026;Split;DE0007164600;SAP SE;40;;0,00
+01/06/2026;Split;DE0007164600;SAP SE;10;;0,00
+02/02/2026;Compra;DE0007164600;SAP SE;10;400,00;4.000,00
+01/02/2026;Ingreso;;;;;6.000,00`),
+      ),
+    );
+    // 10 → 20 (se añaden 10) → 60 (se añaden 40)
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 60, coste_fifo_eur: 4000 });
+    const a = avisos(c);
+    expect(a).toMatch(/Fila 3: «Split».*las 10 participaciones que había pasan a 20/);
+    expect(a).toMatch(/Fila 2: «Split».*las 20 participaciones que había pasan a 60/);
+    expect(a.indexOf("Fila 3: «Split»")).toBeLessThan(a.indexOf("Fila 2: «Split»"));
+  });
 });
 
 describe("planes de ahorro, repartos e intereses", () => {
@@ -122,6 +161,19 @@ describe("otra divisa", () => {
   it("un tipo de cambio dado al revés (1 € = x USD) se entiende igual", () => {
     const c = cartera(datos(csv(ibkr.replace(/,0\.92,/g, ",1.086957,").replace(/,0\.90,/g, ",1.111111,"))));
     expect(pos(c).efectivo_eur).toBeCloseTo(5453.26, 1);
+    expect(avisos(c)).not.toMatch(/no se ha podido comprobar el sentido/);
+  });
+
+  it("con una divisa sin cambio de referencia, avisa de que no ha podido comprobar el sentido del tipo de cambio", () => {
+    const c = cartera(
+      datos(
+        csv(`Fecha;Tipo;ISIN;Producto;Participaciones;Precio;Divisa;Importe;Tipo de cambio
+01/02/2026;Ingreso;;;;;EUR;6.000,00;
+02/02/2026;Compra;IL0010824113;Check Point;10;400,00;ILS;4.000,00;0,25`),
+      ),
+    );
+    expect(pos(c).posiciones[0].coste_fifo_eur).toBe(1000); // 4.000 ILS × 0,25
+    expect(avisos(c)).toMatch(/Filas 3: en ILS, una divisa sin cambio de referencia, así que no se ha podido comprobar el sentido del tipo de cambio: se toma como euros por 1 ILS \(1 ILS = 0,25 €\)/);
   });
 
   it("con el importe en euros de la fila, usa ese importe", () => {
@@ -174,6 +226,45 @@ describe("Excel con varias hojas de movimientos", () => {
     ]);
     const c = cartera({ ...leerExcel(buf, "dos.xlsx"), documentos: [] });
     expect(avisos(c)).toMatch(/La hoja «Acciones» también parece de movimientos.*NO se lee/);
+  });
+
+  const ingreso = ["2026-01-02", "Ingreso", "", "", "", "", 5000];
+  const enero = ["2026-01-03", "Compra", "IE00BYX5NX33", "Fidelity MSCI World", 100, 10, 1000];
+  const marzo = ["2026-03-03", "Compra", "IE00BYX5NX33", "Fidelity MSCI World", 100, 11, 1100];
+
+  it("una hoja contenida entera en otra (todo el año y aparte marzo) no se lee: no cuenta dos veces", () => {
+    const buf = libro([
+      ["Movimientos", [CAB, ingreso, enero, marzo]],
+      ["Marzo", [CAB, marzo]],
+    ]);
+    const c = cartera({ ...leerExcel(buf, "libro.xlsx"), documentos: [] });
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 200, coste_fifo_eur: 2100 });
+    expect(pos(c).efectivo_eur).toBe(2900);
+    expect(avisos(c)).toMatch(/La hoja «Marzo» repite filas que ya están en «Movimientos» \(su única fila: misma fecha, tipo, ISIN, participaciones e importe\) y no se lee/);
+    expect(avisos(c)).not.toMatch(/«Marzo» se lee con «Movimientos»/);
+  });
+
+  it("de una hoja que repite parte de otra solo se leen las filas nuevas, y se dice cuáles se han quitado", () => {
+    const abril = ["2026-04-03", "Compra", "IE00BYX5NX33", "Fidelity MSCI World", 100, 12, 1200];
+    const buf = libro([
+      ["Movimientos", [CAB, ingreso, enero, marzo]],
+      ["Marzo-abril", [CAB, marzo, abril]],
+    ]);
+    const c = cartera({ ...leerExcel(buf, "libro.xlsx"), documentos: [] });
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 300, coste_fifo_eur: 3300 });
+    expect(avisos(c)).toMatch(/«Marzo-abril» se lee con «Movimientos» como la misma cuenta/);
+    expect(avisos(c)).toMatch(/De la hoja «Marzo-abril» se ha quitado 1 fila que repetía una de «Movimientos» \(misma fecha, tipo, ISIN, participaciones e importe\), para no contarla dos veces: su fila 2\./);
+  });
+
+  it("dentro de una misma hoja no se quita nada, y de otra hoja solo tantas repetidas como había", () => {
+    const buf = libro([
+      ["2026", [CAB, ingreso, marzo, marzo]],
+      ["Copia", [CAB, marzo, marzo, marzo]],
+    ]);
+    const c = cartera({ ...leerExcel(buf, "libro.xlsx"), documentos: [] });
+    // dos compras iguales el mismo día en «2026»; «Copia» tiene una más
+    expect(pos(c).posiciones[0]).toMatchObject({ participaciones: 300, coste_fifo_eur: 3300 });
+    expect(avisos(c)).toMatch(/De la hoja «Copia» se han quitado 2 filas que repetían una de «2026».*sus filas 2, 3\./);
   });
 });
 
