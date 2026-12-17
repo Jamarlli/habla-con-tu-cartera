@@ -35,6 +35,8 @@ export function instrumento(c: Cartera, isin: string): Instrumento {
   return { isin, clase: claseDe(c.tipo(isin)), mercado: f?.mercado ?? c.deCaptura.get(isin)?.mercado, ticker: f?.ticker, vanguard: f?.vanguard };
 }
 
+export const NOMBRE_CLASE: Record<Clase, string> = { fondo: "fondo", etf: "ETF", etc: "ETC", accion: "acción" };
+
 /** Sin ficha ni tipo no se sabe si es fondo, ETF o acción: se prueban las tres. */
 export function clasesDe(c: Cartera, isin: string): Clase[] {
   const t = c.tipo(isin);
@@ -60,9 +62,12 @@ export async function mercado(c: Cartera, precios: Precios, isins: string[], des
   await Promise.all(
     isins.map(async (isin) => {
       let sinRespuesta = false;
+      const sinTipo = !c.tipo(isin);
       for (const clase of clasesDe(c, isin))
         try {
           const s = await precios.serie({ ...instrumento(c, isin), clase }, desde, hasta, operaciones(c, isin));
+          // fuera del catálogo, el tipo es el de la búsqueda que ha encontrado el precio (Morningstar separa fondos, ETF y acciones)
+          if (sinTipo) c.deMercado.set(isin, NOMBRE_CLASE[clase]);
           m.series.set(isin, s);
           m.fechas.set(isin, s.puntos.map((p) => p.fecha));
           m.errores.delete(isin);

@@ -106,14 +106,16 @@ export interface FichaMs {
   bolsa: string | null; // ExchangeId, p. ej. EX$$$$XETR
   nombre: string;
   isin: string;
+  /** Sector de una acción (Global Stock Sector, en castellano). */
+  sector?: string | null;
 }
 
 /** Buscador de Morningstar: por ISIN o por nombre, en un universo (FOESP$$ALL fondos, ETALL$$ALL ETF/ETC, E0WWE$$ALL acciones). */
 export async function morningstarBuscar(red: Red, termino: string, universo: string): Promise<FichaMs[]> {
   const r = await red.json(
-    `${MS}/${MS_CLAVE}/security/screener?page=1&pageSize=20&outputType=json&version=1&languageId=es-ES&currencyId=EUR&universeIds=${encodeURIComponent(universo)}&securityDataPoints=SecId%7CName%7CIsin%7CUniverse%7CExchangeId%7CTicker&term=${encodeURIComponent(termino)}`,
+    `${MS}/${MS_CLAVE}/security/screener?page=1&pageSize=20&outputType=json&version=1&languageId=es-ES&currencyId=EUR&universeIds=${encodeURIComponent(universo)}&securityDataPoints=SecId%7CName%7CIsin%7CUniverse%7CExchangeId%7CTicker%7CSectorName&term=${encodeURIComponent(termino)}`,
   );
-  return (r?.rows ?? []).map((x: any) => ({ secId: x.SecId, universo: x.Universe ?? universo, ticker: x.Ticker ?? null, bolsa: x.ExchangeId ?? null, nombre: x.Name, isin: x.Isin }));
+  return (r?.rows ?? []).map((x: any) => ({ secId: x.SecId, universo: x.Universe ?? universo, ticker: x.Ticker ?? null, bolsa: x.ExchangeId ?? null, nombre: x.Name, isin: x.Isin, sector: x.SectorName ?? null }));
 }
 
 /** Serie de Morningstar en euros. `fondo` decide el formato del identificador. */

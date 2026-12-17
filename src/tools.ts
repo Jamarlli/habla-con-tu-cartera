@@ -58,6 +58,8 @@ export class Cartera {
   origenDeFila = new Map<number, string>();
   /** Tipo y bolsa que dio la captura, para lo que no está en el catálogo. */
   deCaptura = new Map<string, { tipo?: string; mercado?: string }>();
+  /** Tipo que da la fuente de precios o la ficha de Morningstar (fondo, ETF, acción), para lo que no está en el catálogo. */
+  deMercado = new Map<string, string>();
   /** Qué productos vienen de una captura, con su ganancia anterior. */
   avisosCapturas: string[] = [];
   final: Estado;
@@ -193,9 +195,9 @@ export class Cartera {
     return k ? this.cuenta![k] : null;
   }
 
-  /** Tipo de producto: el del catálogo o, si no hay ficha, el que se deduce del nombre. */
+  /** Tipo de producto: el del catálogo, la captura o la fuente de precios; si no, el que se deduce del nombre. */
   tipo(isin: string): string | null {
-    return this.ficha(isin)?.tipo ?? this.deCaptura.get(isin)?.tipo ?? tipoPorNombre(this.final.productos.get(isin) ?? isin);
+    return this.ficha(isin)?.tipo ?? this.deCaptura.get(isin)?.tipo ?? this.deMercado.get(isin) ?? tipoPorNombre(this.final.productos.get(isin) ?? isin);
   }
 
   estado(fecha?: string): Estado {
@@ -456,9 +458,13 @@ function simularVenta(c: Cartera, p: ReturnType<typeof posiciones>[number], q: n
     tasa = 0;
     if (ganancia > 0) avisos.push("En ETF, ETC y acciones no hay retención al vender, pero la ganancia tributa igual en la renta (ver irpf_orientativo).");
   } else {
-    avisos.push("No se sabe si este producto tiene retención (no hay ficha del producto).");
+    avisos.push(
+      "No se sabe si es un fondo (retiene al vender) o cotiza (ETF, ETC o acción: no retiene, pero tributa): las dos cifras van en si_no_se_sabe_el_tipo. Pregúntale al cliente qué es y da la que toque; no lo calcules tú.",
+    );
   }
   const retencion = tasa === null ? null : Math.max(0, ganancia) * tasa;
+  const tasaFondo = retencionFondos(fiscal) ?? 0.19;
+  const hipotesis = (t: number) => ({ retencion_pct: pct(t), retencion_estimada_eur: eur(Math.max(0, ganancia) * t), efectivo_que_recibiria_eur: eur(importe - comision - Math.max(0, ganancia) * t) });
   const rc = recompra(c, { ...p, fecha: fechaVenta, participaciones: q, ganancia }, quedan, true);
   if (rc.nota) avisos.push(rc.nota);
   return {
@@ -482,6 +488,7 @@ function simularVenta(c: Cartera, p: ReturnType<typeof posiciones>[number], q: n
       retencion_pct: tasa === null ? null : pct(tasa),
       retencion_estimada_eur: retencion === null ? null : eur(retencion),
       efectivo_que_recibiria_eur: retencion === null ? null : eur(importe - comision - retencion),
+      ...(tasa === null ? { si_no_se_sabe_el_tipo: { si_es_fondo: hipotesis(tasaFondo), si_cotiza: hipotesis(0) } } : {}),
       lotes_que_salen: salen,
       regla_fiscal_de_la_cuenta: fiscal || null,
     },
@@ -1229,7 +1236,7 @@ export function simularVentas(
   if (esTodo(isin)) {
     const avisos: string[] = [];
     if (participaciones !== undefined || importe_eur !== undefined || precio !== undefined)
-      avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe y precio.");
+      avisos.push("Con «todo» se simula vender todas las posiciones a su último precio; se ignoran participaciones, importe_eur y precio.");
     const abiertas = posiciones(c.final).map((p) => ({ p, px: precioDe(p) }));
     const sinPrecio = abiertas.filter((x) => x.px === null);
     if (sinPrecio.length) avisos.push(`Sin precio conocido, no entran: ${sinPrecio.map((x) => x.p.producto).join(", ")}.`);
@@ -1248,7 +1255,17 @@ export function simularVentas(
     const bruto = eur(conPrecio.reduce((s, x) => s + x.p.participaciones * x.px!.precio, 0));
     const sinRetencion = ventas.some((v) => v.datos.retencion_estimada_eur === null);
     const retencion = sinRetencion ? null : eur(ventas.reduce((s, v) => s + v.datos.retencion_estimada_eur!, 0));
-    if (sinRetencion) avisos.push("No hay total de retención ni de efectivo: de algún producto no se sabe si retiene.");
+    const sinTipo = ventas.filter((v) => v.datos.si_no_se_sabe_el_tipo);
+    // los totales con cada hipótesis, para que nadie tenga que sumarlos a mano
+    const totalSi = (h: "si_es_fondo" | "si_cotiza") => {
+      const r = eur(ventas.reduce((s, v) => s + (v.datos.retencion_estimada_eur ?? v.datos.si_no_se_sabe_el_tipo![h].retencion_estimada_eur), 0));
+      const efectivo = eur(bruto - suma("comision_eur") - r);
+      return { retencion_estimada_eur: r, efectivo_que_recibiria_eur: efectivo, efectivo_total_tras_vender_eur: eur(efectivo + eur(patrimonio(c.final).efectivo)) };
+    };
+    if (sinRetencion)
+      avisos.push(
+        `No se sabe si ${sinTipo.map((v) => v.datos.producto).join(", ")} ${sinTipo.length > 1 ? "son fondos" : "es un fondo"} (retienen al vender) o ${sinTipo.length > 1 ? "cotizan" : "cotiza"} (ETF, ETC o acción: no retienen): los totales de retención y efectivo van en si_no_se_sabe_el_tipo, con las dos hipótesis. Pregúntale al cliente y da la que toque; no lo calcules tú.`,
+      );
     avisos.push("La ganancia total compensa ganancias y pérdidas de todos los productos; la retención se calcula producto a producto.", pie);
     const pat = patrimonio(c.final);
     if (pat.enTransito > 0) avisos.push(`Hay ${eur(pat.enTransito)} € en traspasos en curso: no se pueden vender hasta que lleguen al fondo de destino.`);
@@ -1269,6 +1286,7 @@ export function simularVentas(
         efectivo_que_recibiria_eur: retencion === null ? null : eur(bruto - suma("comision_eur") - retencion),
         efectivo_que_ya_tiene_eur: eur(pat.efectivo),
         efectivo_total_tras_vender_eur: retencion === null ? null : eur(eur(bruto - suma("comision_eur") - retencion) + eur(pat.efectivo)),
+        ...(sinRetencion ? { si_no_se_sabe_el_tipo: { productos: sinTipo.map((v) => v.datos.isin), si_son_fondos: totalSi("si_es_fondo"), si_cotizan: totalSi("si_cotiza") } } : {}),
         irpf_orientativo,
         regla_fiscal_de_la_cuenta: fiscal || null,
       },
