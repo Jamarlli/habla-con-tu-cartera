@@ -181,6 +181,21 @@ export async function historia(c, precios, desde, hasta) {
             y.importe += x.importe;
             porCaptura.set(k, y);
         }
+    const posiciones = [...fin.q]
+        .map(([isin, q]) => {
+        const p = precioEn(m, isin, hasta);
+        const precio = p ? p.precio : fin.precioHoja.get(isin) ?? 0;
+        return {
+            isin,
+            producto: c.final.productos.get(isin) ?? isin,
+            participaciones: Math.round(q * 1e6) / 1e6,
+            precio_eur: Math.round(precio * 1e6) / 1e6,
+            fecha_precio: p?.fecha ?? null,
+            precio_de: p ? "mercado" : "ultima_operacion",
+            valor_eur: eur(q * precio),
+        };
+    })
+        .sort((a, b) => b.valor_eur - a.valor_eur);
     // fecha real de los precios: el último precio de mercado hasta `hasta` de cada producto que hay ese día
     const ultimos = [...fin.q.keys()].map((isin) => ({ isin, p: precioEn(m, isin, hasta) })).filter((x) => x.p);
     const fechas = [...new Set(ultimos.map((x) => x.p.fecha))].sort().reverse();
@@ -210,7 +225,7 @@ export async function historia(c, precios, desde, hasta) {
         avisos.push("El cambio desde la fecha de los datos junta lo que se ha movido el mercado y el paso del precio de la última operación al de mercado." +
             (flujosDesde ? " No cuenta el dinero que ha entrado o salido después (flujos_desde_esa_fecha_eur)." : ""));
     }
-    return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], preciosAFecha, aFechaDeLosDatos };
+    return { desde, hasta, inicial: eur(v0), diarios, mercado: m, avisos, flujos, capturas: [...porCaptura.values()], posiciones, preciosAFecha, aFechaDeLosDatos };
 }
 /**
  * Si hay más de `max` puntos: el último día hábil de cada semana y, si aún son muchos, de cada mes. Siempre el último.
@@ -271,6 +286,7 @@ export function valorHistorico(c, h, pedida) {
             ? {
                 valor_inicial_eur: h.inicial,
                 valor_final_eur: ult.valor_eur,
+                posiciones: h.posiciones,
                 aportado_neto_en_el_periodo_eur: ult.aportado_neto_eur,
                 ...desglose(h, ult.valor_eur),
                 rentabilidad_twr_pct: pct(ult.indice_twr / 100 - 1),

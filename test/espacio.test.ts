@@ -291,6 +291,33 @@ describe("capturas (load_positions)", () => {
     expect(r.datos.fuente).toBe("Morningstar");
   });
 
+  it("avisa si participaciones × precio de mercado no cuadra con el valor de la captura", async () => {
+    ctx.precios = new Precios({
+      fetch: async (url) => {
+        const u = new URL(String(url));
+        if (u.pathname.includes("/screener"))
+          return new Response(u.searchParams.get("universeIds")!.startsWith("FO") ? JSON.stringify({ rows: [{ SecId: "MSX", Name: "Global Stock", Isin: "IE00B03HCZ61", Universe: "FOESP$$ALL" }] }) : JSON.stringify({ rows: [] }));
+        if (u.pathname.includes("timeseries_price")) return new Response(JSON.stringify({ TimeSeries: { Security: [{ HistoryDetail: [{ EndDate: "2026-11-27", Value: "51" }, { EndDate: "2026-12-04", Value: "52" }] }] } }));
+        return new Response("", { status: 404 });
+      },
+    });
+    const pos = (participaciones: number) => ({ cuenta: "Banco", fecha: "2026-11-30", posiciones: [{ isin: "IE00B03HCZ61", nombre: "Global Stock", tipo: "fondo", participaciones, valor_eur: 3000 }] });
+    const mal = (await ejecutarV2(ctx, "load_positions", pos(600))) as any;
+    expect(mal.avisos.join(" ")).toMatch(/600 participaciones al precio del 2026-11-27 de Morningstar \(51 €\) valen 30\.600,00 €, y la captura dice 3\.000,00 € \(\+920 %\)/);
+    const bien = (await ejecutarV2(ctx, "load_positions", pos(60))) as any;
+    expect(bien.avisos.join(" ")).not.toMatch(/Comprueba con el cliente las participaciones/);
+    // el resumen da lo que vale cada posición, con el mismo precio que el valor final
+    const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-12-04", solo_resumen: true })) as any;
+    expect(r.datos.resumen.posiciones).toEqual([{ isin: "IE00B03HCZ61", producto: "Global Stock", participaciones: 60, precio_eur: 52, fecha_precio: "2026-12-04", precio_de: "mercado", valor_eur: 3120 }]);
+    expect(r.datos.resumen.valor_final_eur).toBe(3120);
+  });
+
+  it("sin precio de mercado, la posición del resumen va con el de su última operación", async () => {
+    await ejecutarV2(ctx, "load_positions", captura("A"));
+    const r = (await ejecutarV2(ctx, "get_value_history", { hasta: "2026-12-04", solo_resumen: true })) as any;
+    expect(r.datos.resumen.posiciones).toEqual([{ isin: "ES0113900J37", producto: "Banco Santander", participaciones: 100, precio_eur: 11, fecha_precio: null, precio_de: "ultima_operacion", valor_eur: 1100 }]);
+  });
+
   it("sin ninguna fuente de precios, get_price_history da el de la última operación", async () => {
     await ejecutarV2(ctx, "load_files", { rutas: [EXCEL] });
     const r = (await ejecutarV2(ctx, "get_price_history", { producto: "IE00BYX5NX33" })) as any;

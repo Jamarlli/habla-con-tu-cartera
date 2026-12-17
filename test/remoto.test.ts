@@ -1,5 +1,5 @@
 // La versión web con datos propios: subir lo leído, conectar el enlace personal por MCP, guardar una captura y borrar.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { cargarCarpeta } from "../src/carga-node.js";
@@ -37,6 +37,7 @@ describe("datos cifrados de un enlace", () => {
 describe("la web con datos propios", () => {
   it("sube, conecta el enlace, guarda una captura y borra", async () => {
     const env = { PRECIOS: almacen() };
+    vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); // sin red: load_positions busca precios de mercado
     const datos = await cargarCarpeta("data/reto");
     const r = await worker.fetch(new Request("https://x.dev/api/subir", { method: "POST", body: JSON.stringify(datos) }), env as never);
     expect(r.status).toBe(200);
@@ -72,7 +73,9 @@ describe("la web con datos propios", () => {
     expect(borrados).toBe(0);
     expect((await worker.fetch(new Request(j.borrar, { method: "POST" }), env as never)).status).toBe(200);
     expect(borrados).toBe(1);
-    expect(env.PRECIOS.datos.size).toBe(0);
+    // la caché de precios es de todos; los datos del enlace, no
+    expect([...env.PRECIOS.datos.keys()].filter((k) => k.startsWith("usuario:"))).toEqual([]);
+    vi.unstubAllGlobals();
     await expect(conectar(env, j.enlace)).rejects.toThrow(/404|ya no tiene datos/);
     await c.close();
     await c2.close();

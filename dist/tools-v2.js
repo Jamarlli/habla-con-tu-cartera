@@ -135,12 +135,12 @@ export const HERRAMIENTAS_V2 = [
     {
         nombre: "get_value_history",
         titulo: "Evolución del valor de la cartera",
-        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos): da esas cifras, no las calcules.",
+        descripcion: "La serie entera en una llamada, con precios de mercado: valor de la cartera, lo invertido, el efectivo, lo aportado neto, la ganancia y un índice de rentabilidad (TWR, base 100) que no se mueve con las aportaciones. Con el máximo, el mínimo y los movimientos del periodo. Por defecto, desde el primer movimiento hasta ayer (cada producto con su último precio publicado; la fecha de cada fuente va en precios), con un punto por día hasta 60 días y, si son más, uno por semana o por mes (el máximo y el mínimo salen igual de los diarios). Para gráficos y evolución, la serie. Para lo que vale hoy, solo_resumen: true y sin fechas. Para lo que valía un día concreto, hasta = ese día y solo_resumen: true: la cifra es resumen.valor_final_eur. El resumen trae también la fecha real de los precios (precios_a_fecha), el desglose de la ganancia con la cuenta escrita (explicacion) y, si el periodo pasa de la fecha de los datos, lo que valía entonces y cuánto ha cambiado desde ese día (a_fecha_de_los_datos). Para lo que vale un solo producto, resumen.posiciones: participaciones, precio, fecha del precio y valor de cada uno al final del periodo. Da esas cifras, no las calcules.",
         esquema: {
             desde: fecha.optional(),
             hasta: fecha.optional(),
             frecuencia: z.enum(["diaria", "semanal", "mensual"]).optional().describe("Solo si hace falta otra: por defecto se elige para que la serie sea corta."),
-            solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
+            solo_resumen: z.boolean().optional().describe("true: solo el resumen (valor final, valor de cada posición, ganancia, rentabilidad, máximo y mínimo), sin la serie ni los movimientos."),
             cuenta: z.string().optional().describe("Si pregunta por una sola cuenta o bróker: su nombre, tal como sale en nombres_de_cuenta de get_overview. Sin cuenta, toda la cartera."),
         },
         anotaciones: { readOnlyHint: true, openWorldHint: true },
@@ -493,6 +493,28 @@ export const HERRAMIENTAS_V2 = [
             const deOtras = new Map(c.movs.filter((m) => m.origen && m.origen.toLowerCase() !== ficheroCaptura(cuenta).toLowerCase() && m.isin).map((m) => [m.isin, m.origen]));
             const posiciones = [];
             const efectivo = a.efectivo_eur;
+            // último precio de mercado de la semana que acaba en f
+            const ultimoPrecio = async (isin, nombre, clase, mercado, f) => {
+                const ins = instrumento(c, isin);
+                let s = null;
+                let error = "";
+                let deClase;
+                for (const k of clase ? [clase] : clasesDe(c, isin)) {
+                    s = await p.serie({ ...ins, clase: k, mercado: mercado ?? ins.mercado }, masDias(f, -7), f).catch((e) => ((error = e.message), null));
+                    if (s?.puntos.length) {
+                        deClase = k;
+                        break;
+                    }
+                }
+                if (!s)
+                    throw new Error(error);
+                const ult = s.puntos[s.puntos.length - 1];
+                if (!ult)
+                    throw new Error(`No hay precio de ${nombre} en la semana anterior al ${f}: pide las participaciones.`);
+                return { ult, fuente: s.fuente, clase: deClase };
+            };
+            // las participaciones leídas se comparan con el mercado al final: en la web, las estimaciones van antes en el tope de peticiones
+            const comprobar = [];
             const total = a.total_eur;
             if (total === 0)
                 throw new Error("total_eur tiene que ser mayor que 0.");
@@ -527,32 +549,20 @@ export const HERRAMIENTAS_V2 = [
                 if (x.fecha_precio && x.fecha_precio > a.fecha)
                     throw new Error(`${nombre || isin}: la fecha del precio (${x.fecha_precio}) es posterior a la de la captura (${a.fecha}).`);
                 let fechaPrecio = x.fecha_precio ?? a.fecha;
-                if (q)
+                if (q) {
                     precio = x.valor_eur / q;
+                    comprobar.push({ isin, nombre: nombre || isin, clase, mercado: x.mercado?.toUpperCase(), fecha: fechaPrecio, q, valor: x.valor_eur });
+                }
                 else {
-                    const ins = instrumento(c, isin);
-                    const clases = clase ? [clase] : clasesDe(c, isin);
-                    let s = null;
-                    let error = "";
-                    for (const k of clases) {
-                        s = await p.serie({ ...ins, clase: k, mercado: x.mercado?.toUpperCase() ?? ins.mercado }, masDias(fechaPrecio, -7), fechaPrecio).catch((e) => ((error = e.message), null));
-                        if (s?.puntos.length) {
-                            if (!c.tipo(isin))
-                                clase = k;
-                            break;
-                        }
-                    }
-                    if (!s)
-                        throw new Error(error);
-                    const ult = s.puntos[s.puntos.length - 1];
-                    if (!ult)
-                        throw new Error(`No hay precio de ${nombre || isin} en la semana anterior al ${fechaPrecio}: pide las participaciones.`);
-                    q = x.valor_eur / ult.precio_eur;
-                    precio = ult.precio_eur;
-                    fechaPrecio = ult.fecha;
+                    const m = await ultimoPrecio(isin, nombre || isin, clase, x.mercado?.toUpperCase(), fechaPrecio);
+                    if (!c.tipo(isin) && m.clase)
+                        clase = m.clase;
+                    q = x.valor_eur / m.ult.precio_eur;
+                    precio = m.ult.precio_eur;
+                    fechaPrecio = m.ult.fecha;
                     if (!nombre)
                         nombre = c.ficha(isin)?.nombre ?? "";
-                    avisos.push(`${nombre || isin}: participaciones estimadas (${Math.round(q * 1e4) / 1e4}) con el precio del ${ult.fecha} de ${s.fuente}.`);
+                    avisos.push(`${nombre || isin}: participaciones estimadas (${Math.round(q * 1e4) / 1e4}) con el precio del ${m.ult.fecha} de ${m.fuente}.`);
                 }
                 posiciones.push({
                     isin,
@@ -567,6 +577,16 @@ export const HERRAMIENTAS_V2 = [
                     ...(clase ? { tipo: clase } : {}),
                     ...(x.mercado ? { mercado: x.mercado.toUpperCase() } : {}),
                 });
+            }
+            // unas participaciones mal leídas dan luego un valor de mercado disparatado; sin precio de mercado no se comprueba
+            for (const k of comprobar) {
+                const m = await ultimoPrecio(k.isin, k.nombre, k.clase, k.mercado, k.fecha).catch(() => null);
+                if (!m)
+                    continue;
+                const deMercado = k.q * m.ult.precio_eur;
+                const dif = deMercado / k.valor - 1;
+                if (Math.abs(dif) > 0.05)
+                    avisos.push(`${k.nombre}: ${k.q} participaciones al precio del ${m.ult.fecha} de ${m.fuente} (${m.ult.precio_eur} €) valen ${fmtEur(deMercado)} €, y la captura dice ${fmtEur(k.valor)} € (${dif > 0 ? "+" : ""}${Math.round(dif * 1000) / 10} %). Comprueba con el cliente las participaciones: si están mal, el valor de mercado y la rentabilidad saldrán mal.`);
             }
             const invertido = posiciones.reduce((s, x) => s + x.valor_eur, 0);
             const suma = invertido + (efectivo ?? 0);
